@@ -1,0 +1,17 @@
+# Dependencies, build output and test artifacts
+node_modules/
+dist/
+coverage/
+*.tgz
+*.log
+.DS_Store
+
+# Local environment and runtime state
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local agent settings and Superpowers artifacts
+.superpowers/
+**/docs/superpowers/
