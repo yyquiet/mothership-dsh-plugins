@@ -1,0 +1,3 @@
+- insert:
+    - id: file-preview-plus
+      name: '@local/file-preview-plus'

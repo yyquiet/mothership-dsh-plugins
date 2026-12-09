@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "文档预览（增强）",
+    "description": "用浏览器渲染 Office 文档（doc/docx/rtf/odt/ppt/pptx/odp 等），不依赖 Host 的字体与转换服务。在预览里选中文字后右键，可以“复制”或“添加到对话”：对话框里能删改要引用的内容、写一条可选评论，确认后把文件引用、引用块、页码位置与评论一起写进输入框。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
