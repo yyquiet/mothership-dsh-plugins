@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Document preview (enhanced)",
+    "description": "Renders Office documents (doc/docx/rtf/odt/ppt/pptx/odp and more) in the browser, without Host fonts or a conversion service. Select text in a preview and right-click to Copy it or Add to chat: the dialog lets you edit the quoted text and add an optional comment, then writes the file reference, the quote, the page location, and the comment into the composer.",
+    "detail": "docs/DETAIL.md"
+  }
+}
