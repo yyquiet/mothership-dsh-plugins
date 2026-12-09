@@ -1,0 +1,24 @@
+[
+  {
+    "insert": [
+      {
+        "id": "mothership-dsh-peri-bootstrap",
+        "name": "@mothership/dsh-peri/bootstrap"
+      },
+      {
+        "id": "mothership-dsh-peri-driver",
+        "name": "@mothership/dsh-peri/host-driver"
+      },
+      {
+        "id": "mothership-dsh-peri-preset",
+        "name": "@deepseek-ai/dsh-agent-preset",
+        "config": {
+          "id": "peri",
+          "name": "Peri",
+          "description": "通过 Peri 执行当前会话",
+          "plugins": []
+        }
+      }
+    ]
+  }
+]
