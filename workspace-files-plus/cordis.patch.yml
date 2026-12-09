@@ -1,0 +1,14 @@
+- insert:
+    - id: workspace-files-plus
+      name: '@local/workspace-files-plus'
+
+# Hide the built-in 工作区文件 page: two file trees in one Sidebar only cause
+# mistakes. A later layer wins, so this row disables the entry the web app
+# bundle inserted. This row belongs to THIS bundle's layer, so switching the
+# bundle off in Plugins withdraws it and the built-in page returns on its own;
+# switching the bundle back on hides it again. Deleting this row (or setting
+# `disabled: false`) brings the built-in page back permanently — either here
+# followed by a restart, or in the profile's own cordis.patch.yml, which is
+# applied on top and re-read live.
+- id: ui-sidebar-files
+  disabled: true

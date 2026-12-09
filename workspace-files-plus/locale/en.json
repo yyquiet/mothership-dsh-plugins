@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Workspace files (enhanced)",
+    "description": "A fuller file page for the right Sidebar. Open it from the Sidebar guide by picking “Workspace files (enhanced)”. Click a row to select it, Shift-click for a range, and Cmd/Ctrl-click to add or drop one; then right-click for Reference in chat, Download, Rename, and Delete, plus New file, New folder, Upload files, and Upload folder on a folder. Right-click the empty space to upload, create, or refresh. Drag rows onto a folder or a breadcrumb to move them, and drag files from your desktop onto the page to upload them into that folder. Hovering a row shows its size and modification time; the arrow keys walk the list, Backspace or Alt+Up goes up a level, Delete removes, and F2 renames. Downloads pack a folder or a multi-selection into one zip. Symbolic links are left out of moves and downloads, one upload may not exceed 512 MiB, and a read-only Session refuses every change.",
+    "detail": "docs/DETAIL.md"
+  }
+}
