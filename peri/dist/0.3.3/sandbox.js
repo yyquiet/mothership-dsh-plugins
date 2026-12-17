@@ -1,5 +1,7 @@
-import { release } from 'node:os'
-import { basename, isAbsolute } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { release, tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
 // DSH rc.5 exposes neither backend identity nor ABI in ConfinedArgv. Only accept
@@ -12,6 +14,39 @@ function matchesLandlock(wrapped, argv, policy) {
     launcher, '--ro', '/', '--rw', '/dev/null', '--rw', '/tmp',
     ...roots.flatMap(root => ['--rw', root]), '--', ...argv,
   ])
+}
+
+// DSH rc.5 ignores additionalWritableRoots for Windows processes. Bind only
+// the private Peri HOME to the session's revocable temp SID, never a shared SID.
+async function windowsAcl(wrapped, argv, policy, detail) {
+  const invalid = () => new Error('DSH Windows ACL 沙箱参数与会话授权不匹配' + detail + '。')
+  const temp = wrapped?.[5]
+  if (!Array.isArray(wrapped) || typeof temp !== 'string' || !isAbsolute(temp) ||
+      dirname(temp) !== tmpdir() || !/^dsh-[a-zA-Z0-9]{6}$/.test(basename(temp)) ||
+      !policy.sessionId || policy.mode !== 'workspace-write' || policy.additionalWritableRoots.length > 1) throw invalid()
+  const { workspaceWriteSid, tempWriteSid, AclWriteGrant } = await import('@deepseek-ai/dsh-sandbox-windows-acl')
+  const runner = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
+  const root = realpathSync.native(policy.workspaceRoot)
+  const sid = tempWriteSid(temp)
+  if (!isDeepStrictEqual(wrapped, [
+    process.execPath, runner, '--workspace', root, '--temp', temp, '--mode', 'workspace-write',
+    '--write-sid', workspaceWriteSid(root), '--temp-write-sid', sid, '--', ...argv,
+  ])) throw invalid()
+  const [home] = policy.additionalWritableRoots
+  return {
+    argv: wrapped,
+    warning: 'Peri 使用部分生效的 Windows ACL 沙箱' + detail + '。读取不隔离，硬链接可能影响写入边界。',
+    grantHome: home ? (Grant = AclWriteGrant) => {
+      const grant = Grant.create(sid)
+      try {
+        grant.add(home)
+        return grant
+      } catch (error) {
+        grant.dispose()
+        throw error
+      }
+    } : undefined,
+  }
 }
 
 function hostSettings() {
@@ -36,6 +71,8 @@ export async function confinePeri(sandbox, argv, policy, signal, host = hostSett
   const detail = '（enforcement=' + (enforcement ?? 'unknown') + '，' + platform + '）'
   if (enforcement !== 'partial') throw new Error('无法确认 DSH 文件沙箱状态' + detail + '，已停止启动 Peri。')
   if (host.requireFull) throw new Error('Peri 已配置为仅接受 full 文件沙箱' + detail + '。')
+
+  if (host.platform === 'win32') return windowsAcl(result.argv, argv, policy, detail)
 
   // 6.7 is the upstream ABI 4 baseline. The release is a compatibility
   // floor, not an ABI probe. DSH must have successfully probed Landlock.

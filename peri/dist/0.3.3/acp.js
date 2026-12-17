@@ -8,7 +8,7 @@ const MAX_FRAME = 64 * 1024 * 1024
 /** ACP v1 JSON-RPC transport. Reverse requests run independently of forward replies. */
 export class Acp {
   constructor(executable, args, options, settings) {
-    this.child = spawn(executable, args, { ...options, detached: true, stdio: ['pipe', 'pipe', 'ignore'] })
+    this.child = spawn(executable, args, { ...options, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'ignore'] })
     this.pending = new Map()
     this.nextId = 0
     this.closed = false
@@ -110,6 +110,16 @@ export class Acp {
     this.fail('Peri 连接已关闭。')
     const pid = this.child.pid
     if (!pid) return
+    if (process.platform === 'win32') {
+      // The DSH ACL runner owns a kill-on-close job for its entire child tree.
+      this.child.stdin.destroy()
+      if (this.child.exitCode === null && this.child.signalCode === null) {
+        const stopped = once(this.child, 'exit')
+        this.child.kill()
+        await Promise.race([stopped, delay(2000, undefined, { ref: false })])
+      }
+      return
+    }
     const signal = kind => {
       try { process.kill(-pid, kind) } catch (error) { if (error.code !== 'ESRCH') throw error }
     }

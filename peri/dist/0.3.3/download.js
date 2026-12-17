@@ -26,7 +26,8 @@ function resumeRange(response, offset, previousTotal) {
 // Only advance the Range offset after the file write has completed.
 export async function downloadArchive(download, path) {
   const signal = AbortSignal.timeout(300_000)
-  const file = await open(path, 'ax', 0o600).catch(writeFailure)
+  // Windows append-only handles cannot truncate a partial download.
+  const file = await open(path, 'wx', 0o600).catch(writeFailure)
   let offset = 0
   let total
   let failure
@@ -67,8 +68,8 @@ export async function downloadArchive(download, path) {
       const reader = response.body.getReader()
       try {
         if (!range || !offset) {
-          // A 200 after a Range request is a complete replacement.
-          await file.truncate(0).catch(writeFailure)
+          // The exclusive file starts empty. Only retries may have an old tail.
+          if (attempt > 0) await file.truncate(0).catch(writeFailure)
           offset = 0
         }
         const length = response.headers.get('content-length')
@@ -88,11 +89,18 @@ export async function downloadArchive(download, path) {
             if (total == null || offset === total) return
             break
           }
-          const next = offset + chunk.value.byteLength
+          const chunkStart = offset
+          const next = chunkStart + chunk.value.byteLength
           if (next > maxArchiveBytes) throw new Error('Peri 发布包超过大小限制。')
           if (end != null && next > end) throw new Error('Peri 下载镜像返回的数据超过声明的范围。')
-          await file.appendFile(chunk.value).catch(writeFailure)
-          offset = next
+          // Truncation does not reset the file position. Use the confirmed byte
+          // offset for both restarts and resumed writes, including short writes.
+          while (offset < next) {
+            const { bytesWritten } = await file.write(chunk.value, offset - chunkStart, next - offset, offset)
+              .catch(writeFailure)
+            if (!bytesWritten) writeFailure(new Error('No write progress'))
+            offset += bytesWritten
+          }
         }
       } finally {
         await reader.cancel().catch(() => {})

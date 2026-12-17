@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { rootCertificates } from 'node:tls'
-import { isDeepStrictEqual, promisify } from 'node:util'
+import { isDeepStrictEqual } from 'node:util'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import { Acp } from './acp.js'
@@ -13,7 +12,7 @@ import { NativeTasks } from './native-tasks.js'
 import { DelegationPermits } from './delegation-permits.js'
 import { WorkflowPermits } from './workflow-permits.js'
 import { approvalResult, formAnswer, formQuestions } from './interactions.js'
-import { PERI_VERSION, periExecutable } from './installer.js'
+import { periExecutable, verifyVersion } from './installer.js'
 import { confinePeri } from './sandbox.js'
 import { Ledger } from './ledger.js'
 import { hostIdentity, processAlive, processStart } from './process-identity.js'
@@ -30,7 +29,6 @@ import { readOnlyWorkflow, workflowDeliveryBlocked } from './workflow-plan.js'
 export const name = 'dsh-peri-driver'
 export const inject = ['approval', 'userQuestions', 'sandbox', 'llm', 'agents', 'agentPresets', 'attachments']
 
-const execute = promisify(execFile)
 const admitted = { kind: 'enter', messages: [] }
 const disabled = '该 Peri 会话当前为只读。请新建 Peri 会话继续。'
 const uncertain = 'Peri 上轮结果待核对。当前会话为只读，请新建 Peri 会话继续。'
@@ -46,7 +44,7 @@ const starting = {
 function cwdOf(session, root) {
   const cwd = realpathSync(session.header.cwd ?? root)
   const path = relative(root, cwd)
-  if (path === '..' || path.startsWith('../') || isAbsolute(path)) throw new Error('该会话目录不在 Peri 配置的工作区内。')
+  if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) throw new Error('该会话目录不在 Peri 配置的工作区内。')
   return cwd
 }
 
@@ -235,8 +233,11 @@ export function apply(ctx) {
       try {
         await Promise.all([state.client?.stop(), state.relay?.close()])
       } finally {
-        await state.nativeTasks?.close()
-        states.delete(state.agent)
+        try { state.homeGrant?.dispose() }
+        finally {
+          await state.nativeTasks?.close()
+          states.delete(state.agent)
+        }
       }
     })()
     return state.closing
@@ -275,17 +276,22 @@ export function apply(ctx) {
       const periHome = join(config.stateDir, 'peri-home', homeOwner)
       if (prior && !lstatSync(periHome).isDirectory()) throw new Error('Peri 历史状态目录不可用。')
       mkdirSync(periHome, { recursive: true, mode: 0o700 })
+      if (process.platform === 'win32' && realpathSync.native(periHome) !== periHome) {
+        throw new Error('Peri 私有 HOME 不允许使用重定向目录。')
+      }
       const caFile = config.caFile || join(config.stateDir, 'ca-roots.pem')
       if (!config.caFile) writeFileSync(caFile, rootCertificates.join('\n'), { mode: 0o600 })
       const env = periEnvironment(program, periHome, caFile)
-      const version = await execute(program, ['--version'], { cwd, env, timeout: 5000, maxBuffer: 4096, signal })
-        .catch(() => { throw new Error('无法确认 Peri 版本。请检查本地安装或可信启动器。') })
-      if (version.stdout.trim() !== 'peri ' + PERI_VERSION) throw new Error('此插件要求 Peri ' + PERI_VERSION + '。')
-      const argv = [program, 'acp', '--cwd', cwd, '--settings-stdin']
+      await verifyVersion(program, { cwd, env, signal })
+      // Peri's Windows default database and log paths use the OS profile even with HOME set.
+      const store = process.platform === 'win32' ? ['--db-path', join(periHome, 'threads.db')] : []
+      const argv = [program, ...store, 'acp', '--cwd', cwd, '--settings-stdin']
       const confined = await confinePeri(ctx.sandbox, argv, filePolicy(session, cwd, periHome), signal)
       if (confined.warning) ctx.logger.warn(confined.warning)
       const [executable, ...args] = confined.argv
       signal.throwIfAborted()
+      if (state.closing || lifetime.signal.aborted) throw new Error(disabled)
+      state.homeGrant = confined.grantHome?.()
       state.client = new Acp(executable, args, { cwd, env },
         periSettings([modelRoute], 'opus', state.relay.url, state.relay.searchToken))
       const childPid = state.client.child.pid
@@ -358,7 +364,7 @@ export function apply(ctx) {
         if (!state.closing) queueMicrotask(() => void close(state).catch(() => {}))
       }
       const handshake = await state.client.call('initialize', {
-        protocolVersion: 1, clientInfo: { name: 'dsh-peri', version: '0.5.4' },
+        protocolVersion: 1, clientInfo: { name: 'dsh-peri', version: '0.5.7' },
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} },
           _meta: { 'peri.agentEvent': true, 'peri.agentEventDone': true, 'peri.systemReminder': true,
             'peri.tokenStats': true, 'peri.userInputQueue': true, 'peri.userInputQueue.toolBoundary': true } },

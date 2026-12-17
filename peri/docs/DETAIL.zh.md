@@ -1,4 +1,10 @@
-# Peri for DSH 0.5.4
+# Peri for DSH 0.5.7
+
+0.5.7 随包提供 Windows x64 版 `VCRUNTIME140.dll`，仅在插件管理的 Windows x64 运行时中部署。
+
+0.5.6 修复 Windows 下载时对只追加句柄执行截断引发的 `EPERM`。下载器改用独占写入和明确的文件偏移量，首次写入前无需截断。
+
+0.5.5 增加 Windows x64 安装、PowerShell 命令、进程管理和 DSH Windows ACL 兼容处理。
 
 0.5.4 将 Landlock 部分生效的警告仅写入 Host 日志。
 
@@ -14,13 +20,21 @@
 
 适配 DSH `0.2.2-rc.5` 和 Peri `5.6.5`。
 
-1. 把 `mothership-dsh-peri-0.5.4.tgz` 放到 DSH Host 能读取的位置。Mothership 工作台可放到 `/data/workspace/`。
+1. 把 `mothership-dsh-peri-0.5.7.tgz` 放到 DSH Host 能读取的位置。Mothership 工作台可放到 `/data/workspace/`。
 2. 在 DSH 的 **插件 → 已安装 → 添加插件** 中输入压缩包绝对路径，安装并启用。
 3. 新建会话，在模式选择器中选择 **Peri**，使用 DSH 中已经配置的模型发送消息。
 
-插件在 Host 启用时检查 Peri。如果找到 `5.6.5` 就直接复用，否则从配置的镜像下载固定发布包，校验内置的 SHA-256 后缓存。首条消息会等待安装完成。自动安装支持 Linux 和 macOS 的 ARM64、x86_64，需要 Host 能访问镜像并有 `/usr/bin/tar`。
+插件在 Host 启用时检查 Peri。如果已指定可信的 `5.6.5` 或已有完整的安装缓存就直接复用，否则从配置的镜像下载固定发布包，校验内置的 SHA-256 后缓存。首条消息会等待安装完成。Linux 和 macOS 的 ARM64、x86_64 自动安装需要 `/usr/bin/tar`。Windows x64 自动安装使用 `%SystemRoot%\System32\tar.exe` 解压官方 ZIP。
 
-Peri 使用当前会话的工作区，运行时和会话绑定保存在 DSH 主目录下的 `mothership/peri-bridge/`。Mothership 中默认为 `/data/home/mothership/peri-bridge/`。如果系统 PATH 有可安全写入的常规目录，插件会创建 `peri` 链接。已有其他版本继续保留，DSH Host 优先调用验证过的版本。
+Peri 使用当前会话的工作区，运行时和会话绑定保存在 DSH 主目录下的 `mothership/peri-bridge/`。Mothership 中默认为 `/data/home/mothership/peri-bridge/`。在 Linux 和 macOS 上，如果系统 PATH 有可安全写入的常规目录，插件会创建 `peri` 链接。已有其他版本继续保留，DSH Host 优先调用验证过的版本。
+
+### Windows 部署
+
+- 以运行 DSH Host 的系统及 Node.js 架构为准。Windows 上默认使用校验过的 `peri.exe` 绝对路径，跳过 PATH 查找和软链接。手动安装时请保留同目录的 `peri-resources`，并配置 `DSH_PERI_EXECUTABLE`。
+- 插件在新缓存中将 [x64 运行库](./VCRUNTIME.md) 与 `peri.exe` 放在同一目录，使用前核对 DLL 的 SHA-256。升级时仅从旧缓存复用符合官方 5.6.5 文件哈希的程序和工作流资源。旧目录和其中手动添加的 DLL 保持不变。无法复用时重新下载并校验官方 ZIP。
+- 配置了 `DSH_PERI_EXECUTABLE` 的外部安装需要自行提供依赖。若仍遇到 `0xC0000135`，请检查其他缺失的 DLL，必要时安装或修复 [Microsoft Visual C++ x64 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。
+- Peri 的会话数据库、机器标识和日志使用会话私有目录或该目录的身份。前台命令使用 Windows PowerShell，子进程只继承插件指定的环境变量和工具目录。
+- Windows 和 macOS 会在恢复前检查原进程号是否仍在使用。即使系统已将该编号分给其他进程，插件也会拒绝接管，直到该编号空闲。Linux 继续核对进程启动时间。
 
 ### 发布包下载与重试
 
@@ -37,8 +51,11 @@ Peri 启动 ACP 进程时使用 DSH 返回的沙箱命令。DSH 本地沙箱在 
 | DSH 结果 | 插件行为 |
 | --- | --- |
 | `full` | 正常启动。Linux 上通常由可用的 `bwrap` 或启用了 Landlock ABI 5 及以上的内核提供。 |
-| `partial` | 默认仅在 Linux 6.7 及以上接受 DSH 0.2.2-rc.5 的本地 `landlock-run` 命令，核对授权目录和完整参数。每次启动执行器时仅在 Host 日志中记录警告。 |
+| `partial`（Linux） | 仅在 Linux 6.7 及以上接受 DSH 0.2.2-rc.5 的本地 `landlock-run` 命令，核对授权目录和完整参数。 |
+| `partial`（Windows） | 仅接受 DSH 0.2.2-rc.5 的本地 Windows ACL 启动器，核对工作区、临时目录、两个安全标识符和完整命令。 |
 | `SANDBOX_UNAVAILABLE`、未知结果或不匹配的部分限制 | 拒绝启动。检查 DSH Host 的沙箱后端、内核和容器权限。 |
+
+两种部分限制都会在 Host 日志中记录警告。Windows ACL 不隔离读取，NTFS 硬链接可能影响写入边界。请将系统临时目录放在工作区外，并确保 Host 可以在工作区和私有目录设置 ACL。工作区修改模式下，插件使用该会话临时目录的安全标识符对私有 HOME 追加写入授权，关闭执行器时撤销。只读模式下仅将私有 HOME 作为可写根目录，DSH 仍提供会话临时目录。ACL 准备失败时拒绝启动。
 
 上游 Linux 6.8 对应 Landlock ABI 4，缺少 ABI 5（上游 Linux 6.10）引入的设备 `ioctl` 限制。DSH 的 `partial` 结果不包含具体 ABI。插件以 6.7 作为兼容下限，无法仅凭版本号确认定制内核具备哪些限制。需要完整限制时，在 DSH Host 设置 `DSH_PERI_REQUIRE_FULL_SANDBOX=1` 并重启 Host。这个设置会拒绝所有 `partial`，包括 Ubuntu 6.8 内核上的 Landlock ABI 4。
 

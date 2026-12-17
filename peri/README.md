@@ -3,7 +3,7 @@
 在 DSH 原生会话中运行 Peri，使用 DSH 已配置的模型、交互界面和历史记录。
 
 - 包名：`@mothership/dsh-peri`
-- 版本：`0.5.4`
+- 版本：`0.5.7`
 
 ## 功能
 
@@ -18,6 +18,10 @@
 
 兼容 DSH `0.2.2-rc.5`、Peri `5.6.5`、Node.js `>=22.13.0`。本包未发布到 npm。
 
+Windows x64 Host 默认下载并校验 Peri 5.6.5，使用系统的 `System32\tar.exe` 解压 ZIP。需要支持 Windows ACL 的 DSH Host。若已安装可信版本，可将 `DSH_PERI_EXECUTABLE` 设为 `peri.exe` 的绝对路径，并保留同目录的 `peri-resources`。Windows 不自动执行 PATH 中的同名程序，不支持原生 ARM64 自动安装。
+
+插件随包提供微软 x64 版 `VCRUNTIME140.dll`。自动安装时，插件将校验过的 DLL 放在托管的 `peri.exe` 旁，无需向系统目录写入文件。升级会保留旧缓存，并优先复用校验通过的 Peri 文件。若设置了 `DSH_PERI_EXECUTABLE`，插件不会修改指定的安装目录，请自行准备相应依赖。
+
 Linux 上优先使用 DSH 的完整文件沙箱。自 0.5.1 起，Linux 6.7 及以上也默认兼容 DSH 本地 Landlock 的部分限制。宿主机使用 Ubuntu 6.8 内核且 DSH 已启用 Landlock 时，无需额外配置。具体条件见[文件沙箱](./docs/DETAIL.zh.md#文件沙箱)。
 
 1. 将本插件目录放在 DSH Host 可访问的位置，在插件管理页面添加目录绝对路径并启用；也可按下文打包后添加压缩包。
@@ -25,7 +29,7 @@ Linux 上优先使用 DSH 的完整文件沙箱。自 0.5.1 起，Linux 6.7 及�
 3. 在原生输入框输入 `/` 使用四个适配命令；图片问答需选择支持视觉的模型。
 4. 运行中插话使用 DSH steer/next-step，普通 follow-up/next-turn 仍在下一轮处理。
 
-插件优先复用固定版本 Peri，否则下载并校验发布包。下载中断时自动重试最多 3 次，优先从断点续传。首次请求和重试共用 5 分钟。自动安装支持 Linux/macOS ARM64、x86_64，需要网络和 `/usr/bin/tar`。升级会替换驱动持有的执行器，宜先结束活动任务。命令、后台任务和恢复的完整行为见详细说明。
+Linux 和 macOS 优先复用 PATH 中可信的固定版本 Peri，否则下载并校验发布包。下载中断时自动重试最多 3 次，优先从断点续传。首次请求和重试共用 5 分钟。Linux/macOS 的 ARM64 和 x86_64 自动安装需要网络和 `/usr/bin/tar`。升级会替换驱动持有的执行器，宜先结束活动任务。命令、后台任务和恢复的完整行为见详细说明。
 
 ## 配置
 
@@ -46,6 +50,7 @@ Linux 上优先使用 DSH 的完整文件沙箱。自 0.5.1 起，Linux 6.7 及�
 ## 权限与限制
 
 - 工具执行受 DSH 原生文件沙箱和桥接白名单约束。只读模式下插件只申请写入 Peri 私有 HOME，不额外申请写入工作区。DSH 自身的临时目录授权仍然生效。
+- Windows 默认接受 DSH 0.2.2-rc.5 的本地 Windows ACL 部分限制。该沙箱限制写入，读取不隔离，NTFS 硬链接可能影响写入边界。仅接受完整沙箱时请设置 `DSH_PERI_REQUIRE_FULL_SANDBOX=1`，这会阻止使用本地 Windows ACL 启动。
 - Landlock 仅部分生效时，设备 `ioctl` 等操作可能不受限制。插件仅在 Host 日志中记录警告。没有可用沙箱时拒绝启动。
 - 安全恢复仅适用于状态明确的空闲会话；执行结果未知、旧执行器仍存活或身份不明时拒绝接管，不自动重放工具。历史分支仍只读。
 - 图片支持 PNG/JPEG/WebP/GIF，经 DSH 附件服务传递内联数据，不读取模型提供的远程图片 URL 或本地路径。
@@ -63,7 +68,8 @@ npm test
 ```
 
 - 当前直接维护并分发 `dist/0.3.3` 中的 JavaScript，`src` 是插件入口；构建脚本执行语法和清单验证，不从其他源码重新生成这些文件，因此两者都必须提交。
-- 真实进程集成测试可通过 `DSH_PERI_TEST_EXECUTABLE` 指定 Peri `5.6.5` 路径；找不到测试可执行文件时该项跳过。其余测试使用测试替身，不调用付费模型。
+- 真实进程集成测试可通过 `DSH_PERI_TEST_EXECUTABLE` 指定 Peri `5.6.5` 路径；找不到测试可执行文件时该项跳过。该测试使用模拟模型和沙箱接口。
+- 可将 `DSH_PERI_TEST_ZIP` 指向官方 `peri-windows-x86_64.zip`，在带 ZIP 解压能力的系统 tar 上验证安装、缓存和文件校验。未指定时跳过该项。
 - 自动化测试不能替代真实供应商、沙箱强制执行和登录后 GUI 的验收。
 
 ## 分发
@@ -71,6 +77,8 @@ npm test
 ```sh
 npm pack --pack-destination /tmp
 ```
+
+分发前请核对 [Microsoft 运行库来源与再分发条件](./docs/VCRUNTIME.md)。构建和打包会校验 `vendor/win32-x64/VCRUNTIME140.dll` 的 SHA-256。
 
 发布范围由 `package.json` 的 `files` 字段决定。运行代码、入口、清单和语言资源必须包含；不要提交依赖、私有 HOME、绑定数据库、日志、密钥或测试临时目录。完整 Bundle 检查会扫描来源项目，不能只依赖 npm 文件清单排除私有产物。
 
