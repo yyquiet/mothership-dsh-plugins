@@ -12,6 +12,10 @@
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
 | Workspace Files Plus | `@local/workspace-files-plus` | [插件 README](./workspace-files-plus/README.md) |
 
+### 外部维护插件
+
+DS Bot（`ds-bot`）的 Mothership 版本在 [KonghaYao/DS-Bot 的 `mothership` 分支](https://github.com/KonghaYao/DS-Bot/tree/mothership) 独立维护。插件源码位于 [`ds-bot/` 目录](https://github.com/KonghaYao/DS-Bot/tree/mothership/ds-bot)，上游同步策略和离线打包步骤见 [MOTHERSHIP.md](https://github.com/KonghaYao/DS-Bot/blob/mothership/MOTHERSHIP.md)。
+
 ## 插件规范
 
 **直接上传 `.tgz` 时，Mothership 会检查包内 `package.json` 的 `engines.dsh`。** 字段缺失、为空或范围不包含目标 DSH 版本，都会提示“插件与当前 DSH 版本不兼容”。仅在 README 中写明版本无法通过检查。
