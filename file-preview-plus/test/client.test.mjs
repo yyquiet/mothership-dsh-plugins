@@ -11,6 +11,7 @@
  */
 
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 // ---- a DOM small enough to reason about ------------------------------------
 
@@ -768,12 +769,12 @@ await check('editor actions retain builtin metadata and do not redeclare documen
   assert.equal(slots.filter(row=>row.config.name==='sidebar.right.tab.document').length,1,'only Office body')
 })
 await check('actual shipped SlotCore activates all plugin actions beside builtin bodies', async () => {
-  const base = '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/'
+  const base = process.env.DSH_FRONTEND_ASSETS || '/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/assets/'
   const { readdir } = await import('node:fs/promises')
   let source
   for (const name of await readdir(base)) {
     if (!/^index-.*\.js\.map$/u.test(name)) continue
-    const map = JSON.parse(await readFile(base + name, 'utf8'))
+    const map = JSON.parse(await readFile(join(base, name), 'utf8'))
     const index = map.sources.findIndex(path => /ui-slots\/lib\/index\.js$/u.test(path))
     if (index !== -1) source = map.sourcesContent[index]
   }
@@ -803,7 +804,7 @@ function editingHarness(path, response) {
   const Action = captures.find(row => row.config.name.endsWith('.action') && row.config.key === id).C
   const address = 'dsh-resource://file/session/s/' + path
   const props = { resourceAddress: address, useTabInfo: () => ({ tab: {contentId:address} }), t: ctx.locale.bind('filePreviewPlus'), content: {kind:'text',text:'old',pages:[],eof:true} }
-  globalThis.fetch = async (url, init={}) => { if (init.method === 'POST') { writes.push(JSON.parse(init.body)); return response.post || { ok:true, json:async()=>({revision:'new'}) } }; return {ok:true,json:async()=>({content:response.raw,revision:'r1',writable:true})} }
+  globalThis.fetch = async (url, init={}) => { if (init.method === 'POST') { writes.push(JSON.parse(init.body)); return response.post || { ok:true, json:async()=>({revision:'new'}) } }; return response.get || {ok:true,json:async()=>({content:response.raw,revision:'r1',writable:true})} }
   const rawAction = () => { currentRuntime = runtime; runtime.begin(); return Action(props) }
   const action = () => { const result=rawAction(); return result?.type === 'dialog' ? result.children[0].children[0].children[1] : result?.children?.[0] ?? result }
   const body = () => rawAction().children[0].children[1]
@@ -823,6 +824,16 @@ await check('edit launch is icon-only with localized hover title and accessible 
   assert.equal(launch.children[0].props['aria-hidden'], true)
   assert.equal(launch.children[0].props.width, 15)
   assert.equal(launch.children[0].props.height, 15)
+})
+await check('failed edit request replaces loading status with a single error', async () => {
+  const test = editingHarness('blocked.txt', {get:{ok:false,status:403,json:async()=>({error:{message:'Access denied'}})}})
+  test.action().props.onClick()
+  assert.ok(test.surface(test.body()).children.some(child => child?.props.role === 'status'), 'loading before GET completes')
+  await settle()
+  const surface = test.surface(test.body())
+  assert.equal(surface.children.find(child => child?.props.role === 'alert').children[0], 'Access denied')
+  assert.ok(!surface.children.some(child => child?.props.role === 'status'), 'loading stops after GET fails')
+  assert.equal(test.action().children[0].props.disabled, true)
 })
 await check('unchanged editor save does not write and absolute files have no edit action', async () => {
   const test = editingHarness('unchanged.txt', {raw:'\uFEFFunchanged\r\n'})

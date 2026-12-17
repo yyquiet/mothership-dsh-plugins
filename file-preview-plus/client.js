@@ -479,7 +479,7 @@ window.__ModuleLoader__.load({
       }, [address, state?.editing, state?.ready])
       return h('div', { className: 'wfp-edit-area', 'data-file-preview-plus-editor': true },
         state?.error ? h('div', { role: 'alert', className: 'wfp-preview-detail' }, state.error) : null,
-        !state?.ready ? h('div', { role: 'status' }, t('edit.loading')) : null,
+        !state?.ready && !state?.error ? h('div', { role: 'status' }, t('edit.loading')) : null,
         h('div', { className: markdown ? 'wfp-edit-split' : 'wfp-edit-single' },
           h('section', { className: 'wfp-edit-pane', 'aria-label': t('edit.source') }, markdown ? h('div', { className: 'wfp-edit-pane-label' }, t('edit.source')) : null, h('div', { className: 'wfp-editor-host', ref: host })),
           markdown ? h('section', { className: 'wfp-edit-pane wfp-edit-preview-pane', 'aria-label': t('edit.preview') }, h('div', { className: 'wfp-edit-pane-label' }, t('edit.preview')), h('div', { className: 'wfp-markdown-preview-host', ref: previewHost })) : null))
