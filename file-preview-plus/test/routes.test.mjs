@@ -67,6 +67,11 @@ const ctx = {
 
 const plugin = await import('../index.js')
 
+await check('the upload manifest declares the tested DSH version', async () => {
+  const { default: manifest } = await import('../package.json', { with: { type: 'json' } })
+  assert.equal(manifest.engines?.dsh, '0.2.2-rc.5', 'engines.dsh')
+})
+
 await check('the plugin declares its injections', () => {
   assert.ok(Array.isArray(plugin.inject), 'inject')
   assert.ok(plugin.inject.includes('webServer'), 'webServer')
