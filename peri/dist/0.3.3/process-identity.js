@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs'
 
-/** Linux start ticks distinguish a live process from a reused PID. Fail closed elsewhere. */
+/** Linux uses start ticks. Elsewhere conservatively refuse takeover while the PID exists. */
 export function processStart(pid) {
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Peri 进程编号无效。')
+    try { process.kill(pid, 0) } catch (error) {
+      if (error.code === 'ESRCH') return undefined
+      throw error
+    }
+    return process.platform + ':' + pid
+  }
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
     return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]
@@ -11,6 +19,9 @@ export function processStart(pid) {
   }
 }
 export function processAlive(pid, start) {
+  if ((process.platform === 'win32' || process.platform === 'darwin') && start !== process.platform + ':' + pid) {
+    throw new Error('无法确认 Peri 旧进程身份，不能安全恢复。')
+  }
   const current = processStart(pid)
   return current !== undefined && current === start
 }

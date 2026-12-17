@@ -1,12 +1,27 @@
 import { mkdirSync, realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path'
 import { DEFAULT_DOWNLOAD_BASE } from './installer.js'
 
 const aliases = ['opus', 'sonnet', 'haiku', 'fable']
-export const FOREGROUND_GIT = 'unset GIT_DIR\n'
+export const FOREGROUND_GIT = process.platform === 'win32' ? '$env:GIT_DIR = $null\n' : 'unset GIT_DIR\n'
+
+export function windowsEnvironment(program, home, caFile, host = process.env) {
+  const root = host.SystemRoot
+  if (!root || !win32.isAbsolute(root)) throw new Error('Windows SystemRoot 无效，无法启动 Peri。')
+  const system = win32.join(root, 'System32')
+  return {
+    SystemRoot: root, WINDIR: root, ComSpec: win32.join(system, 'cmd.exe'),
+    PATH: [win32.dirname(program), system, win32.join(system, 'WindowsPowerShell', 'v1.0'), root].join(';'),
+    HOME: home, USERPROFILE: home, APPDATA: win32.join(home, 'AppData', 'Roaming'),
+    LOCALAPPDATA: win32.join(home, 'AppData', 'Local'), TEMP: home, TMP: home,
+    PERI_MACHINE_ID: win32.basename(home), // persistent home_owner UUID, scoped to this session database
+    RUST_LOG_FILE: win32.join(home, 'peri-acp.log'), SSL_CERT_FILE: caFile, GIT_DIR: 'NUL',
+  }
+}
 
 /** Disable automatic repository discovery in Peri and its native workflow subprocesses. */
 export function periEnvironment(program, home, caFile) {
+  if (process.platform === 'win32') return windowsEnvironment(program, home, caFile)
   return {
     HOME: home, PATH: dirname(program) + ':/usr/local/bin:/usr/bin:/bin', LANG: 'C.UTF-8',
     SSL_CERT_FILE: caFile, GIT_DIR: '/dev/null',

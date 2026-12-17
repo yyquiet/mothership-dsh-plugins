@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import fs, { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { downloadArchive } from '../dist/0.3.3/download.js'
@@ -29,6 +30,35 @@ async function expectArchive(t, download) {
   await downloadArchive(download, path)
   assert.equal(await readFile(path, 'utf8'), 'abcdef')
 }
+
+test('Windows append-only handles cannot truncate, including during a restart with a shorter body', async t => {
+  const path = join(await fixture(t), 'release.zip')
+  const open = fs.open
+  const mock = t.mock.method(fs, 'open', async (target, flags, mode) => {
+    const handle = await open(target, flags, mode)
+    if (target !== path) return handle
+    // Force short writes to exercise both the buffer offset and file position.
+    const write = handle.write.bind(handle)
+    handle.write = (data, start, length, position) => write(data, start, Math.min(length, 1), position)
+    if (flags.startsWith('a')) {
+      handle.truncate = async () => { throw Object.assign(new Error('ftruncate'), {code:'EPERM', syscall:'ftruncate'}) }
+    }
+    return handle
+  })
+  syncBuiltinESMExports()
+  try {
+    const ranges = []
+    await downloadArchive(async ({ headers }) => {
+      ranges.push(headers.Range)
+      return ranges.length === 1 ? broken() : new Response('xy')
+    }, path)
+    assert.deepEqual(ranges, [undefined, 'bytes=3-'])
+    assert.equal(await readFile(path, 'utf8'), 'xy')
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
 
 test('a socket reset resumes at the saved byte and checks the entire archive once', async t => {
   const root = await fixture(t)
