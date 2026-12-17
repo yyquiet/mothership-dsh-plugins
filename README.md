@@ -12,6 +12,50 @@
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
 | Workspace Files Plus | `@local/workspace-files-plus` | [插件 README](./workspace-files-plus/README.md) |
 
-## 仓库维护
+## 插件规范
 
-新增或修改插件时，请遵守 [仓库约束](./CLAUDE.md)。根文档仅维护仓库简介和导航，插件详情归各自目录维护。
+**直接上传 `.tgz` 时，Mothership 会检查包内 `package.json` 的 `engines.dsh`。** 字段缺失、为空或范围不包含目标 DSH 版本，都会提示“插件与当前 DSH 版本不兼容”。仅在 README 中写明版本无法通过检查。
+
+### 清单与目录
+
+- 每个插件独立维护 `package.json` 和 `README.md`。发布新版本时同步更新 `version`、插件 README 和已有的锁文件。新增、重命名或移除插件时更新上方索引。
+- 在顶层 `engines.dsh` 声明已验证的 DSH 版本。预发布版本要包含完整后缀，例如 `0.2.2-rc.5`。升级宿主后先验证再调整范围。
+- `dsh.bundle.patch` 指向包内实际存在的补丁文件。核对补丁引用的模块名、`exports` 入口和 `files` 清单，确保安装包包含运行所需的脚本、异步分块、样式和语言资源。
+
+以下是 `package.json` 的局部示例。按插件实际情况合并字段，保留已有的 `engines.node`、`dsh.client` 等配置。
+
+```json
+{
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
+```
+
+### 上传前检查
+
+1. 在插件目录按本插件 README 运行构建和测试。没有构建步骤的插件直接运行检查和测试。
+2. 用下列命令生成安装包并检查包内清单和文件列表。确认包名、版本、`engines.dsh` 和补丁路径正确，且未包含密钥、私有配置、会话数据或日志。
+
+```sh
+out=$(mktemp -d)
+npm pack --pack-destination "$out"
+tar -xOzf "$out"/*.tgz package/package.json
+tar -tzf "$out"/*.tgz
+```
+
+3. 用目标 Mothership 版本的上传检查器验证同一个 `.tgz`。`npm pack` 成功只说明打包完成。若本地已安装 Bun 并准备好对应版本的 Mothership 源码和依赖，可将 `MOTHERSHIP_DIR` 设为该仓库的绝对路径，在同一终端执行离线检查。
+
+```sh
+(
+  cd "${MOTHERSHIP_DIR:?请设置 Mothership 仓库路径}" || exit 1
+  bun -e '
+    import { inspectPluginArchive } from "./packages/plugins/src/services/archive.ts"
+    import { pluginCompatibility as compatibility } from "./packages/dsh-integration/plugin-compatibility.ts"
+    const { dshVersion } = compatibility
+    const { definition } = await inspectPluginArchive(await Bun.file(process.argv[1]).bytes(), { compatibility, dshVersion })
+    console.log(definition.packageName, definition.packageVersion, definition.dshRange, dshVersion)
+  ' "$out"/*.tgz
+)
+```
+
+检查通过后上传刚验证的安装包。若修改了清单或运行文件，重新打包并检查。插件文档模板和提交要求见[仓库协作约束](./CLAUDE.md)。
