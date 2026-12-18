@@ -8,6 +8,7 @@
 
 | 插件 | 包名 | 说明 |
 | --- | --- | --- |
+| Mothership ACP Onboarding | `@mothership/dsh-acp-onboarding` | [插件 README](./acp-onboarding/README.md) |
 | Peri | `@mothership/dsh-peri` | [插件 README](./peri/README.md) |
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
 | Workspace Files Plus | `@local/workspace-files-plus` | [插件 README](./workspace-files-plus/README.md) |
