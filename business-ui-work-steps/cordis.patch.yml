@@ -1,0 +1,3 @@
+- insert:
+    - id: business-ui-work-steps
+      name: '@local/business-ui-work-steps'

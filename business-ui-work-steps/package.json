@@ -1,0 +1,20 @@
+{
+  "name": "@local/business-ui-work-steps",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "description": "Read-only Excel work-step verification cards for Business UI",
+  "exports": { ".": "./index.js", "./client": "./client.js" },
+  "files": ["index.js", "client.js", "client.work-steps.js", "parser-worker.js", "cordis.patch.yml", "THIRD_PARTY_NOTICES.txt", "src", "scripts", "test"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-chat", "@deepseek-ai/dsh-client-ui-deliverables", "@deepseek-ai/dsh-client-ui-sidebar-right"] }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "sample": "node scripts/sample.mjs"
+  },
+  "devDependencies": { "esbuild": "0.28.2", "saxes": "6.0.0" }
+}
