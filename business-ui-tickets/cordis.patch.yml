@@ -1,0 +1,3 @@
+- insert:
+    - id: business-ui-tickets
+      name: '@local/business-ui-tickets'

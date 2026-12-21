@@ -1,0 +1,10 @@
+.data/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.pem
+*.key
+*.crt
+.env*
+node_modules/

@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | Business UI 交互引擎 | `@local/business-ui` | [插件 README](./business-ui/README.md) |
 | 工序核对 | `@local/business-ui-work-steps` | [插件 README](./business-ui-work-steps/README.md) |
+| 工单查询与转派 | `@local/business-ui-tickets` | [插件 README](./business-ui-tickets/README.md) |
 | Peri | `@mothership/dsh-peri` | [插件 README](./peri/README.md) |
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
 | Workspace Files Plus | `@local/workspace-files-plus` | [插件 README](./workspace-files-plus/README.md) |

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "view": "ticket.detail",
+  "renderer": "openui",
+  "source": "ticket.reference",
+  "fields": [
+    { "component": "Text", "bind": "account.name", "label": "业务账号" },
+    { "component": "Text", "bind": "account.customerId", "label": "客户" },
+    { "component": "Text", "bind": "ticket.title", "label": "工单标题" },
+    { "component": "Text", "bind": "ticket.status", "label": "状态" },
+    { "component": "Text", "bind": "ticket.version", "label": "版本" },
+    { "component": "Text", "bind": "ticket.currentAssignee", "label": "当前处理人" },
+    { "component": "Select", "field": "assigneeId", "options": "ticket.availableAssignees", "required": true, "label": "接手人" },
+    { "component": "Textarea", "field": "reason", "required": true, "label": "转派原因（1–500 字）" }
+  ],
+  "actions": [ { "action": "ticket.transfer", "label": "确认转派" } ]
+}

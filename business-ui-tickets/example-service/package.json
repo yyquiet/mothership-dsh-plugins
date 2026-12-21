@@ -1,0 +1,14 @@
+{
+  "name": "business-ui-tickets-example-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24 <25" },
+  "scripts": {
+    "start": "node server.mjs",
+    "seed": "node seed.mjs",
+    "reset": "node seed.mjs --reset",
+    "account": "node account.mjs",
+    "test": "node --test"
+  }
+}
