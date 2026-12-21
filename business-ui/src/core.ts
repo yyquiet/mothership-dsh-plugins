@@ -1,0 +1,414 @@
+import type { ActionResult, Confirmation, ConfirmationRef, ContextIdentity, Data, EngineAPI, Identity, JSONValue, RendererAdapter, Snapshot, Source, Status, ViewDefinition } from './contract';
+import { checkConfiguredFields, immutable, safeField, safeKey, safePath, validateConfiguration } from './validation';
+
+const MAX_AGE = 60000;
+const REFRESH_AGE = 45000;
+const STORAGE_PREFIX = 'business-ui.pending.v1:';
+export type Position = 'inline' | 'sidebar' | 'fullscreen';
+export type StorageFace = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
+const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const contextTuple = (c: ContextIdentity) => [c.sessionId, c.workspaceId ?? '', c.agentId ?? '', c.workbenchId ?? '', c.accountId ?? '', c.customerId ?? ''];
+const identityTuple = (i: Identity) => [i.customerId, i.accountId, i.sessionId ?? ''];
+const sameIdentity = (a?: Identity, b?: Identity) => !!a && !!b && eq(identityTuple(a), identityTuple(b));
+const keyOf = (def: ViewDefinition) => JSON.stringify([def.packageId, def.viewId]);
+const sessionKey = (def: ViewDefinition, source: Source) => JSON.stringify([keyOf(def), contextTuple(source.context), source.kind, source.id]);
+const safeIdentity = (i: Identity | undefined) => !!i && typeof i.accountId === 'string' && !!i.accountId && typeof i.customerId === 'string' && !!i.customerId && (i.sessionId === undefined || typeof i.sessionId === 'string');
+const validTarget = (s: Snapshot) => typeof s.target === 'string' && s.target.length > 0 && (typeof s.version === 'string' || (typeof s.version === 'number' && Number.isFinite(s.version)));
+const resultStatuses = new Set(['success', 'rejected', 'conflict', 'unknown', 'unauthorized']);
+function bounded<T>(work: () => Promise<T>, controller: AbortController, timeout: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new Error('Request aborted'));
+    const timer = setTimeout(() => controller.abort(), timeout);
+    controller.signal.addEventListener('abort', abort, {once:true});
+    const cleanup = () => { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); controller.signal.removeEventListener('abort', cleanup); };
+    controller.signal.addEventListener('abort', cleanup, {once:true});
+    try { Promise.resolve(work()).then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); }); }
+    catch (error) { cleanup(); reject(error); }
+  });
+}
+const publicMessage: Record<ActionResult['status'], string> = {
+  success: '操作成功。', rejected: '操作被拒绝，请核对数据与权限。', conflict: '业务版本已变化，请刷新后重新确认。',
+  unknown: '结果尚未确定。请核对原操作结果，不要重复提交。', unauthorized: '业务授权失效，请重新登录或查询。',
+};
+export interface Registration { def: ViewDefinition; adapter?: RendererAdapter; live: boolean; instances: Map<string, Instance> }
+interface PendingRecord { identity: Identity; actionId: string; idempotencyKey: string }
+interface Pending { confirmation: Confirmation; title: string; lines: string[] }
+export interface PositionHost { openSidebar(instance: Instance): boolean; closeSidebar(instance?: Instance): void }
+
+export class Engine {
+  readonly version = '1.0' as const;
+  readonly registrations = new Map<string, Registration>();
+  readonly renderers = new Map<string, RendererAdapter>();
+  readonly listeners = new Set<() => void>();
+  session: string | undefined;
+  expanded: Instance | null = null;
+  host: PositionHost | undefined;
+  private revision = 0;
+  private live = true;
+  constructor(readonly storage?: StorageFace, readonly clock = () => Date.now(), readonly newKey: () => string = () => crypto.randomUUID()) {}
+  getRevision = () => this.revision;
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  notify() { this.revision++; for (const f of [...this.listeners]) f(); }
+  setSession(session?: string) {
+    if (session === this.session) return;
+    this.session = session;
+    this.closeExpanded(false);
+    // A navigation invalidates the old context, including in-flight callbacks.
+    for (const reg of this.registrations.values()) {
+      for (const instance of reg.instances.values()) instance.dispose(false);
+      reg.instances.clear();
+    }
+    // Receipt keys remain scoped to their original session until re-authorized.
+    this.notify();
+  }
+  registerRenderer(adapter: RendererAdapter): (() => void) | null {
+    if (!this.live || !safeKey(adapter?.id) || adapter.id === 'native' || adapter.version !== '1.0' || !adapter.component || this.renderers.has(adapter.id)) return null;
+    const item = Object.freeze({ ...adapter });
+    this.renderers.set(item.id, item);
+    return () => {
+      if (this.renderers.get(item.id) !== item) return;
+      for (const reg of [...this.registrations.values()]) if (reg.adapter === item) this.remove(reg);
+      this.renderers.delete(item.id);
+      this.notify();
+    };
+  }
+  register(definition: ViewDefinition): Registration | null {
+    try {
+      if (!this.live || !safeKey(definition.packageId) || !safeKey(definition.viewId) || definition.contractVersion !== '1.0' ||
+          typeof definition.title !== 'string' || !definition.title || !Array.isArray(definition.sourceKinds) || !definition.sourceKinds.length || !definition.sourceKinds.every(safeKey) ||
+          typeof definition.validateSource !== 'function' || typeof definition.load !== 'function' || typeof definition.validateSnapshot !== 'function' || definition.renderer?.version !== '1.0' ||
+          this.registrations.has(keyOf(definition))) return null;
+      if (definition.readablePaths && (!Array.isArray(definition.readablePaths) || !definition.readablePaths.every(safePath))) return null;
+      const actions = Object.fromEntries(Object.entries(definition.actions ?? {}).map(([id, action]) => {
+        if (!safeKey(id) || !Array.isArray(action.fields) || !action.fields.every(safeField) || new Set(action.fields).size !== action.fields.length ||
+            typeof action.validate !== 'function' || typeof action.describe !== 'function' || typeof action.submit !== 'function' || (action.recover !== undefined && typeof action.recover !== 'function')) throw new Error('Invalid action');
+        return [id, Object.freeze({ ...action, fields: Object.freeze([...action.fields]) })];
+      })) as ViewDefinition['actions'];
+      if (definition.presentationOnly && (definition.renderer.id !== 'native' || Object.keys(actions ?? {}).length || definition.autoLoad === false)) return null;
+      const def = Object.freeze({ ...definition, renderer: immutable(definition.renderer), sourceKinds: immutable(definition.sourceKinds),
+        actions: Object.freeze(actions), readablePaths: immutable(definition.readablePaths ?? []), configuration: definition.configuration ? immutable(definition.configuration) : undefined });
+      const adapter = def.renderer.id === 'native' ? undefined : this.renderers.get(def.renderer.id);
+      if (def.renderer.id === 'native' ? !def.component || (def.configuration && !validateConfiguration(def)) :
+          !adapter || adapter.version !== def.renderer.version || !validateConfiguration(def) || (adapter.validateConfiguration && !adapter.validateConfiguration(def.configuration!))) return null;
+      const reg: Registration = { def, adapter, live: true, instances: new Map() };
+      this.registrations.set(keyOf(def), reg);
+      return reg;
+    } catch { return null; }
+  }
+  acquire(reg: Registration, raw: Source): Instance | null {
+    try {
+      if (!this.live || !reg.live || !raw || !safeKey(raw.kind) || !reg.def.sourceKinds.includes(raw.kind) || typeof raw.id !== 'string' || !raw.id || raw.id.length > 512 ||
+          !raw.context || !this.session || raw.context.sessionId !== this.session || (reg.def.configuration && reg.def.configuration.source !== raw.kind)) return null;
+      const source = immutable(raw);
+      if (!contextTuple(source.context).every(value => typeof value === 'string' && value.length <= 512) || !reg.def.validateSource(source)) return null;
+      const key = sessionKey(reg.def, source);
+      const existing = reg.instances.get(key);
+      if (existing) { existing.updateSource(source); return existing; }
+      // Rebinding the same occurrence to another context retires its old authorization.
+      for (const [previousKey, previous] of reg.instances) {
+        if (previous.source.kind === source.kind && previous.source.id === source.id && previous.source.context.sessionId === source.context.sessionId) {
+          previous.dispose(true); reg.instances.delete(previousKey);
+        }
+      }
+      const instance = new Instance(this, reg, source, key);
+      reg.instances.set(key, instance);
+      if (reg.def.autoLoad !== false) void instance.refresh();
+      return instance;
+    } catch { return null; }
+  }
+  revalidate() {
+    for (const reg of this.registrations.values()) {
+      for (const instance of reg.instances.values()) instance.revalidate();
+    }
+  }
+  invalidate(reg: Registration, preservePending = false) {
+    if (!reg.live) return;
+    for (const instance of reg.instances.values()) instance.invalidate(preservePending);
+    if (!preservePending) this.clearStored(key => key[0] === keyOf(reg.def));
+    this.notify();
+  }
+  remove(reg: Registration, clearStorage = false) {
+    if (!reg.live) return;
+    reg.live = false;
+    for (const instance of reg.instances.values()) instance.dispose(clearStorage);
+    reg.instances.clear();
+    if (clearStorage) this.clearStored(key => key[0] === keyOf(reg.def));
+    this.registrations.delete(keyOf(reg.def));
+    this.notify();
+  }
+  release(reg: Registration, source: Source) {
+    const key = sessionKey(reg.def, source);
+    reg.instances.get(key)?.dispose(false);
+    reg.instances.delete(key);
+    this.notify();
+  }
+  clearStored(predicate: (key: [string, string[], string, string]) => boolean) {
+    try {
+      if (!this.storage) return;
+      for (let n = this.storage.length - 1; n >= 0; n--) {
+        const name = this.storage.key(n);
+        if (!name?.startsWith(STORAGE_PREFIX)) continue;
+        try { if (predicate(JSON.parse(name.slice(STORAGE_PREFIX.length)))) this.storage.removeItem(name); } catch { /* malformed local entry */ }
+      }
+    } catch { /* storage unavailable */ }
+  }
+  expand(instance: Instance, position: Exclude<Position, 'inline'>): boolean {
+    if (!instance.live || instance.source.context.sessionId !== this.session) return false;
+    if (this.expanded && this.expanded !== instance) { this.expanded.cancel(); this.closeExpanded(false); }
+    if (position === 'sidebar' && !this.host?.openSidebar(instance)) return false;
+    if (position === 'fullscreen') instance.returnPosition = instance.position === 'sidebar' ? 'sidebar' : 'inline';
+    instance.position = position;
+    this.expanded = instance;
+    this.notify();
+    return true;
+  }
+  back(instance: Instance) {
+    if (this.expanded !== instance) return;
+    if (instance.position === 'fullscreen' && instance.returnPosition === 'sidebar' && this.host?.openSidebar(instance)) {
+      instance.position = 'sidebar'; this.notify(); return;
+    }
+    this.closeExpanded(true);
+  }
+  closeExpanded(focus: boolean, closeHost = true) {
+    const old = this.expanded;
+    if (!old) return;
+    this.expanded = null;
+    old.position = 'inline'; old.returnPosition = 'inline';
+    if (closeHost) this.host?.closeSidebar(old);
+    this.notify();
+    if (focus) old.restoreFocus?.();
+  }
+  tick() { for (const reg of this.registrations.values()) for (const instance of reg.instances.values()) instance.tick(); }
+  dispose() {
+    if (!this.live) return;
+    this.live = false;
+    this.closeExpanded(false);
+    for (const reg of [...this.registrations.values()]) this.remove(reg);
+    this.renderers.clear(); this.listeners.clear();
+  }
+}
+
+export class Instance {
+  live = true;
+  generation = 0;
+  snapshot: Snapshot | null = null;
+  draft: Data = {};
+  state: Data = {};
+  status: Status = 'idle';
+  message = '';
+  position: Position = 'inline';
+  returnPosition: Position = 'inline';
+  pending: Pending | null = null;
+  private occurrences = new Map<symbol, () => void>();
+  inViewport = true;
+  get inlineOwner() { return this.occurrences.keys().next().value; }
+  get restoreFocus() { return this.occurrences.values().next().value; }
+  attachInline(token: symbol, restore: () => void) {
+    this.occurrences.set(token, restore);
+    this.notify();
+    return () => {
+      this.occurrences.delete(token);
+      if (!this.occurrences.size) this.inViewport = false;
+      this.notify();
+    };
+  }
+  private get visible() {
+    return (this.position !== 'inline' || this.inViewport) &&
+      (typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  }
+  private request?: AbortController;
+  private operation?: AbortController;
+  private record: PendingRecord | null = null;
+  private refreshAt = Infinity;
+  private expires = Infinity;
+  revalidating = false;
+  private readonly fields: Set<string>;
+  constructor(readonly engine: Engine, readonly registration: Registration, public source: Source, readonly key: string) {
+    this.fields = new Set(Object.values(registration.def.actions ?? {}).flatMap(action => action.fields));
+  }
+  get def() { return this.registration.def; }
+  get active() { return this.live && this.registration.live && this.source.context.sessionId === this.engine.session; }
+  get writable() { return this.active && !this.revalidating && this.source.writable === true && !!this.snapshot && this.engine.clock() < this.expires && !this.record && !this.operation; }
+  get hasUncertainOperation() { return !!this.record; }
+  notify() { this.engine.notify(); }
+  updateSource(source: Source) {
+    if (eq(source, this.source)) return;
+    const referenceChanged = !eq(source.reference, this.source.reference) || source.writable !== this.source.writable;
+    this.source = source;
+    if (!referenceChanged) return;
+    this.cancel();
+    if (this.record || this.operation) { this.operation?.abort(); this.operation = undefined; this.clearContent(); this.status = 'unknown'; this.message = publicMessage.unknown; this.notify(); return; }
+    this.clearContent();
+    if (this.def.autoLoad !== false) void this.refresh(); else { this.status = 'idle'; this.notify(); }
+  }
+  setState(patch: Data) {
+    if (!this.active) return;
+    try { this.state = immutable({ ...this.state, ...immutable(patch) }); this.notify(); } catch { /* reject non-data patch */ }
+  }
+  setField(name: string, value: JSONValue) {
+    if (!this.writable || !this.fields.has(name)) return;
+    try {
+      const next = immutable(value);
+      if (eq(this.draft[name], next)) return;
+      this.draft = immutable({ ...this.draft, [name]: next });
+      this.cancel(); this.notify();
+    } catch { /* reject non-data input */ }
+  }
+  private clearContent() {
+    if (!this.def.presentationOnly) this.generation++;
+    this.request?.abort(); this.request = undefined;
+    this.revalidating = false;
+    this.snapshot = null; this.state = {}; this.draft = {}; this.pending = null; this.expires = Infinity; this.refreshAt = Infinity;
+  }
+  private readRecord(snapshot: Snapshot): PendingRecord | null {
+    try {
+      const item = this.engine.storage?.getItem(STORAGE_PREFIX + this.key);
+      if (!item) return null;
+      const r = JSON.parse(item) as PendingRecord;
+      if (!safeIdentity(r.identity) || !sameIdentity(r.identity, snapshot.identity) || !safeKey(r.actionId) || !this.def.actions?.[r.actionId] || typeof r.idempotencyKey !== 'string') {
+        this.removeRecord(); return null;
+      }
+      return immutable(r);
+    } catch { return null; }
+  }
+  private removeRecord() { this.record = null; try { this.engine.storage?.removeItem(STORAGE_PREFIX + this.key); } catch { /* unavailable */ } }
+  async refresh(background = false): Promise<void> {
+    if (!this.active || this.operation) return;
+    this.request?.abort();
+    const request = new AbortController(); this.request = request;
+    const was = this.snapshot;
+    if (!background) { this.cancel(); this.status = 'loading'; this.message = ''; }
+    this.refreshAt = Infinity; this.notify();
+    try {
+      const raw = await bounded(() => this.def.load({ source: this.source, signal: request.signal, state: this.state }), request, 20000);
+      if (!this.active || this.request !== request || request.signal.aborted) return;
+      const next = immutable(raw);
+      if (!next || !next.data || Array.isArray(next.data) || typeof next.data !== 'object' || !this.def.validateSnapshot(next)) throw new Error('Invalid snapshot');
+      const actionBearing = !!Object.keys(this.def.actions ?? {}).length;
+      if (actionBearing && (!safeIdentity(next.identity) || !validTarget(next) || !Number.isFinite(next.expiresAt) || !Array.isArray(next.allowedActions) || !next.allowedActions.every(id => typeof id === 'string' && Object.hasOwn(this.def.actions!, id)))) throw new Error('Unbound action snapshot');
+      if (next.expiresAt !== undefined && (!Number.isFinite(next.expiresAt) || next.expiresAt <= this.engine.clock())) throw new Error('Expired snapshot');
+      if (next.identity && (!safeIdentity(next.identity) || (this.source.context.accountId !== undefined && next.identity.accountId !== this.source.context.accountId) || (this.source.context.customerId !== undefined && next.identity.customerId !== this.source.context.customerId))) throw new Error('Account mismatch');
+      if (was && sameIdentity(was.identity, next.identity) && was.target === next.target && typeof was.version === 'number' && typeof next.version === 'number' && next.version < was.version) throw new Error('Stale object version');
+      if (was && ((was.identity || next.identity) && !sameIdentity(was.identity, next.identity) || was.target !== next.target)) {
+        this.generation++; this.state = {}; this.draft = {}; this.pending = null; this.removeRecord();
+      }
+      if (was && (was.version !== next.version || !eq(was.data, next.data) || !eq(was.allowedActions, next.allowedActions))) { this.generation++; this.pending = null; }
+      this.revalidating = false;
+      this.snapshot = next;
+      this.expires = next.expiresAt === undefined ? Infinity : Math.min(next.expiresAt, this.engine.clock() + MAX_AGE);
+      this.refreshAt = this.expires === Infinity ? Infinity : Math.max(this.engine.clock() + 1000, Math.min(this.engine.clock() + REFRESH_AGE, this.expires - 5000));
+      this.record = this.readRecord(next);
+      this.status = this.record ? 'unknown' : this.pending ? 'confirming' : 'ready';
+      this.message = this.record ? publicMessage.unknown : '';
+    } catch {
+      if (!this.active || this.request !== request) return;
+      // Any failed authorization/refresh is treated conservatively as inaccessible.
+      this.clearContent(); this.status = this.record ? 'unknown' : 'error';
+      this.message = this.record ? publicMessage.unknown : '数据不可用，请重新查询。';
+    } finally {
+      if (this.request === request) this.request = undefined;
+      if (this.active) this.notify();
+    }
+  }
+  revalidate() {
+    if (!this.active || !this.snapshot || this.expires === Infinity) return;
+    if (!this.visible && !this.operation) {
+      this.clearContent(); this.status = this.record ? 'unknown' : 'idle'; this.message = ''; this.notify();
+      return;
+    }
+    // Do not render protected data on resume until a fresh authorized read succeeds.
+    this.revalidating = true;
+    this.generation++;
+    this.cancel();
+    if (this.operation) this.notify();
+    else void this.refresh(true);
+  }
+  tick() {
+    if (!this.active) return;
+    const now = this.engine.clock();
+    if (now >= this.expires) {
+      this.clearContent(); this.status = this.operation ? 'submitting' : this.record ? 'unknown' : 'unauthorized';
+      this.message = this.operation ? '正在核对提交状态。' : this.record ? publicMessage.unknown : publicMessage.unauthorized;
+      this.notify();
+      if (this.operation) this.operation.abort(); else if (this.visible) void this.refresh(true);
+    } else if (this.visible && now >= this.refreshAt && !this.operation) void this.refresh(true);
+  }
+  requestAction(id: string) {
+    const s = this.snapshot;
+    if (!this.writable || !s?.identity || !validTarget(s) || !s.allowedActions?.includes(id) || this.status === 'loading') return;
+    const action = Object.hasOwn(this.def.actions ?? {}, id) ? this.def.actions?.[id] : undefined;
+    if (!action || (this.def.configuration && !this.def.configuration.actions.some(a => a.action === id))) return;
+    try {
+      const fields = immutable(Object.fromEntries(action.fields.filter(name => Object.hasOwn(this.draft, name)).map(name => [name, this.draft[name]])));
+      if (!checkConfiguredFields(this.def.configuration, action.fields, fields, s.data) || !action.validate(fields, s)) { this.message = '请核对必填项与输入内容。'; this.notify(); return; }
+      const confirmation = immutable<Confirmation>({ source: this.source, identity: s.identity, target: s.target!, version: s.version!, actionId: id, fields, idempotencyKey: this.engine.newKey() });
+      const description = action.describe(confirmation, s);
+      if (typeof description.title !== 'string' || !Array.isArray(description.lines) || !description.lines.every(line => typeof line === 'string')) throw new Error('Bad confirmation description');
+      this.pending = { confirmation, title: description.title, lines: [...description.lines] };
+      this.status = 'confirming'; this.message = ''; this.notify();
+    } catch { this.message = '无法创建确认，请重新查询。'; this.notify(); }
+  }
+  cancel() {
+    if (!this.pending) return;
+    this.pending = null;
+    if (this.status === 'confirming') this.status = this.snapshot ? 'ready' : 'idle';
+    this.notify();
+  }
+  async confirm(expected: Pending): Promise<void> {
+    const p = this.pending;
+    const s = this.snapshot;
+    if (!p || p !== expected || !this.writable || !s || this.status !== 'confirming' || this.request || !sameIdentity(p.confirmation.identity, s.identity) || p.confirmation.version !== s.version || p.confirmation.target !== s.target || !eq(p.confirmation.source, this.source)) return;
+    const action = this.def.actions?.[p.confirmation.actionId];
+    if (!action || !s.allowedActions?.includes(p.confirmation.actionId)) return;
+    const record = immutable<PendingRecord>({ identity: p.confirmation.identity, actionId: p.confirmation.actionId, idempotencyKey: p.confirmation.idempotencyKey });
+    try {
+      if (!this.engine.storage) throw new Error('Storage disabled');
+      this.engine.storage.setItem(STORAGE_PREFIX + this.key, JSON.stringify(record));
+    } catch { this.message = '无法保存操作核对标识，未发送请求。'; this.notify(); return; }
+    this.pending = null; this.record = record;
+    await this.run(signal => action.submit(p.confirmation, signal));
+  }
+  async recover(): Promise<void> {
+    if (!this.active || !this.record || this.operation || this.request || !this.snapshot || this.engine.clock() >= this.expires || !sameIdentity(this.record.identity, this.snapshot.identity) || !validTarget(this.snapshot)) return;
+    const action = this.def.actions?.[this.record.actionId];
+    if (!action?.recover) { this.message = '当前业务包不支持核对结果。'; this.notify(); return; }
+    const ref = immutable<ConfirmationRef>({ ...this.record, sourceId: this.source.id, target: this.snapshot.target! });
+    await this.run(signal => action.recover!(ref, signal));
+  }
+  private async run(call: (signal: AbortSignal) => Promise<ActionResult>) {
+    const operation = new AbortController(); this.operation = operation;
+    this.status = 'submitting'; this.message = ''; this.notify();
+    let status: ActionResult['status'] = 'unknown';
+    try {
+      const result = await bounded(() => call(operation.signal), operation, 25000);
+      if (result && resultStatuses.has(result.status)) status = result.status;
+    } catch { /* indeterminate: never automatically resubmit */ }
+    if (!this.active || this.operation !== operation) return;
+    this.operation = undefined;
+    if (status !== 'unknown') this.removeRecord();
+    this.status = status; this.message = publicMessage[status];
+    if (status === 'unauthorized' || status === 'unknown') this.clearContent();
+    if (status === 'success') this.draft = {};
+    this.notify();
+    if (status === 'success' || status === 'conflict' || status === 'rejected') {
+      await this.refresh(true);
+      if (this.active && (this.status as Status) === 'ready') { this.status = status; this.message = publicMessage[status]; this.notify(); }
+    }
+  }
+  invalidate(preservePending = false) {
+    if (!this.live) return;
+    this.generation++;
+    this.clearContent(); this.state = {};
+    this.operation?.abort(); this.operation = undefined;
+    if (!preservePending) this.removeRecord();
+    this.status = 'unauthorized'; this.message = publicMessage.unauthorized;
+    if (this.engine.expanded === this) this.engine.closeExpanded(false);
+  }
+  dispose(clearStorage: boolean) {
+    if (!this.live) return;
+    this.live = false; this.clearContent(); this.state = {};
+    this.operation?.abort(); this.operation = undefined;
+    if (clearStorage) this.removeRecord(); else this.record = null;
+    if (this.engine.expanded === this) this.engine.closeExpanded(false);
+  }
+}
