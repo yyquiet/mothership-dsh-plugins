@@ -35,7 +35,7 @@ try {
   run('git', ['apply', join(root, 'upstream.patch')])
 
   mkdirSync(join(stage, 'src/onboarding'), { recursive: true })
-  for (const name of ['contract.ts', 'install.ts', 'connections.ts', 'host-onboarding.ts']) copy('src/' + name, 'src/onboarding/' + name)
+  for (const name of ['contract.ts', 'install.ts', 'connections.ts', 'host-onboarding.ts', 'runtime-guards.ts']) copy('src/' + name, 'src/onboarding/' + name)
   // Embed the three product icons so opening the picker never contacts an external site.
   const icons = Object.fromEntries(Object.keys(ONBOARDING_AGENTS).map(agent => {
     const png = readFileSync(join(root, 'assets', agent + '.png'))
@@ -72,9 +72,9 @@ try {
 
   run('pnpm', ['install', '--frozen-lockfile'])
   run('pnpm', ['run', 'build'])
-  copy('test/account-usage.mjs', 'account-usage.mjs')
-  copy('test/agent-switch.mjs', 'agent-switch.mjs')
-  run(process.execPath, ['--experimental-transform-types', '--test', 'account-usage.mjs', 'agent-switch.mjs'])
+  const tests = ['account-usage.mjs', 'agent-switch.mjs', 'launch.mjs']
+  for (const file of tests) copy('test/' + file, file)
+  run(process.execPath, ['--experimental-transform-types', '--test', ...tests])
   mkdirSync(output, { recursive: true })
   run('pnpm', ['pack', '--pack-destination', output])
 } finally {

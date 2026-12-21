@@ -185,3 +185,54 @@ export function connectionName(id: string, name: string, ids: readonly string[])
   const siblings = ids.filter(candidate => connectionKind(agent, candidate) === kind)
   return prefix + provider + (siblings.length > 1 ? ' #' + (siblings.indexOf(id) + 1) : '')
 }
+
+// A saved key can be selected without an additional billable request. Account
+// profiles need positive authentication, not just a successful ACP handshake.
+export function canSelectConnection(agent: OnboardingAgent, id: string, state: ConnectionInfo['state']) {
+  switch (connectionKind(agent, id)) {
+    case 'account': return state === 'signed-in'
+    case 'gateway':
+    case 'api': return state === 'saved' || state === 'verified'
+    case 'cli': return state === 'signed-in' || state === 'provider'
+    default: return false
+  }
+}
+
+interface LaunchSettings {
+  command: string
+  args: readonly string[]
+  env: Record<string, string>
+  runtime?: string
+  catalogId?: string
+  loginHint?: string
+}
+
+// Recognize only unmodified default CLI launch shapes produced by installAgent.
+// Custom arguments, login hints, providers and private profiles stay untouched.
+export function managedCli(agent: OnboardingAgent, value: LaunchSettings) {
+  if (value.catalogId !== connectionId(agent) || value.loginHint || !value.env.PATH) return false
+  if (value.runtime && value.runtime !== agent) return false
+  const cli = agent === 'codex' ? 'CODEX_PATH' : agent === 'claude' ? 'CLAUDE_CODE_EXECUTABLE' : undefined
+  if (cli && !value.env[cli]) return false
+  if (Object.keys(value.env).some(k => k !== cli && !['PATH', 'SSL_CERT_FILE', 'MOTHERSHIP_CLI_PROVIDER'].includes(k)))
+    return false
+  const command = value.command.replaceAll('\\', '/')
+  const executable = (cli ? value.env[cli]! : value.command).replaceAll('\\', '/')
+  const entry = (agent === 'antigravity' ? command : value.args[0] ?? command).replaceAll('\\', '/')
+  const separator = /^[A-Za-z]:\//.test(executable) ? ';' : ':'
+  const dirs = [executable, entry].map(file => file.slice(0, file.lastIndexOf('/')))
+  const prefix = [...new Set(dirs)].join(separator) + separator
+  if (!value.env.PATH.replaceAll('\\', '/').startsWith(prefix)) return false
+  if (agent === 'antigravity') return /\/agy(?:\.exe)?$/i.test(command) && value.args.length === 1 && value.args[0] === 'acp'
+  const adapter = agent === 'codex' ? 'codex-acp' : 'claude-agent-acp'
+  if (!value.args.length) return command.endsWith('/' + adapter) || command.endsWith('/' + adapter + '.exe')
+  return /\/node\.exe$/i.test(command) && value.args.length === 1 &&
+    value.args[0]!.replaceAll('\\', '/').endsWith('/@agentclientprotocol/' + adapter + '/dist/index.js')
+}
+
+export function cliLaunchChanged(previous: LaunchSettings, profile: OnboardingProfile) {
+  const next = profileEnv(profile)
+  return previous.command !== profile.command || JSON.stringify(previous.args) !== JSON.stringify(profile.args)
+    || Object.keys(previous.env).length !== Object.keys(next).length
+    || Object.entries(next).some(([k, v]) => previous.env[k] !== v)
+}

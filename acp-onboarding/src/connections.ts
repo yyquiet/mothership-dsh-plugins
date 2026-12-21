@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CONNECTION_REF, invalidField, profileEnv, validReference } from './contract.ts'
+import { CONNECTION_REF, connectionId, invalidField, profileEnv, validReference } from './contract.ts'
 import type { ApiFailure, ApiInput, ConnectionInfo, OnboardingAgent, OnboardingProfile } from './contract.ts'
 import { inspectIdentity, installRoot } from './install.ts'
 
@@ -111,9 +111,10 @@ interface SavedConnection {
   agent: ApiAgent
   profile: OnboardingProfile
   api?: Api
+  owner?: string
 }
 
-export async function createConnection(agent: ApiAgent, original: OnboardingProfile, signal: AbortSignal, data?: string) {
+export async function createConnection(agent: ApiAgent, original: OnboardingProfile, signal: AbortSignal, data?: string, keys?: PendingApiKeys) {
   const api = data === undefined ? undefined : parseApi(agent, data)
   if (data !== undefined && !api) return 'invalid-api' as const
   if (api) {
@@ -124,8 +125,9 @@ export async function createConnection(agent: ApiAgent, original: OnboardingProf
   const ref = (api?.mode ?? 'account') + '-' + randomUUID().replaceAll('-', '')
   const profile = { ...original, ref, ...(api ? { source: new URL(api.base).host, model: api.model } : {}) }
   try {
+    if (api && keys) await keys.mark(agent, ref)
     await mkdir(join(directory(ref), 'cli'), { mode: 0o700, recursive: true })
-    await writeFile(join(directory(ref), 'connection.json'), JSON.stringify({ agent, profile, api }), {
+    await writeFile(join(directory(ref), 'connection.json'), JSON.stringify({ agent, profile, api, owner: api && keys?.owner }), {
       mode: 0o600, flag: 'wx', signal,
     })
     signal.throwIfAborted()
@@ -176,9 +178,10 @@ export async function inspectSaved(config: Launch, test: boolean): Promise<Conne
   } catch { return { state: 'missing' } }
 }
 
-export async function connectionEnvironment(config: Launch): Promise<Record<string, string>> {
+export async function connectionEnvironment(config: Launch, localExecution: boolean): Promise<Record<string, string>> {
   const ref = config.env[CONNECTION_REF]
   if (ref === undefined) return { ...config.env }
+  if (!localExecution) throw new Error('Private connections require a local subprocess provider.')
   try {
     const { agent, profile, api } = await boundConnection(config, ref)
     const expected = profileEnv(profile)
@@ -204,12 +207,86 @@ export async function connectionEnvironment(config: Launch): Promise<Record<stri
   } catch { throw new Error('Agent connection missing or changed. Reconnect this profile.') }
 }
 
-// Explicit settings deletion only. Retain the CLI's session directory and
-// native login store. Never walk a user-supplied path or remove other files.
-export async function forgetApiKey(ref: string) {
-  if (!validReference(ref) || ref.startsWith('account-')) return false
+// The installation directory can be shared by several workbenches. Only
+// reconcile references recorded under this workbench's own persistent home.
+type Registered = () => ReadonlyMap<string, { env: Readonly<Record<string, string>> }>
+function apiRef(agent: OnboardingAgent, ref: string): agent is ApiAgent {
+  return (agent === 'codex' || agent === 'claude') && validReference(ref) && !ref.startsWith('account-')
+}
+
+async function ownsKey(agent: ApiAgent, ref: string, owner?: string) {
   try {
-    await rm(join(directory(ref), 'connection.json'), { force: true })
-    return true
-  } catch { return false }
+    if (!(await lstat(directory(ref))).isDirectory()) return false
+    const path = join(directory(ref), 'connection.json')
+    if (!(await lstat(path)).isFile()) return false
+    const saved: SavedConnection = JSON.parse(await readFile(path, 'utf8'))
+    return saved.agent === agent && saved.profile.ref === ref && !!saved.api &&
+      ref.startsWith(saved.api.mode + '-') && (!saved.owner || saved.owner === owner)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+  }
+}
+
+export class PendingApiKeys {
+  readonly owner: string
+  private readonly root: string
+  private readonly registered: Registered
+
+  constructor(root: string, registered: Registered) {
+    this.root = root
+    this.registered = registered
+    this.owner = createHash('sha256').update(root).digest('hex')
+  }
+
+  // No key material in the journal. Write before either creating a key or
+  // unsetting a profile, so a process exit between those writes is recoverable.
+  async mark(agent: ApiAgent, ref: string, removing = false) {
+    if (!apiRef(agent, ref)) throw Error('Invalid connection')
+    await mkdir(this.root, { recursive: true, mode: 0o700 })
+    await writeFile(join(this.root, (removing ? 'remove-' : '') + connectionId(agent, ref)), '', { mode: 0o600, flag: 'a' })
+  }
+
+  private referenced(ref: string, except?: string) {
+    for (const [id, profile] of this.registered()) {
+      if (id !== except && (profile.env[CONNECTION_REF] === ref || id === connectionId('codex', ref) ||
+          id === connectionId('claude', ref))) return true
+    }
+    return false
+  }
+
+  async remove(id: string, unset: () => Promise<void>) {
+    const agent = id.startsWith('codex-') ? 'codex' : 'claude'
+    const profile = this.registered().get(id)
+    const ref = profile?.env[CONNECTION_REF]
+    if (!ref || !apiRef(agent, ref) || id !== connectionId(agent, ref) ||
+        this.referenced(ref, id) || !await ownsKey(agent, ref, this.owner)) return false
+    await this.mark(agent, ref, true)
+    await unset()
+    return this.settle(agent, ref, true)
+  }
+
+  async settle(agent: OnboardingAgent, ref: string, removing = false) {
+    if (!apiRef(agent, ref)) return false
+    try {
+      const marker = join(this.root, (removing ? 'remove-' : '') + connectionId(agent, ref))
+      if (!(await lstat(marker)).isFile() || !await ownsKey(agent, ref, this.owner)) return false
+      // Always re-read the live registry after disk IO, including during unload.
+      const active = this.referenced(ref)
+      if (!active) await rm(join(directory(ref), 'connection.json'), { force: true })
+      if (!active || (!removing && this.registered().get(connectionId(agent, ref))?.env[CONNECTION_REF] === ref))
+        await rm(marker, { force: true })
+      return !active
+    } catch { return false } // retain the marker for the next startup
+  }
+
+  async recover() {
+    const files = await readdir(this.root).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    for (const id of files) {
+      const match = /^(remove-)?(codex|claude)-acp-((?:api|gateway)-[a-f0-9]{32})$/.exec(id)
+      if (match) await this.settle(match[2] as ApiAgent, match[3]!, !!match[1])
+    }
+  }
 }

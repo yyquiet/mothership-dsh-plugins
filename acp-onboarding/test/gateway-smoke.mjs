@@ -55,6 +55,7 @@ export async function gatewaySmoke(agent, sessionId, rpc) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   try {
     const ids = []
+    let revision
     for (const route of ['first', 'second']) {
       const onboard = (action, id, code) => rpc('dshAcp/onboardAgent', { sessionId, agent, action, id, code })
       const { id } = await onboard('prepare')
@@ -77,15 +78,18 @@ export async function gatewaySmoke(agent, sessionId, rpc) {
       const value = { name: agent + ' ' + route, command: profile.command, args: profile.args,
         runtime: agent, catalogId: connectionId(agent), env: profileEnv(profile) }
       assert(!JSON.stringify([profile, value]).includes(key))
-      await rpc('settings/mutate', { ns: 'mothership-acp-onboarding', ops: [{ op: 'set', path: ['agents', profileId], value }] })
+      const saved = await rpc('settings/mutate', { ns: 'mothership-acp-onboarding', ops: [{ op: 'set', path: ['agents', profileId], value }] })
+      revision = saved.revision
       const selected = await rpc('dshAcp/onboardingModel', { sessionId, agent, profileId })
       assert.equal(selected, model)
       await rpc('dshAcp/selectBlankSessionModel', { id: sessionId, target: { provider: 'acp-' + profileId, model: selected } })
     }
     assert.notEqual(ids[0], ids[1])
-    assert.equal(await rpc('dshAcp/forgetApiConnection', { agentId: ids[1] }), false)
-    await rpc('settings/mutate', { ns: 'mothership-acp-onboarding', ops: [{ op: 'unset', path: ['agents', ids[0]] }] })
-    assert.equal(await rpc('dshAcp/forgetApiConnection', { agentId: ids[0] }), true)
+    const remove = 'dshAcp/removeApiConnection'
+    assert(Number.isSafeInteger(revision))
+    const stale = await rpc(remove, { agentId: ids[1], revision: revision - 1 }, true)
+    assert(!stale.ok || !stale.value)
+    assert.equal(await rpc(remove, { agentId: ids[0], revision }), true)
     await rpc('session/prompt', { request: { sessionId, requestId: randomUUID(), mode: 'queue',
       content: [{ type: 'text', text: marker }] } })
     for (let n = 0; n < 100 && !seen.length; n++) await delay(300)

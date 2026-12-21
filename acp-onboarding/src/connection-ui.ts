@@ -15,7 +15,7 @@ import {
   IconWarningOutlineRegular,
   writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { invalidField, canReuse, connectionName, connectionKind, connectionId, ONBOARDING_AGENTS } from '../../onboarding/contract.ts'
+import { canSelectConnection, invalidField, canReuse, connectionName, connectionKind, connectionId, ONBOARDING_AGENTS } from '../../onboarding/contract.ts'
 import type { ConnectionInfo, ApiInput, InvalidField, LoginState, OnboardingAgent, OnboardingView } from '../../onboarding/contract.ts'
 import type { AcpSectionWire, AcpTranslate } from './AcpSection.ts'
 import { AccountUsageRow } from './AccountUsageRow.ts'
@@ -185,6 +185,8 @@ interface ChoiceProps {
   language: Language
   saved: { id: string; name: string }[]
   current: string | undefined
+  cliRegistered: boolean
+  recheckCli(): void
   login: LoginState | undefined
   busy: boolean
   testing: boolean
@@ -316,7 +318,7 @@ function ConnectionList(props: ChoiceProps & { edit(mode: ApiInput['mode']): voi
   const disabled = busy || saving
   const kind = (id: string) => connectionKind(agent, id)
   const api = (id: string) => kind(id) === 'gateway' || kind(id) === 'api'
-  const active = selected && (selected === base || saved.some(row => row.id === selected)) ? selected : undefined
+  const active = selected && (selected === base ? props.cliRegistered : saved.some(row => row.id === selected)) ? selected : undefined
   const other = saved.filter(row => row.id !== active)
   const info = (id: string) => details[id] ?? (id === base && login ? { state: login } : undefined)
   async function inspect(id: string, test = false) {
@@ -385,7 +387,8 @@ function ConnectionList(props: ChoiceProps & { edit(mode: ApiInput['mode']): voi
   function open(id: string, mode: EditAction['mode']) {
     setFailure('')
     if (mode === 'remove') setCount(undefined)
-    setName(mode === 'rename' && label(id) === info(id)?.email ? '' : label(id))
+    // Display labels may include a private email and a collision suffix.
+    setName(mode === 'rename' ? saved.find(row => row.id === id)?.name ?? '' : '')
     setAction({ id, mode })
   }
   async function apply(id: string, remove: boolean) {
@@ -401,7 +404,7 @@ function ConnectionList(props: ChoiceProps & { edit(mode: ApiInput['mode']): voi
   const small = (title: string, onClick: () => void, off = false) =>
     h(Button, { type: 'button', size: 'sm', variant: 'ghost', disabled: disabled || off, onClick }, title)
   const refresh = (id: string) => h(Button, { type: 'button', size: 'sm', variant: 'ghost',
-    disabled: disabled || loading[id], onClick: () => api(id) ? open(id, 'test') : void inspect(id) },
+    disabled: disabled || loading[id], onClick: () => id === base ? props.recheckCli() : api(id) ? open(id, 'test') : void inspect(id) },
     loading[id] ? h('span', { className: css.spinner }) : h(IconRefreshOutlineRegular, { size: 13 }),
     api(id) ? text('测试连接', 'Test') : t.recheck)
   function editor(id: string) {
@@ -442,7 +445,7 @@ function ConnectionList(props: ChoiceProps & { edit(mode: ApiInput['mode']): voi
       !selectedHere && stateText(id), local && value?.state === 'provider' && t.provider,
       selectedHere && !value?.plan && !value?.model && !local && !value?.email && t.current].filter(Boolean).join(' · ')
     const recover = !loading[id] && (value?.state === 'missing' || value?.state === 'failed' || value?.state === 'signed-out')
-    const block = selectedHere || !!loading[id] || !value || (local && !usable) || recover
+    const block = selectedHere || !!loading[id] || !value || !canSelectConnection(agent, id, value.state)
     const showUsage = selectedHere && usable && value?.state !== 'provider' && (agent === 'codex' || isAgy)
     const expanded = action?.id === id
     const icon = local ? IconCodeOutlineRegular : official ? IconUserOutlineRegular : IconGlobeOutlineRegular

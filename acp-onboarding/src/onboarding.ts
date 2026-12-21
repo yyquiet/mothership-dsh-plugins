@@ -10,8 +10,8 @@ import {
   Menu,
   Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { canReuse, connectionName, connectionId, matchesConnection, LoginChecks, selectionState, profileEnv, ONBOARDING_AGENTS, ONBOARDING_CATALOG_IDS, isOnboardingAgent } from '../../onboarding/contract.ts'
-import type { ApiFailure, LoginState, OnboardingAction, OnboardingAgent, OnboardingView } from '../../onboarding/contract.ts'
+import { canSelectConnection, managedCli, cliLaunchChanged, canReuse, connectionName, connectionId, matchesConnection, LoginChecks, selectionState, profileEnv, ONBOARDING_AGENTS, ONBOARDING_CATALOG_IDS, isOnboardingAgent } from '../../onboarding/contract.ts'
+import type { ApiFailure, LoginState, OnboardingProfile, OnboardingAction, OnboardingAgent, OnboardingView } from '../../onboarding/contract.ts'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { HostObservable, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AcpRemoteLike } from '../data/acp-remote.ts'
@@ -166,7 +166,7 @@ interface Props {
   settings: SettingsScopeLike
 }
 
-type Setup = { agent: OnboardingAgent; view?: OnboardingView; manage?: boolean; notice?: string; profileId?: string; verified?: true }
+type Setup = { agent: OnboardingAgent; view?: OnboardingView; manage?: boolean; refresh?: boolean; notice?: string; profileId?: string; verified?: true }
 type ConnectionAction = (setup: Setup) => Promise<void>
 
 export function AgentOnboarding({
@@ -233,7 +233,8 @@ function AgentConnection({
   async function request(agent: OnboardingAgent, action: OnboardingAction, id?: string, value?: string): Promise<OnboardingView> {
     const response = await remote.onboardAgent(sessionId, agent, action, id, value)
     if (!response.ok)
-      throw new ConnectionError(response.error.code === 'dsh-acp/user-rejected' ? labels.denied : labels.requestFailed)
+      throw new ConnectionError(response.error.code === 'dsh-acp/user-rejected' ? labels.denied
+        : response.error.code === 'dsh-acp/config' ? labels.unsupported : labels.requestFailed)
     if (response.value === null && id) {
       if (action === 'api' || action === 'login') {
         const status = await remote.onboardAgent(sessionId, agent, 'status', id)
@@ -320,6 +321,11 @@ function AgentConnection({
     const { agent } = target
     const profileId = target.profileId ?? connectionId(agent)
     setSetup({ agent, profileId })
+    if (profileId !== connectionId(agent) && !target.verified) {
+      const details = await remote.connectionDetails(sessionId, agent, profileId, false)
+      if (!details.ok || !canSelectConnection(agent, profileId, details.value.state))
+        return manage({ agent, notice: labels.authCheck })
+    }
     const responseModel = await remote.onboardingModel(sessionId, agent, profileId)
     if (!responseModel.ok) throw new ConnectionError(labels.requestFailed)
     const model = responseModel.value
@@ -363,8 +369,8 @@ function AgentConnection({
     setSwitching(profileId)
   }
 
-  async function manage({ agent, notice }: Setup) {
-    const target = { agent, manage: true, ...(notice ? { notice } : {}) }
+  async function manage({ agent, notice, refresh }: Setup) {
+    const target = { agent, manage: true, ...(refresh ? { refresh } : {}), ...(notice ? { notice } : {}) }
     setSetup(target)
     checks.current.delete(agent)
     setSetup({ ...target, view: await request(agent, 'prepare') })
@@ -383,7 +389,7 @@ function AgentConnection({
     if (existing) {
       const custom = Object.keys(existing.env).some(key =>
         /^(?:ANTHROPIC_|OPENAI_|CODEX_(?:CONFIG|API_KEY)|DEFAULT_AUTH_REQUEST|MODEL_PROVIDER)/.test(key))
-      if (custom || canReuse(await readLogin(agent))) return useAgent({ agent })
+      if (custom || (!managedCli(agent, existing) && canReuse(await readLogin(agent)))) return useAgent({ agent })
     }
     setSetup({ agent, view: await request(agent, 'prepare') })
   }
@@ -408,8 +414,15 @@ function AgentConnection({
       const released = await request(agent, 'cancel', view.id)
       if (released.phase !== 'cancelled') throw new ConnectionError(labels.expired)
     }
+    const profileId = await saveProfile(agent, profile)
+    setSetup({ agent, profileId })
+    await useAgent({ agent, profileId, verified: true })
+  }
+
+  async function saveProfile(agent: OnboardingAgent, profile: OnboardingProfile) {
     const profileId = connectionId(agent, profile.ref)
-    if (!profiles()[profileId]) {
+    const previous = profiles()[profileId]
+    if (!previous || (!profile.ref && managedCli(agent, previous) && cliLaunchChanged(previous, profile))) {
       const draft = draftFromCatalogEntry(ONBOARDING_CATALOG_IDS[agent])
       if (!draft) throw new ConnectionError(labels.configureFailed)
       const provider = profile.source ?? (agent === 'codex' ? 'ChatGPT' : 'Claude')
@@ -418,16 +431,15 @@ function AgentConnection({
       let label = prefix
       for (let n = 2; used.has(label); n++) label = prefix + ' (' + n + ')'
       const suffix = profile.ref ? label.slice(ONBOARDING_AGENTS[agent].length) : ''
-      const failure = await panel.saveAgent(undefined, {
-        ...draft, id: profileId, name: ONBOARDING_AGENTS[agent] + suffix,
+      const failure = await panel.saveAgent(previous ? profileId : undefined, {
+        ...draft, id: profileId, name: previous?.name ?? ONBOARDING_AGENTS[agent] + suffix,
         command: profile.command, argsText: profile.args.join('\n'),
         envText: Object.entries(profileEnv(profile)).map(([key, value]) => key + '=' + value).join('\n'),
         loginHint: '',
       }, { checkAfterSave: false })
       if (failure !== undefined) throw new ConnectionError(labels.configureFailed)
     }
-    setSetup({ agent, profileId })
-    await useAgent({ agent, profileId })
+    return profileId
   }
 
   useEffect(() => {
@@ -483,11 +495,17 @@ function AgentConnection({
   }, [setup, view, pending, working])
 
   useEffect(() => {
-    if (!setup || !view || (view.phase === 'prepared' ? setup.manage : !['logged-in', 'configured'].includes(view.phase))) return
+    if (!setup || !view || !['prepared', 'logged-in', 'configured'].includes(view.phase)) return
+    const refresh = view.phase === 'prepared' && setup.manage
+    if (refresh && !setup.refresh) return
     const signature = `${view.id}/${view.phase}`
     if (confirming.current === signature) return
     confirming.current = signature
-    run(setup, confirm)
+    if (refresh) {
+      const profile = view.profile
+      if (profile && !profile.ref && canReuse(profile.loginState) && profiles()[connectionId(setup.agent)])
+        run(setup, async ({ agent }) => { await saveProfile(agent, profile) })
+    } else run(setup, confirm)
   }, [setup, view])
 
   useEffect(() => {
@@ -577,6 +595,11 @@ function AgentConnection({
     choosing && view ? h(ConnectionChoices, {
       key: view.id,
       agent: setup.agent, language, current, history: hasHistory, saved: privateProfiles(setup.agent),
+      cliRegistered: !!profiles()[connectionId(setup.agent)],
+      recheckCli: () => run(setup, async ({ agent }) => {
+        await request(agent, 'cancel', view.id)
+        await manage({ agent, refresh: true })
+      }),
       later: dismiss, login: view.profile?.loginState, busy: working, testing: view.phase === 'testing',
       error: error || apiError || setup.notice || '',
       panel: connectionPanel, translate,

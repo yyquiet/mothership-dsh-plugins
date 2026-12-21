@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createConnection, forgetApiKey, removeConnection } from './connections.ts'
+import { createConnection, type PendingApiKeys, removeConnection } from './connections.ts'
 import { homedir } from 'node:os'
 import { AuthCheckFailed, claudeLoggedIn, installAgent, UnsupportedHost, vendorEnvironment } from './install.ts'
 import type { OnboardingAction, OnboardingAgent, OnboardingProfile, OnboardingView } from './contract.ts'
@@ -74,6 +74,19 @@ function stop(child: ChildProcessWithoutNullStreams | undefined) {
 }
 
 export class AgentOnboarding {
+  keys?: PendingApiKeys
+  private readonly jobs = new Set<Promise<unknown>>()
+  private installTail?: Promise<void>
+
+  private track(job: Promise<unknown>) {
+    this.jobs.add(job)
+    void job.then(() => this.jobs.delete(job), () => this.jobs.delete(job))
+  }
+
+  private settle(agent: OnboardingAgent, ref: string) {
+    if (this.keys) this.track(this.keys.settle(agent, ref))
+  }
+
   registered?: (agent: OnboardingAgent, ref: string) => boolean
   onLoggedIn?: (agent: OnboardingAgent) => void
   private readonly attempts = new Map<string, Attempt>()
@@ -118,7 +131,7 @@ export class AgentOnboarding {
     if ((action === 'login' || action === 'api') && busyElsewhere()) return null
     if (action === 'cancel') {
       const ref = attempt.view.profile?.ref
-      if (ref && this.registered?.(agent, ref) === false) void forgetApiKey(ref)
+      if (ref) this.settle(agent, ref)
       this.finish(attempt, 'cancelled')
     }
     if (action === 'login' || action === 'api') {
@@ -126,7 +139,7 @@ export class AgentOnboarding {
       if (action === 'api' && (!code || agent === 'antigravity')) return null
       const { profile } = attempt.view
       attempt.view = { id: attempt.view.id, phase: action === 'api' ? 'testing' : 'starting-login' }
-      void this.authenticate(agent, attempt, attempt.cli, profile, action === 'api' ? code : undefined)
+      this.track(this.authenticate(agent, attempt, attempt.cli, profile, action === 'api' ? code : undefined))
     }
     if (action === 'code') {
       if (attempt.view.phase !== 'authorize' || !attempt.view.acceptsCode || !attempt.child ||
@@ -142,15 +155,19 @@ export class AgentOnboarding {
       if (attempt.agent !== agent || attempt.view.profile?.ref !== ref || !this.registered?.(agent, ref)) continue
       clearTimeout(attempt.timer)
       this.attempts.delete(key)
+      this.settle(agent, ref)
     }
   }
 
-  dispose() {
+  async dispose() {
     for (const attempt of this.attempts.values()) {
+      const ref = attempt.view.profile?.ref
+      if (ref) this.settle(attempt.agent, ref)
       this.finish(attempt, 'cancelled')
       clearTimeout(attempt.timer)
     }
     this.attempts.clear()
+    await Promise.allSettled(this.jobs)
   }
 
   private prepare(session: string, agent: OnboardingAgent): OnboardingView {
@@ -162,13 +179,24 @@ export class AgentOnboarding {
     }
     attempt.timer.unref()
     this.attempts.set(agent + '/' + session, attempt)
-    void this.install(agent, controller.signal, progress => {
-      if (controller.signal.aborted || attempt.view.phase !== 'installing') return
-      // Extend the installation deadline only when the installer advances.
-      // Polling by itself must never keep a stalled or abandoned attempt alive.
+    // One shared installation slot per Host, including different Agents.
+    // A cancelled waiter skips its work without releasing the preceding job.
+    const install = async () => {
+      controller.signal.throwIfAborted()
       attempt.timer.refresh()
-      attempt.view = { id: attempt.view.id, phase: 'installing', progress }
-    }).then(
+      return this.install(agent, controller.signal, progress => {
+        if (controller.signal.aborted || attempt.view.phase !== 'installing') return
+        // Extend the installation deadline only when the installer advances.
+        // Polling by itself must never keep a stalled or abandoned attempt alive.
+        attempt.timer.refresh()
+        attempt.view = { id: attempt.view.id, phase: 'installing', progress }
+      })
+    }
+    const job = this.installTail ? this.installTail.then(install) : install()
+    const tail = job.then(() => {}, () => {})
+    this.installTail = tail
+    void tail.then(() => { if (this.installTail === tail) delete this.installTail })
+    this.track(job.then(
       ({ cli, profile }) => {
         if (controller.signal.aborted) return
         attempt.cli = cli
@@ -181,7 +209,7 @@ export class AgentOnboarding {
           : error instanceof AuthCheckFailed ? 'auth-check-failed' : 'install-failed'
         this.finish(attempt, 'failed', kind)
       },
-    )
+    ))
     return { ...attempt.view }
   }
 
@@ -189,7 +217,7 @@ export class AgentOnboarding {
     let profile = original
     const env = vendorEnvironment()
     if (agent !== 'antigravity') {
-      const result = await this.connect(agent, original, attempt.controller.signal, data).catch(() => 'storage' as const)
+      const result = await this.connect(agent, original, attempt.controller.signal, data, this.keys).catch(() => 'storage' as const)
       if (attempt.controller.signal.aborted) {
         if (typeof result !== 'string') await removeConnection(result.profile.ref)
         return
@@ -289,7 +317,7 @@ export class AgentOnboarding {
     this.finish(attempt, phase, undefined, profile)
     const ref = profile.ref
     attempt.timer = setTimeout(() => {
-      if (ref && this.registered?.(agent, ref) === false) void forgetApiKey(ref)
+      if (ref) this.settle(agent, ref)
       this.finish(attempt, 'expired')
     }, this.duration)
     attempt.timer.unref()
@@ -299,7 +327,7 @@ export class AgentOnboarding {
     clearTimeout(attempt.timer)
     attempt.controller.abort()
     stop(attempt.child)
-    if (attempt.pendingRef && phase !== 'logged-in') void removeConnection(attempt.pendingRef)
+    if (attempt.pendingRef && phase !== 'logged-in') this.track(removeConnection(attempt.pendingRef))
     delete attempt.pendingRef
     delete attempt.child
     delete attempt.cli

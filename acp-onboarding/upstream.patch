@@ -7657,3 +7657,466 @@ index 0ea350b..08b1203 100644
    /** Read just the requested route using the adapter's config-keyed, bounded probe cache.
     * A failed probe must not promote the model menu's retained, last-good list to a live connection. */
    @Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })
+diff --git a/src/client/index.ts b/src/client/index.ts
+index fd85a1e..9fbffc4 100644
+--- a/src/client/index.ts
++++ b/src/client/index.ts
+@@ -232,12 +232,12 @@ async function registerUi(ctx: ClientContext): Promise<void> {
+     },
+     saveAgent: (editingId, draft) => panelController.saveAgent(editingId, draft),
+     deleteAgent: async (id) => {
+-      const failure = await panelController.deleteAgent(id)
+-      if (failure !== undefined || !/^(codex|claude)-acp-(api|gateway)-/.test(id)) return failure
+-      const cleared = await acpRemote.forgetApiConnection(id)
+-      if (!cleared.ok || !cleared.value) return ctx.locale.resolveText({
+-        zh: '连接已移除，但无法确认密钥已清除。请检查工作台上的凭据文件。',
+-        en: 'Connection removed. Check the credential file on the host because key deletion was not confirmed.',
++      if (!/^(codex|claude)-acp-(api|gateway)-/.test(id)) return panelController.deleteAgent(id)
++      const revision = settingsScope.getSnapshot().revision
++      const cleared = revision === undefined ? undefined : await acpRemote.removeApiConnection(id, revision)
++      if (!cleared?.ok || !cleared.value) return ctx.locale.resolveText({
++        zh: '无法确认连接和密钥已移除。请刷新后检查，未完成的清理将在重启后重试。',
++        en: 'Removal not confirmed. Refresh to check. Pending key cleanup will retry on restart.',
+       })
+     },
+     notifyOutcome: feedback.report,
+diff --git a/src/domain/session/launch-fingerprint.ts b/src/domain/session/launch-fingerprint.ts
+index d6973b6..3adef9d 100644
+--- a/src/domain/session/launch-fingerprint.ts
++++ b/src/domain/session/launch-fingerprint.ts
+@@ -22,6 +22,7 @@
+  */
+ /// <reference types="node" />
+
++import { stateDirectory } from '../../onboarding/runtime-guards.ts'
+ import { createHash } from 'node:crypto'
+ import { effectiveRuntimeOf, type AcpStubAgentConfig } from './agent-config.ts'
+ import { executableOverrideEnvFor } from '../../agents/compatibility.ts'
+@@ -56,7 +57,7 @@ export function profileLaunchIdentityHash(
+   config: AcpStubAgentConfig,
+   env: Record<string, string | undefined> = process.env,
+ ): string {
+-  const fingerprint = acpLaunchFingerprint({ profileId, config, env })
++  const fingerprint = buildFingerprint({ profileId, config, env }, false)
+   return createHash('sha256').update(JSON.stringify(fingerprint)).digest('hex').slice(0, 16)
+ }
+
+@@ -78,22 +79,17 @@ export async function acpLaunchEnvironment(input: AcpLaunchEnvironmentInput): Pr
+ // existing bindings retain their hash. This grants no access or launch override.
+ const NATIVE_STATE_ENV_KEYS = ['HOME', 'CODEX_HOME', 'KIMI_CODE_HOME', 'CLAUDE_CONFIG_DIR', ...ACP_NATIVE_XDG_ENV_KEYS]
+
+-function nativeStateEnvFingerprint(
+-  env: Readonly<Record<string, string | undefined>>,
+-): readonly { key: string; present: boolean; hash16?: string }[] {
+-  return NATIVE_STATE_ENV_KEYS.map((key) => {
+-    const value = env[key]
+-    return value === undefined
+-      ? { key, present: false }
+-      : { key, present: true, hash16: createHash('sha256').update(value).digest('hex').slice(0, 16) }
+-  })
++function digest(value: string) {
++  return createHash('sha256').update(value).digest('hex').slice(0, 16)
+ }
+
+-/**
+- * 组装完整 launch fingerprint（分量语义见模块头注释）。纯函数：相同输入恒等
+- * 输出（所有列表排序固定），canonical 哈希因此稳定。
+- */
++// Keep the old hashes for upgrades. Only a binding check needs filesystem IO,
++// never a route cache lookup. No raw environment values enter the sidecar.
+ export function acpLaunchFingerprint(input: AcpLaunchFingerprintInput): AcpLaunchFingerprint {
++  return buildFingerprint(input, true)
++}
++
++function buildFingerprint(input: AcpLaunchFingerprintInput, resolvePaths: boolean): AcpLaunchFingerprint {
+   // This is identity input only, never subprocess env overrides. The selected
+   // state/override keys survive DSH parent scrubbing; explicit profile values
+   // win just as they do at spawn. Ephemeral Teams launch overlays stay excluded.
+@@ -117,7 +113,10 @@ export function acpLaunchFingerprint(input: AcpLaunchFingerprintInput): AcpLaunc
+     envKeys: Object.keys(input.config.env).sort(),
+     explicitEnv: Object.entries(input.config.env)
+       .sort(([left], [right]) => left.localeCompare(right))
+-      .map(([key, value]) => ({ key, hash16: createHash('sha256').update(value).digest('hex').slice(0, 16) })),
++      .map(([key, value]) => ({
++        key,
++        hash16: digest(value),
++      })),
+     profileId: input.profileId,
+     // Preserve the persisted field name and values for existing bindings.
+     descriptorId: runtime ?? null,
+@@ -127,7 +126,13 @@ export function acpLaunchFingerprint(input: AcpLaunchFingerprintInput): AcpLaunc
+     wrappedCliVersion: null,
+     envRefs,
+     executableOverride,
+-    nativeStateEnv: nativeStateEnvFingerprint(env),
++    nativeStateEnv: NATIVE_STATE_ENV_KEYS.map((key) => {
++      const value = env[key]
++      return value === undefined ? { key, present: false } : {
++        key, present: true, hash16: digest(value),
++        ...(resolvePaths ? { resolvedHash16: digest(stateDirectory(value)) } : {}),
++      }
++    }),
+     // Native tool discovery is session-scoped; the live MCP key owns reconnection.
+     mcpFingerprint: null,
+   }
+@@ -138,11 +143,23 @@ export function acpLaunchFingerprint(input: AcpLaunchFingerprintInput): AcpLaunc
+  * to the exact persisted record. This does not relax runtime Agent identity checks.
+  */
+ export function acpLaunchFingerprintsCompatible(saved: AcpLaunchFingerprint, current: AcpLaunchFingerprint): boolean {
+-  const normalize = (value: AcpLaunchFingerprint) => ({
+-    ...value,
+-    adapterVersion: null,
+-    wrappedCliVersion: null,
+-    mcpFingerprint: null,
+-  })
+-  return acpCanonicalHash16(normalize(saved)) === acpCanonicalHash16(normalize(current))
++  const normalize = (value: AcpLaunchFingerprint, resolve: boolean) => {
++    const paths = new Map<string, string>()
++    const nativeStateEnv = value.nativeStateEnv?.map(({ resolvedHash16, ...field }) => {
++      if (!resolve || !resolvedHash16) return field
++      paths.set(field.key, resolvedHash16)
++      return { ...field, hash16: resolvedHash16 }
++    })
++    return acpCanonicalHash16({
++      ...value, adapterVersion: null, wrappedCliVersion: null, mcpFingerprint: null,
++      ...(nativeStateEnv ? { nativeStateEnv } : {}),
++      ...(value.explicitEnv ? { explicitEnv: value.explicitEnv.map(field =>
++        paths.has(field.key) ? { ...field, hash16: paths.get(field.key) } : field) } : {}),
++    })
++  }
++  const expected = normalize(saved, true)
++  if (expected === normalize(current, true)) return true
++  // Old records can prove only the original spelling. Never apply that fallback
++  // to new records: a symlink may now point at another account directory.
++  return !saved.nativeStateEnv?.some(field => field.resolvedHash16) && expected === normalize(current, false)
+ }
+diff --git a/src/host/composition/agent-launch.ts b/src/host/composition/agent-launch.ts
+index be35fc8..1f2676b 100644
+--- a/src/host/composition/agent-launch.ts
++++ b/src/host/composition/agent-launch.ts
+@@ -1,6 +1,7 @@
+ /** Prepare native Agent process arguments and environment; MCP is negotiated after initialize. */
+ /// <reference types="node" />
+ import type { AcpAgentId, AcpStubAgentConfig } from '../../contract/agent-config.ts'
++import { CONNECTION_REF } from '../../onboarding/contract.ts'
+ import { connectionEnvironment } from '../../onboarding/connections.ts'
+ import { buildAcpSpawnPlan } from '../../domain/policy/sandbox.ts'
+ import type { AcpRuntimeLaunch } from '../../runtime/session/session-runtime.ts'
+@@ -43,9 +44,11 @@ function loopbackEnvironment(env: Record<string, string>, hosts: readonly string
+ export async function prepareAgentLaunch(
+   runtime: AcpAgentId | undefined,
+   config: AcpStubAgentConfig,
++  localExecution: boolean,
+   hook?: Pick<Parameters<typeof prepareAgyPreToolUseLaunch>[0], 'cwd' | 'onPreToolUse' | 'resolveExecutable'>,
+ ): Promise<AcpRuntimeLaunch> {
+-  let env = await connectionEnvironment(config)
++  let env = await connectionEnvironment(config, localExecution)
++  // Only the adapter spawn plan receives isolated credentials and CLI homes.
+   // Discovery can initialize this process before MCP tools become available;
+   // the same connection needs the bypass when its first DSH session is opened.
+   if (runtime === 'codex') env = loopbackEnvironment(env, ['127.0.0.1'])
+@@ -61,11 +64,13 @@ export async function prepareAgentLaunch(
+     argv: [config.command, ...config.args],
+     env,
+   })
++  const toolEnv = CONNECTION_REF in config.env ? { ...config.env } : plan.env
++  delete toolEnv[CONNECTION_REF]
+   if (hook !== undefined) {
+     const launch = await prepareAgyPreToolUseLaunch({ ...hook, argv: plan.argv, env: plan.env })
+     // Only the verified CLI receives the private hook endpoint. Host terminals
+     // and filesystem handlers still inherit the profile's original environment.
+-    if (launch !== undefined) return { argv: plan.argv, env: plan.env, spawnPlan: launch, close: launch.close }
++    if (launch !== undefined) return { argv: plan.argv, env: toolEnv, spawnPlan: launch, close: launch.close }
+   }
+-  return { argv: plan.argv, env: plan.env, spawnPlan: plan }
++  return { argv: plan.argv, env: toolEnv, spawnPlan: plan }
+ }
+diff --git a/src/host/composition/installed-profile-registry.ts b/src/host/composition/installed-profile-registry.ts
+index 06855f4..400d3be 100644
+--- a/src/host/composition/installed-profile-registry.ts
++++ b/src/host/composition/installed-profile-registry.ts
+@@ -1,6 +1,7 @@
+ /** Live ACP routes derived from native volatile plugin configuration. */
+ /// <reference types="node" />
+
++import { PendingApiKeys } from '../../onboarding/connections.ts'
+ import { installCreateAgentSession } from '../tools/create-agent-session.ts'
+ import { currentHostVersionMismatch } from './host-version.ts'
+ import { hostLocale } from './host-locale.ts'
+@@ -305,9 +306,9 @@ export async function installInstalledProfileRegistry(
+   // keeping the explicit option is useful for isolated tests and embedders.
+   const subprocess = options.subprocess ?? resolveSubprocessSeam(ctx)
+   const holder = ctx as Context & { get(name: string, strict?: boolean): unknown }
+-  const sessionStore =
++  const sessionStore = () =>
+     typeof holder.get === 'function'
+-      ? (holder.get('sessions') as
++      ? (holder.get('sessions', false) as
+           { get(id: string): Session | undefined; flush(session: Session): Promise<boolean> } | undefined)
+       : undefined
+   let externalSubagentProjector: ExternalSubagentProjector | undefined
+@@ -319,13 +320,14 @@ export async function installInstalledProfileRegistry(
+           if (disposed) return
+           const persistence = (childCtx as Context & { sessionPersistence: SessionPersistence }).sessionPersistence
+           let publishChild: ReturnType<typeof installExternalChildCatalog> | undefined
++          const store = sessionStore()
+           const catalog =
+-            sessionStore === undefined
++            store === undefined
+               ? undefined
+               : childCtx.plugin({
+                   name: 'dsh-acp-external-child-catalog',
+                   apply(catalogCtx: Context) {
+-                    publishChild = installExternalChildCatalog(catalogCtx, sessionStore)
++                    publishChild = installExternalChildCatalog(catalogCtx, store)
+                   },
+                 })
+           const projector = new ExternalSubagentProjector(
+@@ -505,7 +507,7 @@ export async function installInstalledProfileRegistry(
+   const activityReadStatus = async (sessionId: string): Promise<'owned' | 'binding-pending' | 'denied'> => {
+     let liveProvider: string | undefined
+     try {
+-      liveProvider = sessionStore?.get(sessionId)?.requestHeader()?.config.provider
++      liveProvider = sessionStore()?.get(sessionId)?.requestHeader()?.config.provider
+     } catch {
+       liveProvider = undefined
+     }
+@@ -527,6 +529,7 @@ export async function installInstalledProfileRegistry(
+   let nativeForkRegistrar: ReturnType<typeof createNativeForkRegistrar> | undefined
+   let initializeNativeForkScope: (() => void) | undefined
+   let handoffs: AcpHandoffs | undefined
++  let pendingKeys: PendingApiKeys | undefined
+   if (options.installRemote === true && canRegisterRemote && sidecar !== undefined && existingRemote === undefined) {
+     const handoffService = (handoffs = new AcpHandoffs(
+       ctx,
+@@ -546,7 +549,13 @@ export async function installInstalledProfileRegistry(
+     }
+     const retryLifetime = new AbortController()
+     ctx.effect(() => () => retryLifetime.abort())
++    if (subprocess.ok && subprocess.seam.localExecution === true) {
++      const home = holder.get('dshHomePath') as (...parts: string[]) => string
++      pendingKeys = new PendingApiKeys(home('mothership-acp-onboarding', 'pending-keys'),
++        () => new Map(Object.entries(agents)))
++    }
+     new AcpRemoteService(ctx, {
++      ...(pendingKeys ? { pendingKeys } : {}),
+       createdSessions: (source) => sidecar.independentSessions?.list(source) ?? [],
+       selectBlankSessionModel: (id, target, authorize) => pickerDefault.selectBlank(id, target, authorize),
+       restoreHandoffSource: (id, source, target, authorize) => pickerDefault.restore(id, source, target, authorize),
+@@ -625,11 +634,11 @@ export async function installInstalledProfileRegistry(
+           return lookup?.status === 'ok' ? lookup.binding.provider : undefined
+         },
+         peekHeaderProvider: async (sessionId) => {
+-          const session = sessionStore?.get(sessionId)
++          const session = sessionStore()?.get(sessionId)
+           if (session === undefined) throw new Error('DSH session is not available')
+           return session.requestHeader()?.config.provider
+         },
+-        hasLiveAgent: (sessionId) => sessionStore?.get(sessionId) !== undefined,
++        hasLiveAgent: (sessionId) => sessionStore()?.get(sessionId) !== undefined,
+       },
+       bindingFacts: {
+         countBoundSessions: async (provider) => {
+@@ -702,7 +711,7 @@ export async function installInstalledProfileRegistry(
+       },
+       agentSessionChanges: {
+         canRead: async (sessionId) =>
+-          sessionStore?.get(sessionId) !== undefined || (await ownedSessionReadGate(sessionId)),
++          sessionStore()?.get(sessionId) !== undefined || (await ownedSessionReadGate(sessionId)),
+         subscribe: (sessionId, changed) => {
+           const subscribers = controlSubscribers.get(sessionId) ?? new Set<() => void>()
+           controlSubscribers.set(sessionId, subscribers)
+@@ -763,7 +772,7 @@ export async function installInstalledProfileRegistry(
+             id,
+             () => activeAgents[id],
+             subprocess,
+-            (sessionId) => acpSessionView(ctx, sessionStore?.get(sessionId), readFacts),
++            (sessionId) => acpSessionView(ctx, sessionStore()?.get(sessionId), readFacts),
+             ledgerStore,
+             undefined,
+             undefined,
+@@ -777,7 +786,7 @@ export async function installInstalledProfileRegistry(
+                   if (projector === undefined) throw new Error('ACP_SUBAGENT_PERSISTENCE_UNAVAILABLE')
+                   await projector.withProjection(async (project) => {
+                     await operation(async (observation, context) => {
+-                      const store = sessionStore
++                      const store = sessionStore()
+                       if (store === undefined) throw new Error('ACP_SUBAGENT_PARENT_UNAVAILABLE')
+                       const parent = store.get(context.parentDshSessionId)
+                       if (parent === undefined) throw new Error('ACP_SUBAGENT_PARENT_UNAVAILABLE')
+@@ -952,13 +961,15 @@ export async function installInstalledProfileRegistry(
+     onSettingsChange()
+   }
+   refreshConfig()
++  ctx.on('loader/volatile-update', refreshConfig)
++  // Only after the initial settings snapshot is live can we classify pending keys.
++  await pendingKeys?.recover().catch(() => log.warn('ACP key cleanup deferred until the next start'))
+   ready.resolve()
+   if (sidecar !== undefined)
+     installInheritedModelSelection(ctx, (provider) => {
+       const id = acpAgentIdFromRoute(provider)
+       return id === undefined ? undefined : profileAdapters.get(id)
+     })
+-  ctx.on('loader/volatile-update', refreshConfig)
+
+   return {
+     ready: ready.promise,
+diff --git a/src/host/composition/profile-adapter.ts b/src/host/composition/profile-adapter.ts
+index 865f2b1..4ff22a5 100644
+--- a/src/host/composition/profile-adapter.ts
++++ b/src/host/composition/profile-adapter.ts
+@@ -1,3 +1,4 @@
++import { awaitLiveSession } from '../../onboarding/runtime-guards.ts'
+ import { connectionEnvironment } from '../../onboarding/connections.ts'
+ /** ACP profile as an ordinary DSH LLM provider route. */
+ /// <reference types="node" />
+@@ -253,7 +254,7 @@ function createNativeProfileProbe(
+             log(message, { acpProvider: provider, operation: 'probe-process', result: 'warning' }),
+         }),
+     prepareProbe: async ({ config: probeConfig, argv }) => {
+-      const env = await connectionEnvironment(probeConfig)
++      const env = await connectionEnvironment(probeConfig, subprocess.ok && subprocess.seam.localExecution === true)
+       const plan = buildAcpSpawnPlan({
+         mode: 'danger-full-access',
+         argv,
+@@ -1964,7 +1965,17 @@ export class AcpProfileAdapter extends LlmAdapter {
+           code: 'ACP_BINDING_UNAVAILABLE',
+         })
+       const durableSidecar = self.sidecar
+-      const session = self.sessionOf(sessionKey)
++      let session = self.sessionOf(sessionKey)
++      if (session === undefined) {
++        session = await awaitLiveSession(() => self.sessionOf(sessionKey), options.signal)
++        self.log?.('ACP live session lookup after startup wait', {
++          operation: 'session-admission', dshSessionId: sessionKey, result: session ? 'available' : 'unavailable',
++        })
++        if (!session) throw LlmError.fromFailure({
++          code: 'ACP_SESSION_UNAVAILABLE',
++          message: 'ACP cannot prove the live DSH session for this request. No message was sent. Reopen the session and try again.',
++        })
++      }
+       const managedRoute = isAcpAgentManagedModel(options.model)
+       const selection = acpModelSelection(options.model)
+       const verifiedNamed =
+@@ -5018,6 +5029,7 @@ export class AcpProfileAdapter extends LlmAdapter {
+         prepareAgentLaunch(
+           runtime,
+           config as AcpStubAgentConfig,
++          processSeam.localExecution === true,
+           preToolUse === undefined
+             ? undefined
+             : {
+diff --git a/src/persistence/sidecar.ts b/src/persistence/sidecar.ts
+index 4cfa5bd..1226e4a 100644
+--- a/src/persistence/sidecar.ts
++++ b/src/persistence/sidecar.ts
+@@ -144,7 +144,7 @@ export interface AcpLaunchFingerprint {
+   readonly executableOverride?: { readonly name: string; readonly present: boolean } | null
+   /** Native final state-location env shape: fixed keys, presence, and value hashes only. */
+   readonly nativeStateEnv?:
+-    readonly { readonly key: string; readonly present: boolean; readonly hash16?: string }[] | null
++    readonly { readonly key: string; readonly present: boolean; readonly hash16?: string; readonly resolvedHash16?: string }[] | null
+   /** Sorted explicit host tool selection hash; null when no host tools are exposed. */
+   readonly mcpFingerprint?: string | null
+ }
+@@ -3321,6 +3321,9 @@ function toBindingRecord(time: number, raw: unknown): AcpBindingRecord | undefin
+       if (!isPlainObject(entry) || typeof entry.key !== 'string' || typeof entry.present !== 'boolean') return undefined
+       if (entry.hash16 !== undefined && (typeof entry.hash16 !== 'string' || !/^[0-9a-f]{16}$/.test(entry.hash16)))
+         return undefined
++      if (entry.resolvedHash16 !== undefined &&
++          (entry.hash16 === undefined || typeof entry.resolvedHash16 !== 'string' || !/^[0-9a-f]{16}$/.test(entry.resolvedHash16)))
++        return undefined
+       if (!entry.present && entry.hash16 !== undefined) return undefined
+     }
+   }
+diff --git a/src/remote/account/service.ts b/src/remote/account/service.ts
+index ef1f5a0..77c9820 100644
+--- a/src/remote/account/service.ts
++++ b/src/remote/account/service.ts
+@@ -109,7 +109,7 @@ export class AccountUsageService {
+     try {
+       if (profile.env[CONNECTION_REF]) {
+         // Only a validated account binding may use this seam. Never fall back to the host account.
+-        const env = await connectionEnvironment(profile)
++        const env = await connectionEnvironment(profile, this.subprocess.seam.localExecution === true)
+         if (!env.CODEX_HOME || provider !== 'codex') return UNSUPPORTED
+         profile = { ...profile, env }
+       }
+diff --git a/src/remote/service.ts b/src/remote/service.ts
+index 08b1203..ba2a830 100644
+--- a/src/remote/service.ts
++++ b/src/remote/service.ts
+@@ -36,7 +36,8 @@
+
+ /// <reference types="node" />
+
+-import { forgetApiKey, inspectSaved } from '../onboarding/connections.ts'
++import { ACP_SETTINGS_NS } from '../contract/agent-config.ts'
++import { type PendingApiKeys, inspectSaved } from '../onboarding/connections.ts'
+ import { inspectLogin, inspectDefault } from '../onboarding/install.ts'
+ import { CONNECTION_REF, ONBOARDING_CATALOG_IDS, isOnboardingAgent, matchesConnection, connectionId } from '../onboarding/contract.ts'
+ import type { ConnectionInfo, LoginState, OnboardingAction, OnboardingView } from '../onboarding/contract.ts'
+@@ -299,6 +300,7 @@ export interface AcpAgentSessionControlLike {
+ }
+
+ export interface AcpRemoteServiceDeps {
++  pendingKeys?: PendingApiKeys
+   createdSessions?: (source: string) => readonly AcpCreatedAgentSession[]
+   selectBlankSessionModel?: (id: string, target: AcpHandoffTarget, authorize: () => void) => Promise<void>
+   restoreHandoffSource?: (
+@@ -597,6 +599,7 @@ export class AcpRemoteService extends TypertRemoteService {
+       deps.registry.registeredProviderGenerations,
+     )
+     ctx.effect(() => () => this.accounts.close())
++    if (subprocess.ok && subprocess.seam.localExecution === true && deps.pendingKeys) this.onboarding.keys = deps.pendingKeys
+     this.onboarding.registered = (agent, ref) => deps.registry.agents().has(connectionId(agent, ref))
+     this.onboarding.onLoggedIn = (agent) => this.accounts.invalidate(ONBOARDING_CATALOG_IDS[agent])
+     ctx.effect(() => () => this.onboarding.dispose())
+@@ -648,6 +651,8 @@ export class AcpRemoteService extends TypertRemoteService {
+     if (principal?.kind !== 'owner' || !this.sessionActionAllowed(sessionId, principal, 'session/selectModel') ||
+         this.ctx.get('remoteAccess')?.decide({ principal, action: 'settings/mutate', resources: [{ kind: 'global' }] }).kind !== 'allow')
+       throw acpRemoteFailure('user-rejected', 'Host settings and current session access are required.')
++    if (!this.onboarding.keys)
++      throw acpRemoteFailure('config', 'Agent connections require a local subprocess provider on this workbench.')
+     if (!isOnboardingAgent(agent)) throw badRequest('Unsupported onboarding Agent')
+     return agent
+   }
+@@ -711,7 +716,14 @@ export class AcpRemoteService extends TypertRemoteService {
+   /** Install and authenticate on this Host for the owner of the originating session. */
+   @Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })
+   async onboardAgent(sessionId: string, agent: string, action: OnboardingAction, id?: string, code?: string): Promise<OnboardingView | null> {
+-    return this.onboarding.execute(sessionId, this.onboardingTarget(sessionId, agent), action, id, code)
++    const target = this.onboardingTarget(sessionId, agent)
++    const result = this.onboarding.execute(sessionId, target, action, id, code)
++    if (action === 'prepare' && result?.phase === 'installing') {
++      const base = connectionId(target)
++      this.resolved.registry.probeCacheFor(base)?.invalidateProbe(acpRouteId(base))
++      this.accounts.invalidate(base)
++    }
++    return result
+   }
+
+   /** Create or reconcile an owner-initiated transfer without exposing unrestricted history. */
+@@ -776,16 +788,17 @@ export class AcpRemoteService extends TypertRemoteService {
+     await this.resolved.restoreHandoffSource(id, source, target, authorize)
+   }
+
+-  /** Only remove the API secret of an explicitly deleted private profile. */
++  /** Fence the settings write and finish cleanup even if the browser disconnects. */
+   @Remote
+-  async forgetApiConnection(agentId: string): Promise<boolean> {
++  async removeApiConnection(agentId: string, revision: number): Promise<boolean> {
+     const principal = this.ctx.invocation?.peer.principal
+     if (principal?.kind !== 'owner' ||
+         this.ctx.get('remoteAccess')?.decide({ principal, action: 'settings/mutate', resources: [{ kind: 'global' }] }).kind !== 'allow')
+       throw acpRemoteFailure('user-rejected', 'Host settings access is required.')
+-    if (this.resolved.registry.agents().has(agentId) ||
+-        !(matchesConnection('codex', agentId) || matchesConnection('claude', agentId))) return false
+-    return forgetApiKey(agentId.replace(/^(codex|claude)-acp-/, ''))
++    const settings = this.ctx.get('settings', false)
++    if (!settings || !this.onboarding.keys || !Number.isSafeInteger(revision)) return false
++    return this.onboarding.keys.remove(agentId, () =>
++      settings.mutate(ACP_SETTINGS_NS, [{ op: 'unset', path: ['agents', agentId] }], revision))
+   }
+
+   /** Global account metadata is visible only to a caller who can manage Host settings. */

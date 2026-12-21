@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { connectionName, connectionId, matchesConnection, LoginChecks, selectionState, profileEnv, canReuse } from '../src/contract.ts'
+import { canSelectConnection, managedCli, cliLaunchChanged, connectionName, connectionId, matchesConnection, LoginChecks, selectionState, profileEnv, canReuse } from '../src/contract.ts'
 
 test('removed historical connection stays disconnected even with another saved account for the same CLI', () => {
   const id = connectionId('codex', 'gateway-' + '1'.repeat(32))
@@ -41,7 +41,7 @@ test('install replaces stale missing CLI checks even when an earlier inspection 
 
 const root = await mkdtemp(join(tmpdir(), 'acp-connections-'))
 Object.assign(process.env, { HOME: root, LOCALAPPDATA: root, USERPROFILE: root })
-const { createConnection, connectionEnvironment, inspectSaved, forgetApiKey, removeConnection } = await import('../src/connections.ts')
+const { createConnection, connectionEnvironment, inspectSaved, PendingApiKeys, removeConnection } = await import('../src/connections.ts')
 const { installRoot } = await import('../src/install.ts')
 const { AgentOnboarding } = await import('../src/host-onboarding.ts')
 const profile = { command: '/bin/test-acp', args: [], path: '/bin', loginState: 'signed-out' }
@@ -106,7 +106,7 @@ test('per-connection credentials are bound to the approved launch and kept out o
     assert(!JSON.stringify([saved, launch]).includes(input.key))
     const file = await stat(join(installRoot, 'connections', saved.ref, 'connection.json'))
     if (process.platform !== 'win32') assert.equal(file.mode & 0o777, 0o600)
-    const env = await connectionEnvironment(launch)
+    const env = await connectionEnvironment(launch, true)
     const { headers, url, body } = requests.at(-1)
     assert.equal(body.model, input.model)
     if (agent === 'codex') {
@@ -121,10 +121,13 @@ test('per-connection credentials are bound to the approved launch and kept out o
       assert.equal(env[bearer ? 'ANTHROPIC_AUTH_TOKEN' : 'ANTHROPIC_API_KEY'], input.key)
       assert.equal(env.ANTHROPIC_BASE_URL, base)
     }
-    await assert.rejects(connectionEnvironment({ ...launch, command: 'other' }))
-    await assert.rejects(connectionEnvironment({ ...launch, env: { ...launch.env, OTHER: 'value' } }))
-    assert.equal(await forgetApiKey(saved.ref), true)
-    await assert.rejects(connectionEnvironment(launch))
+    await assert.rejects(connectionEnvironment({ ...launch, command: 'other' }, true))
+    await assert.rejects(connectionEnvironment({ ...launch, env: { ...launch.env, OTHER: 'value' } }, true))
+    await assert.rejects(connectionEnvironment(launch, false), /local subprocess/)
+    const registry = new Map([[id, launch]])
+    const keys = new PendingApiKeys(join(root, 'journal'), () => registry)
+    assert.equal(await keys.remove(id, async () => registry.delete(id)), true)
+    await assert.rejects(connectionEnvironment(launch, true))
     assert((await stat(join(installRoot, 'connections', saved.ref, 'cli'))).isDirectory())
     await removeConnection(saved.ref)
   }
@@ -136,9 +139,9 @@ test('official login uses a separate CLI home per account without touching the d
     const second = await createConnection(agent, profile, new AbortController().signal)
     const key = agent === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'
     assert.notEqual(first.env[key], second.env[key])
-    const env = await connectionEnvironment({ ...profile, runtime: agent, env: profileEnv(first.profile) })
+    const env = await connectionEnvironment({ ...profile, runtime: agent, env: profileEnv(first.profile) }, true)
     assert.equal(env[key], first.env[key])
-    assert.deepEqual(await connectionEnvironment({ ...profile, runtime: agent, env: profileEnv(profile) }), { PATH: '/bin' })
+    assert.deepEqual(await connectionEnvironment({ ...profile, runtime: agent, env: profileEnv(profile) }, false), { PATH: '/bin' })
   }
 })
 
@@ -275,7 +278,104 @@ test('viewing a saved API sends no message, explicit verification is scoped to t
   assert.equal(requests.length, before)
   assert.deepEqual(await inspectSaved(launch, true), { state: 'verified', ...metadata })
   assert.equal(requests.length, before + 1)
-  await forgetApiKey(saved.ref)
+  await removeConnection(saved.ref)
   assert.deepEqual(await inspectSaved(launch, true), { state: 'missing' })
   assert.equal(requests.length, before + 1)
+})
+
+test('restart reconciles orphan keys, never another workbench, another Agent or an active reference', async () => {
+  const registry = new Map()
+  const journal = join(root, 'recover')
+  const restart = () => new PendingApiKeys(journal, () => registry)
+  const keys = restart()
+  const create = async () => {
+    const { profile: saved } = await createConnection('codex', profile, AbortSignal.timeout(2000), JSON.stringify({ ...input, base }), keys)
+    return { id: connectionId('codex', saved.ref), ref: saved.ref, env: profileEnv(saved),
+      file: join(installRoot, 'connections', saved.ref, 'connection.json') }
+  }
+  const orphan = await create()
+  const active = await create()
+  registry.set(active.id, active)
+  await restart().recover()
+  await assert.rejects(stat(orphan.file), { code: 'ENOENT' })
+  assert((await stat(active.file)).isFile())
+  const never = async () => assert.fail('incorrect unset')
+  const other = new PendingApiKeys(join(root, 'elsewhere'), () => registry)
+  assert.equal(await other.remove(active.id, never), false)
+  registry.set('custom', active)
+  assert.equal(await keys.remove(active.id, never), false)
+  registry.clear()
+  const forged = connectionId('claude', active.ref)
+  registry.set(forged, active)
+  assert.equal(await keys.remove(forged, never), false)
+  registry.clear()
+  registry.set(active.id, active)
+  await assert.rejects(keys.remove(active.id, async () => { throw Error('revision') }), /revision/)
+  await restart().recover()
+  assert((await stat(active.file)).isFile())
+  await assert.rejects(keys.remove(active.id, async () => {
+    registry.delete(active.id)
+    throw Error('interrupted')
+  }), /interrupted/)
+  assert((await stat(active.file)).isFile())
+  await restart().recover()
+  await restart().recover()
+  await assert.rejects(stat(active.file), { code: 'ENOENT' })
+})
+
+test('dispose waits for key cleanup and preserves a committed registration even before acknowledgement', async () => {
+  for (const registered of [true, false]) {
+    const registry = new Map()
+    const manager = new AgentOnboarding(async () => ({ profile, cli: '/bin/test' }))
+    manager.keys = new PendingApiKeys(join(root, 'dispose'), () => registry)
+    const { id } = manager.execute('owner', 'codex', 'prepare')
+    await wait(1)
+    manager.execute('owner', 'codex', 'api', id, JSON.stringify({ ...input, base }))
+    let view
+    for (let i = 0; i < 100; i++) {
+      view = manager.execute('owner', 'codex', 'status', id)
+      if (view.phase !== 'testing') break
+      await wait(10)
+    }
+    assert.equal(view.phase, 'configured')
+    const ref = view.profile.ref
+    if (registered) registry.set(connectionId('codex', ref), { env: profileEnv(view.profile) })
+    await manager.dispose()
+    const file = join(installRoot, 'connections', ref, 'connection.json')
+    if (registered) assert((await stat(file)).isFile())
+    else await assert.rejects(stat(file), { code: 'ENOENT' })
+  }
+})
+
+test('queued installs serialize across Agents, skip cancelled waiters and release after a failure', async () => {
+  const gate = Promise.withResolvers()
+  const starts = []
+  const manager = new AgentOnboarding(async agent => {
+    starts.push(agent)
+    if (agent === 'codex') await gate.promise
+    return { profile, cli: '/bin/test' }
+  })
+  manager.execute('first', 'codex', 'prepare')
+  const { id } = manager.execute('second', 'claude', 'prepare')
+  manager.execute('third', 'antigravity', 'prepare')
+  manager.execute('second', 'claude', 'cancel', id)
+  await wait(1)
+  assert.deepEqual(starts, ['codex'])
+  gate.reject(Error('install failed'))
+  await wait(1)
+  assert.deepEqual(starts, ['codex', 'antigravity'])
+  await manager.dispose()
+})
+
+test('CLI recheck updates managed paths and leaves custom launch settings alone', () => {
+  const old = { catalogId: 'codex-acp', command: '/bin/codex-acp', args: [], env: { PATH: '/bin:/usr/bin', CODEX_PATH: '/bin/codex' } }
+  assert(managedCli('codex', old))
+  assert(cliLaunchChanged(old, { ...profile, codexPath: '/new/codex' }))
+  for (const change of [{ args: ['custom'] }, { loginHint: 'custom' }, { command: '/custom/codex-acp' },
+    { env: { ...old.env, OPENAI_API_KEY: 'fixture' } }, { runtime: 'claude' }])
+    assert(!managedCli('codex', { ...old, ...change }))
+  const id = connectionId('claude', 'account-' + 'a'.repeat(32))
+  for (const state of ['unknown', 'signed-out', 'missing', 'provider']) assert(!canSelectConnection('claude', id, state))
+  assert(canSelectConnection('claude', id, 'signed-in'))
+  assert(canSelectConnection('codex', connectionId('codex'), 'provider'))
 })
