@@ -38,12 +38,21 @@ const def = { packageId: PACKAGE, viewId: VIEW, contractVersion: '1.0', title: '
   renderer: { id: 'native', version: '1.0' }, validateSource: validSource, load, validateSnapshot: snapshot => validData(snapshot?.data),
   autoLoad: false, ownLoadControl: true, component };
 
+function fileSource({ kind, sessionId, file }) {
+  const { seq, index, path } = file;
+  return { kind, id: `${seq}:${index}`, context: { sessionId }, reference: { seq, index, fileName: basename(path) }, writable: false };
+}
+
+function WorkLayout({ children }) {
+  return React.createElement('section', { 'data-business-layout': 'work-steps', 'aria-label': '工序核对清单', style: { minWidth: 0 } }, children);
+}
+
 export const inject = ['slots', 'sidebarRight'];
 
 export function apply(ctx) {
-  ctx.effect(() => ctx.slots.inject('business-ui.registry.v1', () => {
-    const api = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v1')?.component?.businessUI;
-    if (api?.version !== '1.0') return () => {};
+  ctx.effect(() => ctx.slots.inject('business-ui.registry.v2', () => {
+    const api = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v2')?.component?.businessUI;
+    if (api?.version !== '2.0') return () => {};
     let registered = true;
     function View(props) {
       const openResource = address => {
@@ -52,28 +61,38 @@ export function apply(ctx) {
         if (typeof address !== 'string' || !address.startsWith(`dsh-resource://file/session/${encodeURIComponent(id)}/`)) throw new Error('Invalid resource');
         const controller = ctx.get('sidebarRight');
         if (typeof controller?.openResourceIn !== 'function') throw new Error('Preview unavailable');
-        controller.openResourceIn(id, address);
+        const open = () => {
+          if (controller.mounted.getSnapshot() !== id) return false;
+          const confirmed = result => result !== false && controller.isExpanded();
+          const result = controller.openResourceIn(id, address);
+          return result?.then ? result.then(confirmed) : confirmed(result);
+        };
+        // Older engines cannot surrender a modal without discarding the card.
+        return props.handoffToHost ? props.handoffToHost(open) : props.position !== 'fullscreen' && open();
       };
       return React.createElement(component, { ...props, openResource });
     }
     const handle = api.registerView({ ...def, component: View });
     if (!handle) return () => {};
-    function Tail(props) {
-      const files = props.turn?.data?.get('deliverables')?.presented;
-      if (!props.sessionId || !Array.isArray(files)) return null;
-      const cards = [], seen = new Set();
-      for (const file of files) {
-        if (typeof file?.path !== 'string') continue;
-        const fileName = basename(file.path);
-        const id = `${file.seq}:${file.index}`;
-        const source = { kind: 'deliverable', id, context: { sessionId: props.sessionId }, reference: { seq: file.seq, index: file.index, fileName }, writable: false };
-        if (!validSource(source) || seen.has(id)) continue;
-        seen.add(id);
-        cards.push(React.createElement(handle.Card, { source, key: id }));
-      }
-      return cards.length ? React.createElement('div', null, cards) : null;
+    function FileBody(input) {
+      const source = fileSource(input);
+      return React.createElement('div', { className: 'buws-file-body', style: { minWidth: 0 } },
+        React.createElement(input.FileCard, { path: input.file.path,
+          openFile: path => { if (registered) input.openFile(path); } }),
+        React.createElement(handle.Card, { source, key: source.id }));
     }
-    const off = ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({ name: 'conversation.chat.turnTail', id: PACKAGE }, Tail));
-    return () => { registered = false; handle.dispose(); off(); };
+    let off;
+    try {
+      off = api.registerContent({ id: PACKAGE, kind: 'deliverable',
+        match: input => !!input.FileCard && typeof input.file?.path === 'string' && validSource(fileSource(input)),
+        component: FileBody, layout: WorkLayout });
+    } finally {
+      if (!off) { registered = false; handle.dispose(); }
+    }
+    return () => {
+      if (!registered) return;
+      registered = false;
+      try { off(); } finally { handle.dispose(); }
+    };
   }), `${PACKAGE}: engine registration`);
 }

@@ -21,6 +21,15 @@ export function integer(value, max = Number.MAX_SAFE_INTEGER) {
   return Number.isSafeInteger(value) && value >= 0 && value <= max;
 }
 
+// The Host page stays fixed when the card moves. Keep its selected row in the inline preview.
+export const PREVIEW_SIZE = 5;
+export function visiblePage(rows, { selected, expanded }, position = 'inline') {
+  if (position !== 'inline' || expanded || rows.length <= PREVIEW_SIZE) return { rows, start: 0 };
+  const index = selected == null ? 0 : Math.max(0, rows.findIndex(row => row.row === selected));
+  const start = Math.floor(index / PREVIEW_SIZE) * PREVIEW_SIZE;
+  return { rows: rows.slice(start, start + PREVIEW_SIZE), start };
+}
+
 export function pageOf(rows, state) {
   const query = state.query.toLocaleLowerCase();
   const filtered = rows.filter(row => (!state.abnormal || row.result === 'abnormal') && (!query || [row.process, row.item, row.note, row.label, String(row.row)].some(text => text.toLocaleLowerCase().includes(query))));

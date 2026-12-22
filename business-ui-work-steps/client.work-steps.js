@@ -50,6 +50,13 @@ var LIMITS = Object.freeze({
   page: 50,
   query: 120
 });
+var PREVIEW_SIZE = 5;
+function visiblePage(rows, { selected, expanded }, position = "inline") {
+  if (position !== "inline" || expanded || rows.length <= PREVIEW_SIZE) return { rows, start: 0 };
+  const index = selected == null ? 0 : Math.max(0, rows.findIndex((row) => row.row === selected));
+  const start = Math.floor(index / PREVIEW_SIZE) * PREVIEW_SIZE;
+  return { rows: rows.slice(start, start + PREVIEW_SIZE), start };
+}
 
 // src/WorkSteps.tsx
 var hints = {
@@ -62,46 +69,154 @@ var hints = {
   "file-unavailable": "\u6587\u4EF6\u6682\u4E0D\u53EF\u8BFB\uFF0C\u8BF7\u5237\u65B0\u6216\u68C0\u67E5\u539F\u9644\u4EF6\u3002"
 };
 var style = `
-.buws { font: inherit; font-size: 13px; color: var(--dsw-alias-label-primary, inherit); min-width: 0; line-height: 1.5; }
+.buws {
+  --ws-line: var(--bui-border-2, #8885);
+  --ws-ink: var(--bui-ink, CanvasText);
+  --ws-accent: var(--bui-brand, Highlight);
+  --ws-secondary: var(--bui-muted, inherit);
+  --ws-limit: max(15rem, calc(100dvh - 21rem));
+  font: inherit; font-size: 13px; line-height: 1.5; color: var(--ws-ink); font-variant-numeric: tabular-nums;
+  min-width: 0; overflow-wrap: anywhere; container: worksteps / inline-size;
+}
+.buws[data-position=inline] { --ws-limit: clamp(11rem, 36dvh, 17rem); }
+.buws[data-position=fullscreen] { --ws-limit: max(15rem, calc(100dvh - 17rem)); max-width: 72rem; margin-inline: auto; font-size: 14px; }
 .buws * { box-sizing: border-box; }
-.buws button, .buws input { font: inherit; color: inherit; border: 1px solid var(--dsw-alias-border-l1, #a0a0a0); border-radius: 6px; padding: 5px 10px; background: transparent; }
-.buws button { cursor: pointer; min-height: 32px; white-space: nowrap; }
-.buws button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.12)); }
-.buws :is(button,input):focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #4275ef); outline-offset: 2px; }
-.buws button:disabled { opacity: .55; cursor: default; }
-.buws .ws-file { overflow-wrap: anywhere; font-weight: 600; }
-.buws .ws-meta { color: var(--dsw-alias-label-secondary, inherit); }
-.buws .ws-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
-.buws .ws-search { display: flex; gap: 6px; flex: 1 1 210px; min-width: 0; }
-.buws .ws-search input { width: 0; flex: 1; min-width: 80px; }
-.buws .ws-toggle { display: flex; gap: 4px; align-items: center; cursor: pointer; white-space: nowrap; }
-.buws .ws-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--dsw-alias-border-l1, #a0a0a0); border-radius: 8px; }
-.buws table { border-collapse: collapse; width: 100%; text-align: left; font-variant-numeric: tabular-nums; }
-.buws th, .buws td { padding: 8px 10px; border-bottom: 1px solid var(--dsw-alias-border-l1, #a0a0a0); vertical-align: top; min-width: 4rem; overflow-wrap: anywhere; }
-.buws th { font-weight: 600; white-space: nowrap; background: var(--dsw-alias-card-tile-fill, rgba(127,127,127,.08)); }
-.buws tr:last-child td { border-bottom: none; }
-.buws .ws-process-start td { border-top: 2px solid var(--dsw-alias-border-l1, #a0a0a0); }
-.buws tr.ws-selected td { background: var(--dsw-alias-card-fill-hover, rgba(127,127,127,.12)); }
-.buws .ws-alert { color: var(--dsw-alias-state-error-primary, #b33b38); font-weight: 600; }
-.buws .ws-pending { color: var(--dsw-alias-label-secondary, inherit); }
-.buws .ws-result { white-space: nowrap; }
-.buws .ws-pager { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-.buws .ws-position { display: flex; align-items: center; gap: 6px; }
-.buws .ws-row-button { border: 0; color: var(--dsw-alias-link, inherit); text-decoration: underline; padding: 2px 4px; min-height: 24px; }
-.buws .ws-detail { margin-top: 8px; padding: 8px; background: var(--dsw-alias-card-tile-fill, rgba(127,127,127,.08)); border-radius: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.buws button, .buws input { font: inherit; color: inherit; border: 0; border-radius: var(--bui-r-ctrl, 6px); background: transparent; }
+.buws button { cursor: pointer; min-height: 30px; padding: 3px 7px; white-space: nowrap; }
+.buws button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, #8882); }
+.buws :is(button,input,.ws-table):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: -2px; }
+.buws button:disabled, .buws button[aria-disabled=true] { opacity: .5; cursor: default; }
+.buws .ws-control { border: 1px solid var(--ws-line); background: var(--bui-layer-1, Canvas); padding-inline: 12px; min-height: 32px; font-weight: 550; }
+.buws .ws-file { font-weight: 600; margin-bottom: 6px; }
+.buws-file-body .buws .ws-file { display: none; }
+.buws .ws-meta, .buws .ws-actions { color: var(--ws-secondary); }
+.buws .ws-alert { --ws-tone: var(--bui-danger, #c33838); }
+.buws .ws-pending { --ws-tone: var(--bui-warn, #b67910); }
+.buws :is(.ws-alert,.ws-pending) { color: color-mix(in srgb, var(--ws-tone) 65%, var(--ws-ink)); font-weight: 600; }
+.buws .ws-bar, .buws .ws-actions, .buws .ws-stats, .buws .ws-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.buws .ws-bar { justify-content: space-between; margin-bottom: 6px; }
+.buws .ws-bar:last-child { margin-bottom: 0; }
+.buws .ws-actions, .buws .ws-pager { gap: 4px; }
+.buws .ws-stats { gap: 4px 16px; }
+.buws .ws-stats span, .buws .ws-mark { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.buws .ws-stats strong { font-size: 1.35em; font-weight: 650; }
+.buws .ws-search { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; max-width: 40rem; }
+.buws .ws-search input { flex: 1; min-width: 0; height: 32px; padding: 4px 10px; border: 1px solid var(--ws-line); background: var(--bui-bg, Canvas); }
+.buws .ws-search input::placeholder { color: var(--ws-secondary); }
+.buws .ws-toggle { display: flex; align-items: center; min-height: 32px; padding: 4px 10px; gap: 7px; white-space: nowrap; cursor: pointer; border: 1px solid var(--ws-line); border-radius: var(--bui-r-ctrl, 6px); }
+.buws .ws-toggle input { accent-color: var(--ws-accent); width: 15px; height: 15px; margin: 0; }
+.buws .ws-toggle:has(:checked) { color: var(--ws-accent); background: var(--bui-brand-soft); border-color: var(--bui-brand-border); }
+.buws .ws-pager { margin-inline-start: auto; }
+.buws .ws-pager > span { margin-inline-end: 4px; white-space: nowrap; }
+.buws .ws-table { position: relative; max-height: var(--ws-limit); overflow: auto; scroll-padding-top: 3em; border: 1px solid var(--ws-line); border-radius: var(--bui-r-panel, 8px); }
+.buws table { width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate; text-align: start; }
+.buws th, .buws td { padding: 5px 8px; vertical-align: middle; text-align: start; }
+.buws th { position: sticky; inset-block-start: 0; z-index: 1; white-space: nowrap; font-weight: 600;
+  background: var(--bui-layer-2, Canvas); color: var(--ws-secondary); }
+.buws .ws-number { width: 5.5em; }
+.buws .ws-process { width: 20%; }
+.buws .ws-item { width: 30%; }
+.buws .ws-result { width: 7em; }
+.buws .ws-compact { display: none; }
+.buws tbody tr { cursor: pointer; }
+.buws tbody tr + tr td { border-top: 1px solid var(--bui-border-1, #8883); }
+.buws tbody tr:hover { background: var(--dsw-alias-interactive-bg-hover, #8881); }
+.buws .ws-row-button { color: var(--dsw-alias-link, inherit); min-width: 32px; min-height: 26px; padding: 1px 4px; text-decoration: underline; text-underline-offset: 3px; }
+.buws .ws-value { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.buws[data-position=inline] tr:not(.ws-selected) .ws-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.buws .ws-selected td { background: color-mix(in srgb, var(--ws-accent) 13%, transparent); vertical-align: top; }
+.buws .ws-selected td:first-child { box-shadow: inset 3px 0 var(--ws-accent); }
+.buws .ws-selected .ws-row-button { font-weight: 650; text-decoration: none; }
+.buws .ws-selected .ws-row-button span { display: block; font-size: 12px; }
+.buws .ws-mark { padding: 2px 6px; border-radius: var(--bui-r-tag, 5px); background: color-mix(in srgb, var(--ws-tone, transparent) 10%, transparent); }
+.buws .ws-empty { text-align: center; margin: 12px 0; }
+@container worksteps (width < 34rem) {
+  .buws .ws-process, .buws .ws-note { display: none; }
+  .buws .ws-compact { display: block; }
+  .buws .ws-item { width: auto; }
+  .buws th, .buws td { padding: 4px; }
+  .buws .ws-number { width: 4.5em; }
+  .buws .ws-result { width: 6.5em; }
+  .buws .ws-stats { gap: 4px 10px; }
+}
+@media (pointer: coarse) {
+  .buws button, .buws .ws-row-button, .buws .ws-search input, .buws .ws-toggle { min-height: 44px; }
+  .buws .ws-row-button { min-width: 44px; }
+  .buws .ws-search input { font-size: 16px; }
+}
 `;
-function WorkSteps({ source, snapshot, state, status, message, setState, refresh, openResource }) {
-  const data = status === "ready" ? snapshot?.data : null;
+function Result({ row }) {
+  const tone = row.result === "abnormal" ? "ws-alert" : row.result === "pending" ? "ws-pending" : "";
+  return /* @__PURE__ */ React.createElement("span", { className: `ws-mark ${tone}` }, tone && /* @__PURE__ */ React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 16 16", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round", strokeLinejoin: "round", fill: "none", "aria-hidden": "true" }, row.result === "abnormal" ? /* @__PURE__ */ React.createElement("path", { d: "M8 1.5 15 14H1ZM8 6v3m0 2.5v.1" }) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("circle", { cx: "8", cy: "8", r: "6.5" }), /* @__PURE__ */ React.createElement("path", { d: "M8 4.5V8l2.5 1.5" }))), row.label);
+}
+function InspectionTable({ rows, sheet, selected, select }) {
+  const viewport = React.useRef(null);
+  const current = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const table = viewport.current, row = current.current;
+    if (!table || !row) return;
+    const top = row.offsetTop - table.scrollTop;
+    if (top < table.querySelector("thead").offsetHeight || top + row.offsetHeight > table.clientHeight) {
+      table.scrollTop = row.offsetTop - table.clientHeight / 3;
+    }
+  }, [selected]);
+  return /* @__PURE__ */ React.createElement("div", { ref: viewport, className: "ws-table", role: "region", "aria-label": "\u5DE5\u5E8F\u6838\u5BF9\u660E\u7EC6\uFF0C\u9009\u62E9\u539F\u8868\u884C\u67E5\u770B\u5B8C\u6574\u5185\u5BB9", tabIndex: 0 }, /* @__PURE__ */ React.createElement("table", { "aria-label": `${sheet}\u5DE5\u4F5C\u8868\u68C0\u67E5\u9879` }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { className: "ws-number", scope: "col" }, "\u539F\u8868\u884C"), /* @__PURE__ */ React.createElement("th", { className: "ws-process", scope: "col" }, "\u5DE5\u5E8F"), /* @__PURE__ */ React.createElement("th", { className: "ws-item", scope: "col" }, "\u68C0\u67E5\u9879"), /* @__PURE__ */ React.createElement("th", { className: "ws-result", scope: "col" }, "\u6838\u5BF9\u7ED3\u679C"), /* @__PURE__ */ React.createElement("th", { className: "ws-note", scope: "col" }, "\u5907\u6CE8"))), /* @__PURE__ */ React.createElement("tbody", null, rows.map((row) => {
+    const active = row.row === selected;
+    return /* @__PURE__ */ React.createElement(
+      "tr",
+      {
+        key: row.row,
+        ref: active ? current : null,
+        className: active ? "ws-selected" : void 0,
+        onClick: () => select(active ? null : row.row)
+      },
+      /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("button", { className: "ws-row-button", type: "button", "aria-pressed": active, "aria-label": `\u67E5\u770B\u539F\u8868\u7B2C ${row.row} \u884C` }, row.row, active && /* @__PURE__ */ React.createElement("span", null, "\u5DF2\u9009"))),
+      /* @__PURE__ */ React.createElement("td", { className: "ws-process" }, /* @__PURE__ */ React.createElement("span", { className: "ws-value" }, row.process)),
+      /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("div", { className: "ws-compact ws-meta" }, /* @__PURE__ */ React.createElement("span", { className: "ws-value" }, row.process)), /* @__PURE__ */ React.createElement("span", { className: "ws-value" }, row.item), row.note && /* @__PURE__ */ React.createElement("div", { className: "ws-compact ws-meta" }, /* @__PURE__ */ React.createElement("span", { className: "ws-value" }, "\u5907\u6CE8\uFF1A", row.note))),
+      /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Result, { row })),
+      /* @__PURE__ */ React.createElement("td", { className: "ws-note" }, /* @__PURE__ */ React.createElement("span", { className: "ws-value" }, row.note || "\u2014"))
+    );
+  }))));
+}
+function Inspections({ data, state, position, setState, reload, busy, results, resultHeight }) {
+  const { rows, start } = busy ? { rows: [], start: 0 } : visiblePage(data.rows, state, position);
+  const first = data.page * LIMITS.page + start + 1;
+  const limited = position === "inline" && data.rows.length > PREVIEW_SIZE;
+  const draft = state.queryDraft ?? "";
+  const canReset = !!(state.query || state.abnormal || draft);
+  const filter = (patch) => reload({ ...patch, page: 0, selected: null });
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-bar" }, /* @__PURE__ */ React.createElement("form", { role: "search", className: "ws-search", onSubmit: (event) => {
+    event.preventDefault();
+    filter({ query: draft.trim() });
+  } }, /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "search",
+      "aria-label": "\u641C\u7D22\u5DE5\u5E8F\u3001\u68C0\u67E5\u9879\u3001\u6838\u5BF9\u7ED3\u679C\u3001\u5907\u6CE8\u6216\u539F\u8868\u884C\u53F7",
+      placeholder: "\u5DE5\u5E8F\u3001\u68C0\u67E5\u9879\u3001\u7ED3\u679C\u3001\u5907\u6CE8\u6216\u884C\u53F7",
+      maxLength: LIMITS.query,
+      value: draft,
+      onChange: (event) => setState({ queryDraft: event.target.value })
+    }
+  ), /* @__PURE__ */ React.createElement("button", { type: "submit", className: "ws-control" }, "\u641C\u7D22")), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement("label", { className: "ws-toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: state.abnormal === true, onChange: (event) => filter({ abnormal: event.target.checked }) }), "\u4EC5\u5F02\u5E38"), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-disabled": !canReset, onClick: () => canReset && filter({ query: "", queryDraft: "", abnormal: false }) }, "\u91CD\u7F6E\u7B5B\u9009"))), state.query && draft.trim() !== state.query && /* @__PURE__ */ React.createElement("div", { className: "ws-meta" }, "\u5F53\u524D\u641C\u7D22\uFF1A", state.query), /* @__PURE__ */ React.createElement("div", { ref: results, style: busy ? { minHeight: resultHeight } : void 0 }, data.rows.length > 0 ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-bar" }, /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement("span", { role: "status" }, busy ? "\u6B63\u5728\u66F4\u65B0\u6838\u5BF9\u7ED3\u679C\u2026" : /* @__PURE__ */ React.createElement(React.Fragment, null, data.matched, " \u9879\u5339\u914D \xB7 ", limited && !state.expanded ? "\u9884\u89C8 " : "", first, rows.length > 1 && `\u2013${first + rows.length - 1}`)), limited && /* @__PURE__ */ React.createElement("button", { type: "button", "aria-expanded": !!state.expanded, "aria-disabled": busy, onClick: () => !busy && setState({ expanded: !state.expanded }) }, state.expanded ? `\u4EC5\u9884\u89C8 ${PREVIEW_SIZE} \u9879` : busy ? "\u5C55\u5F00\u672C\u9875" : `\u5C55\u5F00\u672C\u9875 ${data.rows.length} \u9879`)), data.pageCount > 1 && /* @__PURE__ */ React.createElement("div", { className: "ws-pager" }, !busy && /* @__PURE__ */ React.createElement("span", null, "\u7B2C ", data.page + 1, " / ", data.pageCount, " \u9875"), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: data.page === 0, "aria-disabled": busy || data.page === 0, onClick: () => !busy && reload({ page: data.page - 1 }) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: data.page + 1 >= data.pageCount, "aria-disabled": busy || data.page + 1 >= data.pageCount, onClick: () => !busy && reload({ page: data.page + 1 }) }, "\u4E0B\u4E00\u9875"))), /* @__PURE__ */ React.createElement(InspectionTable, { key: `${position}:${data.page}:${!!state.expanded}`, rows, sheet: data.sheet, selected: state.selected, select: (selected) => setState({ selected }) })) : /* @__PURE__ */ React.createElement("p", { role: "status", className: "ws-empty" }, busy ? "\u6B63\u5728\u66F4\u65B0\u6838\u5BF9\u7ED3\u679C\u2026" : data.total ? "\u6CA1\u6709\u5339\u914D\u7684\u68C0\u67E5\u9879\u3002\u8BF7\u66F4\u6539\u5173\u952E\u8BCD\u6216\u91CD\u7F6E\u7B5B\u9009\u3002" : "\u6B64\u5DE5\u4F5C\u8868\u6CA1\u6709\u68C0\u67E5\u9879\u3002")));
+}
+function WorkSteps({ source, snapshot, state, status, message, setState, refresh, openResource, position = "inline" }) {
   const busy = status === "loading";
+  const data = status === "ready" || busy && snapshot?.data.kind === "page" ? snapshot?.data : null;
+  const results = React.useRef(null);
+  const [resultHeight, setResultHeight] = React.useState(0);
   const [opening, setOpening] = React.useState(false);
   const [openError, setOpenError] = React.useState("");
   const lifetime = React.useRef(null);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
+    setOpening(false);
+    setOpenError("");
     return () => controller.abort();
-  }, [source.context.sessionId, source.id]);
+  }, [source]);
   const reload = (patch = {}) => {
+    if (!busy && results.current) setResultHeight(results.current.getBoundingClientRect().height);
     setState(patch);
     refresh();
     if (patch.force) setState({ force: false });
@@ -119,31 +234,27 @@ function WorkSteps({ source, snapshot, state, status, message, setState, refresh
       if (response.status !== 204) {
         const { address } = await response.json();
         signal.throwIfAborted();
-        openResource(address);
+        if (!await openResource(address)) throw new Error();
       }
     } catch {
-      if (!signal.aborted) setOpenError("\u65E0\u6CD5\u6253\u5F00\u539F\u6587\u4EF6\uFF0C\u8BF7\u4F7F\u7528\u539F\u6D88\u606F\u4E2D\u7684\u9644\u4EF6\u3002");
+      if (!signal.aborted) setOpenError(position === "fullscreen" ? "\u65E0\u6CD5\u6253\u5F00\u539F\u6587\u4EF6\uFF0C\u8BF7\u9000\u51FA\u5168\u5C4F\u540E\u91CD\u8BD5\uFF0C\u6216\u4F7F\u7528\u539F\u6D88\u606F\u4E2D\u7684\u9644\u4EF6\u3002" : "\u65E0\u6CD5\u6253\u5F00\u539F\u6587\u4EF6\uFF0C\u8BF7\u4F7F\u7528\u539F\u6D88\u606F\u4E2D\u7684\u9644\u4EF6\u3002");
     } finally {
       if (!signal.aborted) setOpening(false);
     }
   };
-  const search = (event) => {
-    event.preventDefault();
-    reload({ query: typeof state.queryDraft === "string" ? state.queryDraft.trim() : "", page: 0, selected: null, force: false });
-  };
-  const fileName = source.reference.fileName;
-  const selected = data?.kind === "page" ? data.rows.find((row) => row.row === state.selected) : null;
-  return /* @__PURE__ */ React.createElement("section", { className: "buws", "aria-label": "\u5DE5\u5E8F\u6838\u5BF9" }, /* @__PURE__ */ React.createElement("style", null, style), /* @__PURE__ */ React.createElement("div", { className: "ws-file" }, fileName), !data && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { className: "ws-meta", role: "status" }, busy ? "\u6B63\u5728\u6838\u9A8C\u4EA4\u4ED8\u7269\u3001\u89E3\u6790\u5DE5\u4F5C\u7C3F\u2026" : status === "error" ? message || "\u4EA4\u4ED8\u7269\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u8BD5\u3002" : "\u53EA\u8BFB\u6838\u5BF9\u5F53\u524D\u5DE5\u4F5C\u533A\u4EA4\u4ED8\u7684 Excel \u6587\u4EF6\u3002\u6309\u9700\u52A0\u8F7D\u660E\u7EC6\u3002"), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: busy, onClick: () => reload({ force: true }) }, status === "error" ? "\u91CD\u8BD5" : "\u52A0\u8F7D\u5DE5\u5E8F\u660E\u7EC6")), data?.kind === "error" && /* @__PURE__ */ React.createElement("p", { role: "status" }, hints[data.code] ?? "\u6682\u65F6\u65E0\u6CD5\u89E3\u6790\u3002", " \u539F\u6D88\u606F\u4E2D\u7684\u9644\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002"), data && /* @__PURE__ */ React.createElement("div", { className: "ws-toolbar" }, data.kind === "page" && /* @__PURE__ */ React.createElement("span", { className: "ws-meta" }, data.sheet, " \xB7 ", data.total, " \u9879 \xB7 ", /* @__PURE__ */ React.createElement("span", { className: data.abnormal ? "ws-alert" : "" }, data.abnormal, " \u9879\u5F02\u5E38"), " \xB7 ", data.pending, " \u9879\u5F85\u6838\u5BF9"), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => reload({ force: true }) }, "\u5237\u65B0\u6587\u4EF6"), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: opening, onClick: open }, opening ? "\u6B63\u5728\u6253\u5F00\u2026" : "\u6253\u5F00\u539F\u6587\u4EF6")), openError && /* @__PURE__ */ React.createElement("p", { role: "alert" }, openError), data?.kind === "page" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "ws-toolbar" }, /* @__PURE__ */ React.createElement("form", { role: "search", className: "ws-search", onSubmit: search }, /* @__PURE__ */ React.createElement(
-    "input",
+  return /* @__PURE__ */ React.createElement("section", { className: "buws", "data-position": position, "aria-label": "\u5DE5\u5E8F\u6838\u5BF9", "aria-busy": busy }, /* @__PURE__ */ React.createElement("style", null, style), /* @__PURE__ */ React.createElement("div", { className: "ws-file" }, source.reference.fileName), !data && /* @__PURE__ */ React.createElement("div", { className: "ws-bar" }, !message && /* @__PURE__ */ React.createElement("span", { className: "ws-meta", role: "status" }, busy ? "\u6B63\u5728\u6838\u9A8C\u6587\u4EF6\u5E76\u8BFB\u53D6\u5DE5\u5E8F\u2026" : "\u53EA\u8BFB\u67E5\u770B\u5DE5\u4F5C\u7C3F\uFF0C\u6309\u9700\u52A0\u8F7D\u660E\u7EC6\u3002"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "ws-control", disabled: busy, onClick: () => reload({ force: true }) }, status === "error" ? "\u91CD\u8BD5" : "\u52A0\u8F7D\u5DE5\u5E8F\u660E\u7EC6")), data?.kind === "error" && /* @__PURE__ */ React.createElement("p", { role: "status", className: "ws-alert" }, hints[data.code] ?? "\u6682\u65F6\u65E0\u6CD5\u89E3\u6790\u3002", " \u539F\u6D88\u606F\u4E2D\u7684\u9644\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002"), data && /* @__PURE__ */ React.createElement("div", { className: "ws-bar" }, data.kind === "page" && /* @__PURE__ */ React.createElement("div", { className: "ws-stats", role: "group", "aria-label": `${data.sheet}\u5DE5\u4F5C\u8868\u7EDF\u8BA1` }, /* @__PURE__ */ React.createElement("span", null, "\u5168\u8868 ", /* @__PURE__ */ React.createElement("strong", null, data.total), " \u9879"), /* @__PURE__ */ React.createElement("span", { className: data.abnormal ? "ws-alert" : "ws-meta" }, "\u5F02\u5E38 ", /* @__PURE__ */ React.createElement("strong", null, data.abnormal)), /* @__PURE__ */ React.createElement("span", { className: data.pending ? "ws-pending" : "ws-meta" }, "\u5F85\u6838\u5BF9 ", /* @__PURE__ */ React.createElement("strong", null, data.pending))), /* @__PURE__ */ React.createElement("div", { className: "ws-actions" }, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => reload({ force: true }) }, "\u5237\u65B0\u6587\u4EF6"), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: opening, onClick: open }, opening ? "\u6B63\u5728\u6253\u5F00\u2026" : "\u6253\u5F00\u539F\u6587\u4EF6"))), openError && /* @__PURE__ */ React.createElement("p", { role: "alert" }, openError), data?.kind === "page" && /* @__PURE__ */ React.createElement(
+    Inspections,
     {
-      type: "search",
-      "aria-label": "\u641C\u7D22\u5DE5\u5E8F\u3001\u68C0\u67E5\u9879\u3001\u5907\u6CE8\u6216\u884C\u53F7",
-      placeholder: "\u641C\u7D22\u5DE5\u5E8F\u3001\u68C0\u67E5\u9879\u3001\u5907\u6CE8\u6216\u884C\u53F7",
-      maxLength: LIMITS.query,
-      value: typeof state.queryDraft === "string" ? state.queryDraft : "",
-      onChange: (event) => setState({ queryDraft: event.target.value })
+      data,
+      state,
+      position,
+      setState,
+      reload,
+      busy,
+      results,
+      resultHeight
     }
-  ), /* @__PURE__ */ React.createElement("button", { type: "submit" }, "\u641C\u7D22")), /* @__PURE__ */ React.createElement("label", { className: "ws-toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: state.abnormal === true, onChange: (event) => reload({ abnormal: event.target.checked, page: 0, selected: null, force: false }) }), "\u4EC5\u5F02\u5E38")), data.rows.length > 0 ? /* @__PURE__ */ React.createElement("div", { className: "ws-table", role: "region", "aria-label": "\u5DE5\u5E8F\u6838\u5BF9\u660E\u7EC6\uFF0C\u53EF\u6A2A\u5411\u6EDA\u52A8", tabIndex: 0 }, /* @__PURE__ */ React.createElement("table", null, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { scope: "col" }, "\u539F\u8868\u884C"), /* @__PURE__ */ React.createElement("th", { scope: "col" }, "\u5DE5\u5E8F"), /* @__PURE__ */ React.createElement("th", { scope: "col" }, "\u68C0\u67E5\u9879"), /* @__PURE__ */ React.createElement("th", { scope: "col" }, "\u6838\u5BF9\u7ED3\u679C"), /* @__PURE__ */ React.createElement("th", { scope: "col" }, "\u5907\u6CE8"))), /* @__PURE__ */ React.createElement("tbody", null, data.rows.map((row, index) => /* @__PURE__ */ React.createElement("tr", { key: row.row, className: `${index > 0 && data.rows[index - 1].process !== row.process ? "ws-process-start" : ""} ${state.selected === row.row ? "ws-selected" : ""}` }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("button", { className: "ws-row-button", type: "button", "aria-pressed": state.selected === row.row, "aria-label": `\u67E5\u770B\u539F\u8868\u7B2C ${row.row} \u884C`, onClick: () => setState({ selected: row.row }) }, row.row)), /* @__PURE__ */ React.createElement("td", null, row.process), /* @__PURE__ */ React.createElement("td", null, row.item), /* @__PURE__ */ React.createElement("td", { className: `ws-result ${row.result === "abnormal" ? "ws-alert" : row.result === "pending" ? "ws-pending" : ""}` }, row.label), /* @__PURE__ */ React.createElement("td", null, row.note || "\u2014")))))) : /* @__PURE__ */ React.createElement("p", { role: "status" }, "\u6CA1\u6709\u7B26\u5408\u7B5B\u9009\u6761\u4EF6\u7684\u68C0\u67E5\u9879\u3002\u8BF7\u66F4\u6539\u641C\u7D22\u5173\u952E\u8BCD\u6216\u53D6\u6D88\u4EC5\u5F02\u5E38\u3002"), /* @__PURE__ */ React.createElement("div", { className: "ws-pager" }, /* @__PURE__ */ React.createElement("span", { role: "status", className: "ws-meta" }, data.matched, " \u9879\u5339\u914D \xB7 \u7B2C ", data.page + 1, " / ", data.pageCount, " \u9875"), /* @__PURE__ */ React.createElement("div", { className: "ws-position" }, /* @__PURE__ */ React.createElement("button", { type: "button", disabled: data.page === 0, onClick: () => reload({ page: data.page - 1, force: false }) }, "\u4E0A\u4E00\u9875"), /* @__PURE__ */ React.createElement("button", { type: "button", disabled: data.page + 1 >= data.pageCount, onClick: () => reload({ page: data.page + 1, force: false }) }, "\u4E0B\u4E00\u9875"))), selected && /* @__PURE__ */ React.createElement("div", { className: "ws-detail", "aria-live": "polite" }, /* @__PURE__ */ React.createElement("strong", null, "\u539F\u8868\u7B2C ", selected.row, " \u884C\uFF1A", selected.process, " / ", selected.item), /* @__PURE__ */ React.createElement("div", null, selected.label, selected.note ? `\uFF0C${selected.note}` : ""))));
+  ));
 }
 
 return module.exports;

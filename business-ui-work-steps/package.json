@@ -1,6 +1,6 @@
 {
   "name": "@local/business-ui-work-steps",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "engines": { "dsh": "0.2.2-rc.5" },

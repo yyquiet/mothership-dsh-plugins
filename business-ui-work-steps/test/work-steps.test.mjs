@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { authorize, createHandlers, parseInWorker, queryOf, HOST_LIMITS } from '../index.js';
 import { parseWorkbook } from '../src/parser.mjs';
-import { LIMITS, pageOf } from '../src/shared.mjs';
+import { LIMITS, pageOf, visiblePage } from '../src/shared.mjs';
 import { zipParts, sampleParts } from '../scripts/sample.mjs';
 
 const signal = () => new AbortController().signal;
@@ -25,6 +25,30 @@ test('parse real XLSX archive and paginate/search/filter precisely', () => {
   assert.equal(page.pageCount, 3); assert.equal(page.rows.length, 25); assert.equal(page.rows[0].row, 102);
   const filtered = pageOf(data.rows, { query: '尺寸偏差', abnormal: true, page: 100 });
   assert.equal(filtered.page, 0); assert.equal(filtered.matched, 18); assert.ok(filtered.rows.every(r => r.result === 'abnormal'));
+});
+
+test('a compact preview keeps the selected original row when returning from a filtered second page', () => {
+  const { rows } = parseWorkbook(fixture(600));
+  const { rows: page } = pageOf(rows, { query: '尺寸偏差', abnormal: true, page: 1 });
+  const state = { selected: page.at(-1).row };
+  const compact = visiblePage(page, state, 'inline');
+  assert.deepEqual(compact.rows.map(row => row.row), [597]);
+  assert.equal(compact.start, 35);
+  for (const position of ['sidebar', 'fullscreen']) assert.deepEqual(visiblePage(page, state, position).rows, page);
+  assert.deepEqual(visiblePage(page, { ...state, expanded: true }, 'inline').rows, page);
+  assert.deepEqual(visiblePage(page, { selected: 2 }).rows.map(row => row.row), [352, 359, 366, 373, 380]);
+});
+
+test('expanding each inline page makes every grouped inspection available, including a short last page', () => {
+  const { rows } = parseWorkbook(fixture(103));
+  const seen = [];
+  for (const page of [0, 1, 2]) {
+    const data = pageOf(rows, { page, query: '', abnormal: false });
+    assert.deepEqual(visiblePage(data.rows, {}).rows, data.rows.slice(0, 5));
+    seen.push(...visiblePage(data.rows, { expanded: true }, 'inline').rows);
+  }
+  assert.deepEqual(seen, rows);
+  assert.deepEqual(visiblePage([], { selected: 2 }).rows, []);
 });
 
 test('shared strings, non-contiguous row numbers, carried process and English alias', () => {
@@ -242,24 +266,91 @@ test('authorization is rechecked after parse before releasing data', async t => 
   const response = await handler(request()); assert.equal(response.status, 403); assert.deepEqual(await response.json(), { code: 'source-unavailable' });
 });
 
-test('DSH module wrapper registers only against compatible engine, disposes registration, and keeps sources separate', async () => {
-  let definition, tail, disposed = 0, off = 0, pending;
-  const entries = [];
-  const api = { version: '1.0', registerView(def) { definition = def; return { Card: 'Card', dispose: () => disposed++ }; } };
+async function client(api, sidebarRight) {
+  let pending, exported;
   const slots = {
-    entries: () => entries,
-    inject(name, callback) { if (name === 'business-ui.registry.v1') { pending = callback; return () => {}; } return callback(); },
-    register(options, component) { assert.equal(options.name, 'conversation.chat.turnTail'); tail = component; return () => off++; },
+    entries: () => [{ options: { id: 'business-ui.engine.v2' }, component: { businessUI: api } }],
+    inject(name, callback) { if (name === 'business-ui.registry.v2') pending = callback; return () => {}; },
   };
-  let exported;
   const react = { lazy: f => f, createElement: (type, props, ...children) => ({ type, props, children }) };
   runInNewContext(await readFile(new URL('../client.js', import.meta.url), 'utf8'), { window: { __ModuleLoader__: { load({ factory }) { exported = factory(name => { assert.equal(name, 'react'); return react; }); } } } });
-  assert.deepEqual(Array.from(exported.inject), ['slots', 'sidebarRight']);
-  exported.apply({ slots, effect: fn => fn() });
-  pending()(); assert.equal(definition, undefined);
-  entries.push({ options: { id: 'business-ui.engine.v1' }, component: { businessUI: api } });
-  const dispose = pending(); assert.equal(definition.autoLoad, false);
-  const result = tail({ sessionId: 's-a', turn: { data: new Map([['deliverables', { presented: [{ path: 'work-steps.xlsx', seq: 4, index: 0 }, { path: 'work-steps.xlsx', seq: 4, index: 1 }, { path: 'ordinary.xlsx', seq: 5, index: 0 }] }]]) } });
-  const cards = result.children[0]; assert.equal(cards.length, 2); assert.equal(cards[0].props.source.id, '4:0'); assert.equal(cards[1].props.source.id, '4:1');
-  dispose(); assert.equal(disposed, 1); assert.equal(off, 1);
+  exported.apply({ slots, get: name => name === 'sidebarRight' ? sidebarRight : undefined, effect: fn => fn() });
+  return pending;
+}
+
+test('deliverables retain original file access and distinct event coordinates even for identical names', async () => {
+  let content, view;
+  const opened = [];
+  const register = await client({ version: '2.0',
+    registerView(def) { view = def; return { Card: 'Card', dispose: () => { view = null; } }; },
+    registerContent(def) { content = def; return () => { content = null; }; },
+  });
+  const dispose = register();
+  const input = { kind: 'deliverable', sessionId: 's-a', file: { path: 'dir/工步.xlsx', seq: 4, index: 0 }, FileCard: 'FileCard', openFile: path => opened.push(path) };
+  assert.equal(content.match({ ...input, FileCard: undefined }), false);
+  assert.equal(content.match(input), true);
+  for (const patch of [{ path: '工序/ordinary.xlsx' }, { seq: -1 }, { index: 10001 }, { index: '1' }]) {
+    assert.equal(content.match({ ...input, file: { ...input.file, ...patch } }), false);
+  }
+  assert.equal(content.match({ ...input, sessionId: '' }), false);
+  const [link, card] = content.component(input).children;
+  const second = content.component({ ...input, file: { ...input.file, index: 1 } }).children[1];
+  assert.equal(card.props.source.id, '4:0');
+  assert.equal(second.props.source.id, '4:1');
+  assert.ok(view.validateSource(card.props.source));
+  link.props.openFile(link.props.path);
+  dispose();
+  link.props.openFile(link.props.path);
+  assert.deepEqual(opened, ['dir/工步.xlsx']);
+  assert.equal(content, null);
+  assert.equal(view, null);
+});
+
+test('file preview respects the current surface, session and host result, including older engines', async () => {
+  let view, session = 'session-a';
+  const opened = [];
+  const sidebar = {
+    mounted: { getSnapshot: () => session }, isExpanded: () => true,
+    openResourceIn(id, address) { opened.push([id, address]); },
+  };
+  const register = await client({ version: '2.0',
+    registerView(def) { view = def; return { dispose() {} }; },
+    registerContent: () => () => {},
+  }, sidebar);
+  const dispose = register();
+  const source = { context: { sessionId: session } };
+  const address = 'dsh-resource://file/session/session-a/work-steps.xlsx';
+  const preview = (handoffToHost, position = 'fullscreen') => view.component({ source, position, handoffToHost }).props.openResource;
+  const current = preview(open => open());
+  assert.throws(() => current(address.replace('session-a', 'session-b')), /Invalid resource/);
+  assert.equal(await preview()(address), false);
+  assert.equal(await preview(() => false)(address), false);
+  session = 'session-b';
+  assert.equal(await current(address), false);
+  assert.deepEqual(opened, []);
+  session = 'session-a';
+  assert.equal(await current(address), true);
+  assert.deepEqual(opened, [[session, address]]);
+  assert.equal(await preview(undefined, 'inline')(address), true);
+  sidebar.openResourceIn = async () => false;
+  assert.equal(await current(address), false);
+  sidebar.openResourceIn = async () => { throw Error('preview failed'); };
+  await assert.rejects(current(address), /preview failed/);
+  dispose();
+  assert.throws(() => current(address), /View unavailable/);
+});
+
+test('incompatible engine or failed contribution cannot strand a registered work-step view', async () => {
+  let views = 0;
+  const api = { version: '1.0', registerView() { views++; return { dispose: () => views-- }; }, registerContent: () => null };
+  const register = await client(api);
+  register()();
+  assert.equal(views, 0);
+  api.version = '2.0';
+  const dispose = register();
+  assert.equal(views, 0);
+  dispose();
+  api.registerContent = () => { throw new Error('registration failed'); };
+  assert.throws(register, /registration failed/);
+  assert.equal(views, 0);
 });
