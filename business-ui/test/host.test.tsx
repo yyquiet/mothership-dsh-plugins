@@ -32,11 +32,11 @@ for(const order of ['engine-first','consumer-first'])test(`nonvisual discovery, 
   let stopEngine=()=>{};let stopConsumer=()=>{};
   const consumer=()=>slots.inject(REGISTRY_SLOT,()=>{
     const api:EngineAPI=slots.entries('shell.overlay').find(row=>row.options.id===ENTRY_ID)?.component?.businessUI;
-    assert.equal(api.version,'1.0');handle=api.registerView(definition);assert.ok(handle);assert.equal(api.registerView(definition),null);registrations++;
+    assert.equal(api.version,'2.0');handle=api.registerView(definition);assert.ok(handle);assert.equal(api.registerView(definition),null);registrations++;
     const stop=slots.inject('tool.call.toolview',()=>slots.register({name:'tool.call.toolview',key:'probe'},handle!.Card));
     return()=>{handle!.dispose();stop();};
   });
-  const engine=()=>mount(ctx,async()=>({registerOpenUI:()=>()=>{}}));
+  const engine=()=>mount(ctx,async()=>({registerOpenUI:()=>null}));
   try{
     if(order==='engine-first'){stopEngine=engine();await flush();stopConsumer=consumer();}
     else{stopConsumer=consumer();assert.equal(handle,null);stopEngine=engine();await flush();}
@@ -52,6 +52,6 @@ for(const order of ['engine-first','consumer-first'])test(`nonvisual discovery, 
 test('chunk load failure still declares native registry; retiring during async load leaves no registrations',async()=>{
   const slots=new RegistryFixture();const ctx={slots,sidebarRightTabs:{register:()=>()=>{}},sidebarRight:{mounted:observer('a'),openTabs:observer([]),openTab(){},close(){},active:()=>undefined,isExpanded:()=>false},effect(run:()=>Disposer){return run();}};
   let stop=mount(ctx,()=>Promise.reject(new Error('chunk')));await flush();assert.equal(slots.entries('shell.overlay').length,1);stop();
-  let resolve!: (value:{registerOpenUI:()=>Disposer})=>void;
+  let resolve!: (value:{registerOpenUI:()=>null})=>void;
   stop=mount(ctx,()=>new Promise(r=>{resolve=r;}));stop();resolve({registerOpenUI:()=>{throw Error('retired');}});await flush();assert.equal(slots.entries('shell.overlay').length,0);
 });

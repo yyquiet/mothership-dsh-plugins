@@ -2,18 +2,27 @@ import React from 'react';
 import { Engine } from './core';
 import type { Instance, StorageFace } from './core';
 import { createAPI, Fullscreen, installStyle, Sidebar } from './ui';
-import type { EngineAPI } from './contract';
+import type { EngineAPI, ViewDefinition, ViewHandle } from './contract';
+import { Contents } from './contents';
+import { installSpreadsheetPreview } from './spreadsheet-preview';
+import { Boundary, Transcript } from './flow';
+import type { FlowProps } from './flow';
+import type { Groups } from './transcript';
 
 export const name = 'business-ui';
-export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs'];
-export const REGISTRY_SLOT = 'business-ui.registry.v1';
-export const ENTRY_ID = 'business-ui.engine.v1';
+export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'uiConversation'];
+export const REGISTRY_SLOT = 'business-ui.registry.v2';
+export const ENTRY_ID = 'business-ui.engine.v2';
 export const TAB_KIND = 'business-ui';
 const TAB_ID = '@local/business-ui';
+declare const __BUI_LINKED__: boolean;
+const linked = typeof __BUI_LINKED__ !== 'undefined' && __BUI_LINKED__;
 interface Observable<T> { getSnapshot(): T; subscribe(fn: () => void): () => void }
 interface Tab { sessionId: string; tabId: string; kind: string; contentId: string }
-interface SlotDefinition { name: string; id?: string; key?: string; children?: Record<string, {kind: 'list'; scope: 'root'}>; inject?: (sessionId: string) => Record<string, unknown> }
+interface SlotDefinition { name: string; id?: string; order?: number; priority?: number; key?: string; children?: Record<string, {kind: 'list'; scope: 'root'}>; inject?: (sessionId: string) => Record<string, unknown> }
 interface Host {
+  sessions?: { binding(id: string): unknown };
+  uiConversation?: { binding(session: unknown): {snapshot: Observable<{views: {grouped(name: string): Groups | undefined}}> } };
   slots: {
     inject(name: string, effect: () => (() => void)): () => void;
     register(options: SlotDefinition, component: React.ComponentType<any>): () => void;
@@ -30,14 +39,52 @@ interface Host {
   };
   effect(effect: () => () => void, label?: string): () => void;
 }
-interface Extension { registerOpenUI(ctx: Host, api: EngineAPI): () => void }
+interface Extension {
+  markdownTableView?: ViewDefinition;
+  registerOpenUI(api: EngineAPI): {Fence: React.ComponentType<any>; dispose(): void} | null;
+}
+
+// Keep the host's scrollport. Only measure host anchor geometry, never DOM message content.
+function rememberViewport() {
+  const positions = Array.from(document.querySelectorAll<HTMLElement>('[data-chat-flow]')).flatMap(column => {
+    if (column.parentElement?.closest('[data-chat-flow]')) return [];
+    const scroll = column.closest<HTMLElement>('[data-conversation-scroll]') ?? column.parentElement;
+    if (!scroll || !scroll.clientHeight) return [];
+    const top = scroll.getBoundingClientRect().top;
+    const follow = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 6;
+    const anchors: {key: string; offset: number}[] = [];
+    if (!follow) for (const el of column.querySelectorAll<HTMLElement>('[data-chat-anchor-key]:not([data-chat-group-key])')) {
+      const rect = el.getBoundingClientRect();
+      if (rect.top >= top + scroll.clientHeight) break;
+      if (rect.height && rect.bottom > top) anchors.push({key:el.dataset.chatAnchorKey!, offset:rect.top});
+    }
+    return [{scroll, column, follow, anchors}];
+  });
+  return () => requestAnimationFrame(() => {
+    for (const {scroll, column, follow, anchors} of positions) {
+      if (!column.isConnected) continue;
+      if (follow) scroll.scrollTop = scroll.scrollHeight;
+      else for (const {key, offset} of anchors) {
+        const next = column.querySelector<HTMLElement>(`[data-chat-anchor-key="${CSS.escape(key)}"]`);
+        if (!next?.offsetHeight) continue;
+        scroll.scrollTop += next.getBoundingClientRect().top - offset;
+        break;
+      }
+    }
+  });
+}
 
 /** No plugin runtime imports: the registration capability is carried by the real slot entry. */
-export function mount(ctx: Host, loadExtension: () => Promise<Extension>): () => void {
+export function mount(ctx: Host, loadExtension: () => Promise<Extension>, MarkdownText?: React.ComponentType<any>): () => void {
   let storage: StorageFace | undefined;
   try { storage = globalThis.sessionStorage; } catch { /* browser policy */ }
   const engine = new Engine(storage);
-  const api = createAPI(engine);
+  const contents = new Contents();
+  const api = createAPI(engine, contents);
+  let Fence: React.ComponentType<any> | undefined;
+  let tables: ViewHandle | null = null;
+  let stopHeader = () => {};
+  let stopFlow: (() => void) | undefined;
   let disposed = false;
   let stopExtension = () => {};
   let stopRegistry = () => {};
@@ -73,6 +120,7 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>): () =>
   syncSession();
   const stopSession = right.mounted.subscribe(syncSession);
   const stopStyle = installStyle();
+  const stopSpreadsheet = installSpreadsheetPreview(ctx.slots);
   const reconcile = () => {
     if (disposed || moving) return;
     engine.tick();
@@ -99,6 +147,41 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>): () =>
     });
   } catch { /* inline and fullscreen still work if the sidebar seat is unavailable */ }
 
+  const listeners = new Set<() => void>();
+  function setMode(enabled: boolean) {
+    if (disposed || enabled === !!stopFlow || !MarkdownText) return;
+    const restore = typeof document === 'undefined' ? undefined : rememberViewport();
+    if (enabled) {
+      stopFlow = ctx.slots.inject('conversation.chat.flow', () => ctx.slots.register({
+        name:'conversation.chat.flow', priority: -100,
+        inject: sessionId => {
+          const binding = ctx.sessions?.binding(sessionId);
+          const snapshot = binding ? ctx.uiConversation?.binding(binding).snapshot : undefined;
+          return { groupedChat: () => snapshot ? snapshot.getSnapshot().views.grouped('chat') : undefined };
+        },
+      }, BusinessFlow));
+    } else {
+      engine.closeExpanded(false);
+      for (const reg of engine.registrations.values()) for (const instance of reg.instances.values()) instance.cancel();
+      stopFlow?.(); stopFlow = undefined;
+    }
+    for (const listener of listeners) listener();
+    restore?.();
+  }
+  function BusinessFlow({groupedChat, ...props}: FlowProps & {groupedChat(): Groups | undefined}) {
+    return <Boundary onError={() => queueMicrotask(() => setMode(false))}>
+      <Transcript {...props} key={props.sessionId} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
+    </Boundary>;
+  }
+  function Switch() {
+    const enabled = React.useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => !!stopFlow);
+    return <button type="button" className="bui-mode" aria-pressed={enabled} aria-label={linked ? 'Business UI 会话显示，本地联调中' : 'Business UI 会话显示'}
+      title={`工作台会话显示：切换至${enabled ? '原版' : 'Business UI'}`} onClick={() => setMode(!enabled)}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M5 6h6M5 10h4"/></svg>
+      <span>{enabled ? 'Business UI' : '原版'}</span>
+      {linked && <strong>联调</strong>}
+    </button>;
+  }
   const declare = () => {
     if (disposed) return;
     const Overlay = Object.assign(({renderSlot}: {renderSlot?: (name: string, owner: object) => React.ReactNode}) => <>{renderSlot?.(REGISTRY_SLOT, {})}<Fullscreen engine={engine}/></>, {businessUI: api});
@@ -106,17 +189,29 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>): () =>
     stopRegistry = ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: ENTRY_ID, children: { [REGISTRY_SLOT]: {kind: 'list', scope: 'root'} },
     }, Overlay));
+    if (MarkdownText) {
+      setMode(true);
+      stopHeader = ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+        name: 'conversation.session.header.utilities', id: ENTRY_ID, order: -8,
+      }, Switch));
+    }
   };
   // Adapter must be present before declaration callbacks fire, regardless of bundle install order.
   // If the independent chunk cannot load, native views still register; declaration configs fail closed.
   void loadExtension().then(extension => {
     if (disposed) return;
-    try { stopExtension = extension.registerOpenUI(ctx, api); } catch { /* native view fallback */ }
+    try {
+      if (extension.markdownTableView) tables = api.registerView(extension.markdownTableView);
+      const adapter = extension.registerOpenUI(api);
+      if (adapter) { Fence = adapter.Fence; stopExtension = adapter.dispose; }
+    } catch { /* native view fallback */ }
     declare();
   }, () => declare());
   return () => {
     if (disposed) return;
     disposed = true;
+    stopFlow?.(); stopHeader(); stopSpreadsheet(); contents.dispose();
+    tables?.dispose();
     engine.dispose();
     stopRegistry(); stopExtension(); stopSeat(); closeSidebar(); stopTab(); stopSession(); stopInventory(); stopStyle();
     clearInterval(timer);

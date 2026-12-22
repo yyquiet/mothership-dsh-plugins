@@ -34,6 +34,26 @@ function setup(storage = new MemoryStorage()) {
   };
   return {engine,storage,def,advance(ms:number){clock+=ms;}, updateVersion(){version++;},get loads(){return loads;},get submissions(){return submissions;},get recovered(){return recovered;},get request(){return request;},set result(value:ActionResult){result=value;}};
 }
+test('a lost binding retires sidebar confirmation, but switching the entire viewport or remounting does not discard drafts',async()=>{
+  const s = setup(); const {reg,inst} = initialize(s); await next();
+  const viewport = {current:true};
+  const attach = () => inst.attachInline(Symbol(),()=>{},viewport);
+  const detach = attach();
+  const pending = edit(inst);
+  s.engine.host = {openSidebar:()=>true, closeSidebar:()=>{}};
+  s.engine.expand(inst,'sidebar');
+  detach(); const unmount = attach(); await next();
+  assert.equal(inst.pending,pending);
+  viewport.current=false; unmount(); await next();
+  assert.equal(inst.draft.reason,'why');
+  viewport.current=true; const revoke = attach(); revoke(); await next();
+  assert.equal(s.engine.expanded,null);
+  assert.equal(inst.snapshot,null);
+  assert.equal(reg.instances.size,0);
+  await inst.confirm(pending);
+  assert.equal(s.submissions,0);
+});
+
 function initialize(s: ReturnType<typeof setup>, id='one') {
   const reg = s.engine.register(s.def)!;
   assert.ok(reg);
@@ -67,6 +87,74 @@ test('instances isolate sources and positions retain state without repeated load
   assert.deepEqual(inst.state,{page:3,filter:'x'});assert.deepEqual(other.state,{});assert.equal(s.loads,2);
   s.engine.back(other);assert.equal(other.position,'inline');s.engine.expand(inst,'fullscreen');s.engine.back(inst);assert.equal(inst.position,'inline');
   s.engine.host={openSidebar:()=>false,closeSidebar:()=>{}};assert.equal(s.engine.expand(inst,'sidebar'),false);assert.equal(inst.position,'inline');
+});
+
+test('a successful host preview releases fullscreen without reloading, restoring focus or reopening the sidebar', async () => {
+  const s = setup(); const {inst} = initialize(s); await next();
+  const state = {query:'尺寸', page:2, selected:130};
+  inst.setState(state);
+  const snapshot = inst.snapshot;
+  let openings = 0, focus = 0;
+  inst.attachInline(Symbol(), () => { focus++; });
+  s.engine.host = {openSidebar:() => { openings++; return true; }, closeSidebar:() => {}};
+  s.engine.expand(inst, 'sidebar');
+  s.engine.expand(inst, 'fullscreen');
+  const handoff = s.engine.bindHostHandoff(inst, () => inst.active);
+  assert.equal(await handoff(() => false), false);
+  await assert.rejects(handoff(async () => { throw Error('resource unavailable'); }), /resource unavailable/);
+  assert.equal(inst.position, 'fullscreen');
+  const opened = handoff(() => true);
+  assert.equal(s.engine.expanded, null);
+  assert.equal(await opened, true);
+  assert.equal(inst.position, 'inline');
+  assert.equal(openings, 1);
+  assert.equal(focus, 0);
+  assert.deepEqual(inst.state, state);
+  assert.equal(inst.snapshot, snapshot);
+  assert.equal(s.loads, 1);
+});
+
+test('a stale host preview cannot open over a new view or collapse its replacement', async () => {
+  const s = setup(); const {reg, inst} = initialize(s);
+  const other = s.engine.acquire(reg, source('two'))!; await next();
+  const bind = () => s.engine.bindHostHandoff(inst, () => inst.active && inst.position === 'fullscreen');
+  s.engine.expand(inst, 'fullscreen');
+  const old = bind();
+  s.engine.expand(other, 'fullscreen');
+  s.engine.expand(inst, 'fullscreen');
+  assert.equal(await old(() => assert.fail('stale file opened')), false);
+  const pending = bind()(async () => true);
+  s.engine.expand(other, 'fullscreen');
+  s.engine.expand(inst, 'fullscreen');
+  await pending;
+  assert.equal(s.engine.expanded, inst);
+  assert.equal(inst.position, 'fullscreen');
+});
+
+test('filter refresh and subsequent access loss update only the bound card', async () => {
+  const s = setup();
+  s.def.load = async ({state}) => {
+    if (state.abnormal === false) throw Error('access revoked');
+    return data(100000, state.abnormal ? 2 : 1);
+  };
+  const {reg, inst} = initialize(s);
+  const other = s.engine.acquire(reg, source('two'))!;
+  await next();
+  const globalRevision = s.engine.getRevision(), otherRevision = other.getRevision();
+  const updates: string[] = [];
+  const unsubscribe = inst.subscribe(() => updates.push(`${inst.status}:${inst.snapshot?.version}`));
+  inst.setState({abnormal:true});
+  await inst.refresh();
+  assert.ok(updates.includes('loading:1'));
+  assert.equal(updates.at(-1), 'ready:2');
+  inst.setState({abnormal:false});
+  await inst.refresh();
+  unsubscribe();
+  assert.equal(updates.at(-1), 'error:undefined');
+  assert.deepEqual(inst.state, {});
+  assert.equal(other.snapshot?.version, 1);
+  assert.equal(other.getRevision(), otherRevision);
+  assert.equal(s.engine.getRevision(), globalRevision);
 });
 
 test('frozen confirmation, edit invalidation, version invalidation, and duplicate submit',async()=>{

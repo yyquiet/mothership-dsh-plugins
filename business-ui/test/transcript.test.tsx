@@ -1,0 +1,180 @@
+import React from 'react';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Contents } from '../src/contents';
+import { Transcript } from '../src/flow';
+import type { Entry, Node, Pending, Turn } from '../src/transcript';
+import type { PresentedFile as FileRecord } from '../src/contract';
+
+const observe = <T,>(value: T) => ({getSnapshot: () => value, subscribe: () => () => {}});
+const attachment = {path:'A.xlsx', seq:3, index:0};
+function fixture(files: FileRecord[] = []) {
+  const turn: Turn = {turn:1, start:{}, status:'closed', data:{source: () => observe({presented:files})}};
+  const items = new Map<string,Node>();
+  function add(key: string, kind: string, anchorSeq: number, data: Node['data']) {
+    const node: Node = {key,kind,anchorSeq,data,visibility:'visible',location:{turn}};
+    items.set(key,node);
+    return node;
+  }
+  const store = {get:(key:string)=>items.get(key), source:(key:string)=>observe(items.get(key))};
+  const contents = new Contents();
+  const render = (entries: Entry[], members: Entry[] = [], pending: Pending[] = []) => renderToStaticMarkup(<Transcript
+    entries={entries} pendingInputs={pending} sessionId="s"
+    useChat={select => select({nodes:store})} useSession={select => select({running:pending.length>0})} useSessionStatus={select => select(new Map())}
+    groups={{groupSource: () => observe({members})}} contents={contents} MarkdownText={({text}) => <p>{text}</p>}
+    openFile={()=>{}} loadImage={async()=>''} renderFactorySlot={(_,props)=>props.content.text}/>);
+  return {turn, add, contents, render};
+}
+const ref = (key:string): Entry => ({key,kind:'node'});
+const answer = (text:string) => ({blocks:[{kind:'reasoning',text:'SECRET'},{kind:'text',text}], status:'settled'});
+
+test('only consecutive image attachments form galleries; text, files and image permissions stay separate', () => {
+  const {add,render} = fixture([{path:'检查图.png',seq:3,index:0}]);
+  const image = {kind:'image',attachment:{url:'https://untrusted.invalid/file'}};
+  add('a','assistant-step',1,{blocks:[image,image,{kind:'text',text:'对照图'},image,{kind:'reasoning',text:'hidden'}]});
+  add('tail','turn-tail',4,{});
+  const html = render([ref('a'),ref('tail')]);
+  assert.equal(html.match(/data-business-card="images"/g)?.length,2);
+  assert.match(html,/正在加载图片.*正在加载图片.*对照图.*正在加载图片.*检查图.png.*预览图片/s);
+  assert.doesNotMatch(html,/untrusted|>hidden<|<img /);
+});
+
+test('only visible response parts, no raw reasoning, system prompts, response payload or out-of-window text', () => {
+  const {add,render} = fixture();
+  add('a','assistant-step',1,answer('once'));
+  add('b','assistant-step',2,answer('hidden-message')).visibility='hidden';
+  add('c','assistant-step',3,answer('outside'));
+  add('d','system-prompt',4,answer('internal'));
+  add('e','tool-call',5,{root:{kind:'tool-result',seq:5,callId:'a',name:'probe',isError:true,call:null,content:['raw-payload']}});
+  const html = render([{kind:'group',key:'g'},{...ref('a'),groupPart:'response'},ref('b'),ref('d')],
+    [{...ref('a'),groupPart:'reasoning'},ref('a'),ref('e')]);
+  assert.doesNotMatch(html,/SECRET|hidden-message|outside|internal|raw-payload/);
+  assert.equal(html.split('once').length,2);
+  assert.doesNotMatch(html,/处理过程|步失败|probe|检查工具/);
+});
+
+test('process summarizes only attributable visible roots and separates follow-ups without disclosing arguments', () => {
+  const {add, render, turn} = fixture();
+  turn.status = 'open';
+  const root = {kind:'tool-result' as const, seq:1, callId:'r', name:'read', isError:false,
+    call:{name:'read',argsRaw:'secret-input'},content:['private-response'],subCalls:[{phase:'start',callId:'c',name:'nested'}]};
+  add('r','tool-call',1,{root});
+  add('duplicate','tool-call',2,{root});
+  add('hidden','tool-call',3,{root:{...root,callId:'x'}}).visibility='hidden';
+  add('bad','tool-call',4,{root:{...root,callId:'bad',name:'wrong'}});
+  add('failed','tool-call',5,{root:{...root,callId:'f',isError:true}});
+  add('interrupted','tool-call',6,{root:{...root,callId:'i',isError:true,error:{code:'interrupted'}}});
+  add('a','assistant-step',7,answer('first answer'));
+  add('follow','steering',8,{content:[{type:'text',text:'follow up'}]});
+  add('next','tool-call',9,{root:{phase:'start',callId:'n',name:'present'}});
+  const html = render(['r','duplicate','hidden','bad','failed','interrupted','a','follow','next'].map(ref));
+  assert.match(html,/处理过程 · 已完成 1 步，失败 1 步，已中断 1 步.*first answer.*follow up.*处理过程 · 运行中 1 步.*present/s);
+  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|<details[^>]* open|检查/);
+});
+
+test('one trusted file wraps a complete reply in event order; conflicting or broken extensions preserve the original', () => {
+  const {add,render,contents,turn} = fixture([attachment,attachment]);
+  add('a','assistant-step',2,answer('before'));
+  add('b','assistant-step',4,answer('after'));
+  add('tail','turn-tail',5,{});
+  const reply = () => render([ref('a'),ref('b'),ref('tail')]);
+  const def = {id:'pkg',kind:'deliverable' as const,match:()=>true,component:()=> <i>sheet</i>,layout:({children}:React.PropsWithChildren)=> <article>{children}</article>};
+  const stop = contents.register(def)!;
+  assert.match(reply(),/<article>.*before.*sheet.*after.*<\/article>/);
+  assert.equal(reply().split('sheet').length,2);
+  assert.doesNotMatch(reply(),/处理过程/);
+  turn.start = undefined;
+  assert.doesNotMatch(reply(),/<article>/);
+  const off = contents.register({...def,id:'conflict'})!;
+  assert.match(reply(),/before.*A.xlsx.*after/);
+  off(); stop();
+  contents.register({...def,match:()=>{throw Error('private');}});
+  assert.match(reply(),/before.*A.xlsx.*after/);
+  assert.doesNotMatch(reply(),/private|sheet/);
+});
+
+test('file-only reply, two source coordinates with same path, no last-writer layout', () => {
+  const {add,render,contents} = fixture([attachment,{...attachment,index:1}]);
+  add('tail','turn-tail',6,{});
+  contents.register({id:'pkg',kind:'deliverable',match:()=>true,component:()=> <i>sheet</i>,layout:()=> <article/>});
+  const html = render([ref('tail')]);
+  assert.equal(html.split('sheet').length,3);
+  assert.doesNotMatch(html,/article/);
+});
+
+test('an ambiguous source vetoes whole-reply selection even when another source matches uniquely', () => {
+  const {add,render,contents} = fixture([attachment,{...attachment,path:'B.xlsx',index:1}]);
+  add('tail','turn-tail',6,{});
+  contents.register({id:'a',kind:'deliverable',match:()=>true,component:()=> <i>sheet</i>,layout:()=> <article/>});
+  contents.register({id:'b',kind:'deliverable',match:i=>i.kind==='deliverable' && i.file.index===0,component:()=>null});
+  const html = render([ref('tail')]);
+  assert.match(html,/A.xlsx.*sheet/);
+  assert.doesNotMatch(html,/article/);
+});
+
+test('partial Turn navigation, manual retry, sanitized errors and command outcomes remain meaningful', () => {
+  const {add,render} = fixture();
+  add('start','turn-process',1,{});
+  add('trigger','turn-trigger',2,{source:{kind:'retry'},content:[]});
+  add('error','turn-error',3,{code:'AUTH',message:''});
+  const cmd = add('cmd','manual-compaction',4,{command:{outcome:null}});
+  const html = () => render(['start','trigger','error','cmd'].map(ref));
+  assert.match(html(),/data-chat-anchor-key="start".*已请求继续生成.*认证失败.*正在整理/);
+  cmd.data.command = {outcome:{kind:'error'}};
+  assert.match(html(),/整理失败/);
+  assert.doesNotMatch(html(),/已整理会话上下文/);
+});
+
+test('ordinary answers group all visible blocks with one copy icon; pending input has no actions', () => {
+  const {add,render} = fixture();
+  add('user','user',1,{content:[{type:'text',text:'你好'}]});
+  add('reply','assistant-step',2,{status:'settled',finalNode:{messageId:'m'},blocks:[
+    {kind:'text',text:'第一段'}, {kind:'reasoning',text:'secret'}, {kind:'text',text:'第二段'},
+  ]});
+  add('tail','turn-tail',3,{});
+  const html = render(['user','reply','tail'].map(ref),[],[{requestId:'next',text:'pending'}]);
+  assert.match(html,/<article[^>]*aria-label="助手回复"[^>]*>.*第一段.*第二段.*aria-label="复制".*<\/article>/);
+  assert.equal(html.match(/<article/g)?.length,1);
+  assert.equal(html.match(/<button[^>]*aria-label="复制"[^>]*><svg/g)?.length,2);
+  assert.doesNotMatch(html,/secret|引用|分叉|>复制</);
+});
+
+test('a model-only reply has no empty copy action, even with multiple blocks or an incomplete fence', () => {
+  const {add,render} = fixture();
+  const card = {kind:'text',text:'```openui\nroot = Text("private")\n```'};
+  const blocks = [card, {kind:'text',text:'  '}, card, {kind:'text',text:'~~~openui\nprivate'}];
+  add('a','assistant-step',1,{blocks,status:'settled',finalNode:{messageId:'m'}});
+  const html = render([ref('a')]);
+  assert.match(html,/无法显示.*不完整/);
+  assert.doesNotMatch(html,/复制|private/);
+  blocks.push({kind:'text',text:'公开说明'});
+  assert.match(render([ref('a')]),/公开说明.*aria-label="复制"/);
+});
+
+test('steering stays below running state after a synthetic length notice', () => {
+  const {add,render} = fixture();
+  add('reply','assistant-step',4,answer('done'));
+  add('limit','turn-max-tokens',4.05,{});
+  add('tail','turn-tail',6,{});
+  const html = render(['reply','limit','tail'].map(ref),[],[
+    {requestId:'open',text:'opening',placement:'transcript'}, {requestId:'extra',text:'follow-up',placement:'steering'},
+  ]);
+  assert.match(html,/done.*长度上限.*opening.*正在回复.*follow-up/);
+});
+
+test('tool-only turns hide nested activity but keep the actual outcome', () => {
+  const {add,turn,render} = fixture();
+  const child = {phase:'start',callId:'nested',name:'child'};
+  add('root','tool-call',1,{root:{phase:'start',callId:'parent',name:'parent',subCalls:[child]}});
+  add('trigger','turn-trigger',2,{source:{kind:'subagent-settled'}});
+  add('tail','turn-tail',3,{});
+  const entries = ['root','trigger','tail'].map(ref);
+  const live = render(entries,[],[{requestId:'next',text:'接下来',placement:'steering'}]);
+  assert.match(live,/正在回复/);
+  assert.doesNotMatch(live,/工具|过程|子智能体|parent|child/);
+  for (const [kind, message] of [['interrupted','已中断'],['aborted','已停止'],['error','执行失败']]) {
+    turn.end = {data:{reason:{kind}}};
+    assert.ok(render(entries).includes(message));
+  }
+});

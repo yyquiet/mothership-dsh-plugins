@@ -68,6 +68,9 @@ export interface Configuration {
 }
 export type Status = 'idle' | 'loading' | 'ready' | 'error' | 'confirming' | 'submitting' | 'unknown' | 'success' | 'rejected' | 'conflict' | 'unauthorized';
 export interface ViewProps {
+  position?: 'inline' | 'sidebar' | 'fullscreen';
+  /** Open a host surface only from this live view; collapse on success without taking focus back. */
+  handoffToHost?(open: () => boolean | Promise<boolean>): Promise<boolean>;
   source: Source;
   snapshot: Snapshot | null;
   draft: Data;
@@ -98,6 +101,8 @@ export interface ViewDefinition {
   load(request: LoadRequest): Promise<Snapshot>;
   validateSnapshot(snapshot: Snapshot): boolean;
   autoLoad?: boolean;
+  /** Trusted package UI for sign-in, account actions and explicit retrieval. */
+  accessPanel?: ComponentType<Pick<ViewProps, 'source' | 'status' | 'refresh'> & { authorized: boolean }>;
   /** Native views with a dedicated initial load/retry button. */
   ownLoadControl?: boolean;
   /** Native local presentation only, with no registered actions or business query chrome. */
@@ -114,8 +119,27 @@ export interface ViewHandle {
   invalidate(preservePending?: boolean): void;
   release(source: Source): void;
 }
+export interface PresentedFile { seq: number; index: number; path: string }
+export interface ToolResult {
+  kind: 'tool-result'; callId: string; name: string; call: {name: string; argsRaw: string} | null;
+  isError: boolean; seq: number; content: readonly unknown[]; meta?: unknown; parentCallId?: string;
+}
+export type ContentInput = { sessionId: string; cwd?: string } & (
+  | { kind: 'deliverable'; file: PresentedFile; openFile(path: string): void; FileCard: ComponentType<{path: string; openFile(path: string): void}> }
+  | { kind: 'tool'; toolName: string; callId: string; phase: 'result'; block: ToolResult; inspect?: () => void }
+);
+export interface ContentDefinition<T extends ContentInput = ContentInput> {
+  id: string;
+  kind: T['kind'];
+  toolName?: string;
+  match(input: T): boolean;
+  component: ComponentType<T>;
+  layout?: ComponentType<{ children: ReactNode }>;
+}
 export interface EngineAPI {
-  readonly version: '1.0';
+  readonly version: '2.0';
+  readonly supportsAccessPanel?: boolean;
+  registerContent<K extends ContentInput['kind']>(definition: ContentDefinition<Extract<ContentInput, {kind: K}>> & {kind: K}): (() => void) | null;
   registerView(definition: ViewDefinition): ViewHandle | null;
   registerRenderer(adapter: RendererAdapter): (() => void) | null;
 }

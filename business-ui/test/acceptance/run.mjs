@@ -1,15 +1,18 @@
-// Runs only against temporary local profiles and our own three npm archives.
+// Isolated DSH profiles only. Acceptance uses archives; dev uses source copies.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { buildDevPackage, clientFiles, watchSources } from '../../scripts/dev-build.mjs';
+import { createInterface } from 'node:readline';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { model } from './model.mjs';
+import { dashboardSkill, model } from './model.mjs';
 
+const dev = process.argv.includes('--dev');
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const host = resolve(process.env.MOTHERSHIP_DIR || join(root, '../mothership'));
 const dsh = join(host, 'packages/local-workbench-launcher/node_modules/.bin/dsh');
@@ -20,8 +23,8 @@ const { startService } = await import(pathToFileURL(join(serviceDir, 'server.mjs
 const temp = mkdtempSync(join(tmpdir(), 'dsh-bui-'));
 const profile = join(temp, 'dsh/profiles/web');
 const work = join(temp, 'documents');
-const app = 'https://workbench.bui.test:18622';
-const tickets = 'https://tickets.bui.test:18624';
+const app = `https://workbench.bui.test:${dev ? 18622 : 18632}`;
+const tickets = `https://tickets.bui.test:${dev ? 18624 : 18634}`;
 const cert = join(temp, 'cert.pem'), key = join(temp, 'key.pem');
 const overlay = join(temp, 'local.yml');
 const env = { HOME:temp, PATH:process.env.PATH, LANG:'zh_CN.UTF-8', DSH_HOME:join(temp,'dsh'),
@@ -33,6 +36,74 @@ const writeJSON = (file, value) => writeFileSync(file, JSON.stringify(value, nul
 const run = (cmd, args, options={}) => execFileSync(cmd, args, { encoding:'utf8', ...options });
 let child, browser, db, service, page, base;
 const errors = [];
+
+const installed = name => join(profile,'node_modules/@local',name);
+
+function publishClient(name, stage) {
+  const from = join(stage,name), to = installed(name);
+  const files = clientFiles(from);
+  if (files.every(file=>existsSync(join(to,file)) && readFileSync(join(from,file)).equals(readFileSync(join(to,file))))) return;
+  for (const file of files) renameSync(join(from,file),join(to,file));
+  console.log(`HMR: ${name} 客户端已更新`);
+}
+
+async function develop(passwords) {
+  const names = [engine, steps, ticket];
+  async function rebuild(changed) {
+    const stage = mkdtempSync(join(temp,'dev-'));
+    try {
+      try {
+        for (const name of changed ? [changed] : names) {
+          await buildDevPackage(join(root,name),join(stage,name),{...process.env,TICKETS_SERVICE_ORIGIN:tickets});
+        }
+      } catch (error) {
+        if (!child) throw error;
+        console.error('构建失败，保留上一版工作台。',error.message);
+        return;
+      }
+      if (changed) return publishClient(changed,stage);
+      await stop();
+      mkdirSync(join(profile,'node_modules/@local'),{recursive:true});
+      for (const name of names) {
+        const dest = installed(name);
+        rmSync(dest,{recursive:true,force:true});
+        renameSync(join(stage,name),dest);
+        base.dependencies[`@local/${name}`] = `file:${join(root,name)}`;
+      }
+      await boot(names);
+      console.log('开发工作台已就绪：发送 demo-ticket、demo-single、demo-ui、demo-dashboard 或 plain-markdown。');
+    } finally { rmSync(stage,{recursive:true,force:true}); }
+  }
+  const watcher = watchSources(names.map(name=>[name,join(root,name)]),rebuild,error=>console.error('HMR 更新失败',error));
+  let input;
+  try {
+    await watcher.run();
+    input = createInterface({input:process.stdin,output:process.stdout});
+    input.on('SIGINT',()=>input.close());
+    browser.browser().once('disconnected',()=>input.close());
+    console.log('已启用客户端热加载。终端输入 r 完整重建并重开，alice / bob / carol 登录演示账号，q 退出。');
+    for await (const line of input) {
+      const command = line.trim();
+      if (command === 'q') break;
+      if (command === 'r') await watcher.run();
+      if (['demo-ticket','demo-single','demo-ui','demo-dashboard','plain-markdown'].includes(command)) {
+        const turn = page.locator('.bui-turn').filter({has:page.locator('[data-business-user]').filter({hasText:command})});
+        const next = turn.nth(await turn.count());
+        await chat(command);
+        await next.locator('[data-business-assistant]').first().waitFor();
+        await page.locator('.bui-progress').waitFor({state:'hidden'});
+        console.log('当前会话业务布局：',await page.locator('[data-business-layout]').evaluateAll(els=>els.map(el=>el.dataset.businessLayout)));
+      }
+      if (['alice','bob','carol'].includes(command)) {
+        await login(command,passwords);
+        console.log(`已登录 ${command}，请在工单中点击查询。`);
+      }
+    }
+  } finally {
+    input?.close();
+    await watcher.close();
+  }
+}
 
 function pack(name, renderer = 'openui') {
   // Rebuild the endpoint-bound browser bundle in a copy, never mutate a developer build.
@@ -61,7 +132,7 @@ function pack(name, renderer = 'openui') {
 }
 
 async function stop() {
-  if (page) await page.close();
+  if (page && !page.isClosed()) await page.close();
   if (child?.exitCode === null && child.signalCode === null) {
     const done = once(child,'exit');
     child.kill('SIGTERM');
@@ -72,14 +143,14 @@ async function stop() {
 async function boot(names) {
   const manifest = { ...base, dsh:{ profile:{ bundles:[...base.dsh.profile.bundles,...names.map(name=>`@local/${name}`)] } } };
   writeJSON(join(profile,'package.json'),manifest);
-  child = spawn(dsh,['web','--patch',overlay,'--host','127.0.0.1','--port','18622','--no-open',
+  child = spawn(dsh,['web','--patch',overlay,'--host','127.0.0.1','--port',new URL(app).port,'--no-open',
     '--public-url',app,'--tls-cert',cert,'--tls-key',key,'--trusted-host',new URL(app).host],{cwd:work,env});
   child.stderr.on('data',data=>process.stderr.write(String(data).replace(/https?:\/\/\S+/g,'[local URL]')));
   const url = await new Promise((accept,reject)=>{
     const timeout = setTimeout(()=>reject(Error('DSH did not start')),30000);
     child.stdout.on('data',data=>{
-      const line = String(data).match(/dsh web: (https:\/\/workbench\.bui\.test:18622\S*)/);
-      if (line) { clearTimeout(timeout); accept(line[1]); }
+      const line = String(data).match(/dsh web: (https:\/\/workbench\.bui\.test:\d+\S*)/);
+      if (line && new URL(line[1]).origin === app) { clearTimeout(timeout); accept(line[1]); }
     });
     child.once('exit',code=>{ clearTimeout(timeout); reject(Error(`DSH exited: ${code}`)); });
   });
@@ -99,15 +170,22 @@ async function boot(names) {
 }
 
 async function chat(prompt) {
-  const input = page.locator('[contenteditable=true]').first();
-  await input.fill(prompt);
-  await input.press('Enter');
+  const input = page.locator('[data-conversation-session] [contenteditable=true]').first();
+  await page.getByText(/DeepSeek-V4/).first().waitFor();
+  await input.click();
+  await input.press('ControlOrMeta+a');
+  await input.press('Backspace');
+  await input.pressSequentially(prompt);
+  await input.getByText(prompt,{exact:true}).first().waitFor();
+  await page.getByRole('button',{name:'发送消息',exact:true}).click();
   await page.getByText(prompt,{exact:true}).last().waitFor();
 }
 
-async function login(user, passwords) {
-  const tab = await browser.newPage();
-  await tab.goto(`${tickets}/login`);
+async function login(user, passwords, tab = null) {
+  if (!tab) {
+    tab = await browser.newPage();
+    await tab.goto(`${tickets}/login`);
+  }
   await tab.locator('[name=username]').fill(user);
   await tab.locator('[name=password]').fill(passwords[user]);
   await tab.locator('form button').click();
@@ -115,15 +193,210 @@ async function login(user, passwords) {
   await tab.close();
 }
 
+async function checkChartDownload(figure, name) {
+  const [file] = await Promise.all([page.waitForEvent('download'), figure.getByRole('button',{name:'导出图片'}).click()]);
+  const png = readFileSync(await file.path());
+  if (process.env.BUI_SHOTS) writeFileSync(join(process.env.BUI_SHOTS, `${name}.png`), png);
+  // Decode the actual download. A resized toolbar icon or an empty plot must not pass.
+  const result = await page.evaluate(async data => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c=>c.charCodeAt(0))],{type:'image/png'}));
+    const {width,height} = image;
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image,0,0);
+    image.close();
+    const pixels = ctx.getImageData(0,0,width,height).data;
+    let colored = 0, note = 0;
+    for (let y=66; y<height-100; y++) for (let x=40; x<width-40; x++) {
+      const p = 4*(y*width+x);
+      if (y<100 && Math.abs(pixels[p]-pixels[0])>40) note++;
+      if (y>120 && Math.abs(pixels[p]-pixels[p+2])>45) colored++;
+    }
+    return {width,height,colored,note};
+  },png.toString('base64'));
+  assert.ok(result.height > 400 && result.colored > 150, `${name}: ${JSON.stringify(result)}`);
+  if (name === 'multi-line') assert.ok(result.note > 50, 'missing baseline in PNG');
+}
+
+async function exerciseCharts(surface, click) {
+  await chat('demo-charts');
+  const charts = position => surface(position).filter({hasText:'图表核对'});
+  const inline = charts('inline');
+  const chart = kind => inline.locator(`[data-chart-kind="${kind}"]`);
+  await chart('area').waitFor();
+  for (const kind of ['pie','donut']) {
+    const fig = chart(kind);
+    await fig.getByRole('button',{name:/自然: 70/}).press('Enter');
+    await click(fig,'查看数据表');
+    await click(fig,'自然');
+    assert.equal(await fig.locator('.bd-status-text').innerText(),'合计 30');
+    assert.deepEqual(await fig.locator('tbody td').allTextContents(),['投放','30']);
+    await fig.getByRole('button',{name:'投放: 30 (100.0%)'}).waitFor();
+    await checkChartDownload(fig,kind);
+  }
+  const lines = chart('multi-line');
+  await lines.getByText(/纵轴为相对 1,?000,?000 的差值/).waitFor();
+  await checkChartDownload(lines,'multi-line');
+  await click(lines,'查看数据表');
+  await lines.locator('th').filter({hasText:'华南'}).getByRole('button').click();
+  await click(lines.locator('.bd-legend'),'华东');
+  assert.equal(await lines.locator('tbody td').first().innerText(),'二月');
+  await click(lines.locator('.bd-legend'),'华南');
+  assert.equal(await lines.locator('th[aria-sort=ascending]').count(),0);
+  assert.equal(await lines.locator('tbody td').first().innerText(),'一月');
+  await click(lines.locator('.bd-legend'),'华南');
+  for (const kind of ['column','stacked-bar']) {
+    const fig = chart(kind);
+    assert.ok(await fig.locator('.bd-plot-wrap').evaluate(wrap => {
+      const bars = [...wrap.querySelectorAll('g[role=button] rect:not([fill="transparent"])')].map(r=>r.getBoundingClientRect());
+      return bars.length === 80 && wrap.scrollWidth > wrap.clientWidth && bars.every((bar,i)=>!i || bars[i-1].right < bar.left);
+    }));
+    await checkChartDownload(fig,kind);
+  }
+  await checkChartDownload(chart('area'),'area');
+  await click(inline,'在右侧栏打开');
+  for (const [position,action] of [['sidebar','全屏'],['fullscreen','退出全屏'],['sidebar','收起'],['inline',null]]) {
+    const current = charts(position);
+    await current.locator('.bd-legend-item[aria-pressed=false]').nth(2).waitFor();
+    assert.deepEqual(await current.locator('.bd-legend-item[aria-pressed=false]').allTextContents(),['自然','自然','华东']);
+    assert.equal(await current.locator('[data-chart-kind=multi-line] tbody td').first().innerText(),'二月');
+    if (action) await click(current,action);
+  }
+}
+
 async function exercise(passwords) {
   const frozen = pack(engine);
   const digest = hash(frozen);
+  await boot([]);
+  await chat('plain-markdown');
+  await page.getByText('日常答复',{exact:true}).first().waitFor();
+  await page.getByRole('button',{name:'停止生成'}).waitFor({state:'hidden'});
+  await page.locator('[data-turn-tail]').first().waitFor({state:'attached'});
+  await stop();
+  await boot([engine]);
+  const mode = () => page.getByRole('button',{name:'Business UI 会话显示'});
+  const editor = page.locator('[contenteditable=true]').first();
+  const native = () => page.locator('[data-slot="conversation.chat.node"]');
+  const users = page.locator('[data-business-user]');
+  const answers = page.locator('[data-business-assistant]');
+  await answers.locator('strong').filter({hasText:'普通内容'}).waitFor();
+  assert.equal(await users.count(),1);
+  assert.equal(await native().count(),0);
+  assert.equal(await page.locator('.bui-process').count(),0);
+  const grid = answers.locator('[data-business-card=table]');
+  const mixedReply = page.locator('.bui-reply').filter({has:grid});
+  assert.equal(await mixedReply.locator('[data-business-user]').count(),0);
+  assert.ok(await mixedReply.evaluate(el => parseFloat(getComputedStyle(el).borderWidth) > 0 &&
+    getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)' && el.scrollWidth <= el.clientWidth));
+  await grid.getByRole('button',{name:'结果'}).click();
+  await grid.locator('th[aria-sort=ascending]').waitFor();
+  const copyGrid = grid.getByRole('button',{name:'复制表格',exact:true});
+  await copyGrid.locator('svg').waitFor();
+  const gridImage = await grid.screenshot();
+  if (process.env.BUI_NARROW !== '1') {
+    await browser.grantPermissions(['clipboard-read','clipboard-write'],{origin:app});
+    await copyGrid.click();
+    await grid.getByText('已复制全部行',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),'项目\t结果\n交付\t正常');
+    await users.getByRole('button',{name:'复制',exact:true}).click();
+    await users.getByText('已复制',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),'plain-markdown');
+    await answers.getByRole('button',{name:'复制',exact:true}).click();
+    await answers.getByText('已复制',{exact:true}).waitFor();
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()),/普通内容.*\| 交付 \| 正常 \|/s);
+    await answers.locator('strong').dblclick();
+    await page.waitForFunction(() => !!window.getSelection()?.toString());
+    assert.equal(await page.locator('[data-text-interaction-surface][aria-hidden=false]').count(),0);
+    await page.keyboard.press('Escape');
+  }
+  assert.equal(await page.locator('.bui-turn').getByRole('button',{name:/引用|分叉|分支/}).count(),0);
+  await editor.fill('保留这条草稿');
+  const url = page.url();
+  await mode().click();
+  await native().first().waitFor({state:'attached'});
+  assert.equal(await users.count(),0);
+  assert.equal(await answers.count(),0);
+  await mode().click();
+  await answers.locator('table').waitFor();
+  assert.equal(await native().count(),0);
+  assert.equal(page.url(),url);
+  assert.match(await editor.innerText(),/保留这条草稿/);
+  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'plain.png')});
+  await chat('stream-stop');
+  await page.locator('[data-business-assistant][data-streaming=true]').waitFor();
+  assert.equal(await page.locator('[data-business-assistant][data-streaming=true] [data-text-interaction-source]').count(),0);
+  await page.getByRole('button',{name:'停止生成'}).first().click();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await answers.getByText(/中途停止测试/).first().waitFor();
+  await page.reload();
+  await answers.getByText(/中途停止测试/).first().waitFor();
+  assert.equal(await users.count(),2);
+  assert.equal(await page.locator('[data-business-pending]').count(),0);
+  console.log('Flow: engine-only history, Markdown, copy, draft, original switch, interrupted stream and reload OK');
+  await chat('demo-greeting');
+  const greeting = page.locator('.bui-turn').filter({hasText:'demo-greeting'}).last();
+  const reply = greeting.getByRole('article',{name:'助手回复'});
+  await reply.getByRole('button',{name:'复制',exact:true}).waitFor();
+  assert.equal(await reply.locator('p').count(),2);
+  assert.equal(await greeting.locator('.bui-reply').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+  assert.equal(await greeting.getByRole('button').count(),2);
+  assert.equal(await greeting.getByRole('button',{name:'复制',exact:true}).locator('svg').count(),2);
+  assert.ok(await reply.evaluate(el => el.scrollWidth <= el.clientWidth && parseFloat(getComputedStyle(el).borderWidth) > 0));
+  if (process.env.BUI_SHOTS) await greeting.screenshot({path:join(process.env.BUI_SHOTS,'greeting.png')});
+  await chat('demo-question');
+  const waiting = page.getByText('请在输入区处理请求',{exact:true});
+  await waiting.waitFor();
+  await page.getByRole('radio',{name:'仅本批次'}).click();
+  await page.getByRole('button',{name:/^提交/}).click();
+  await page.locator('[data-business-questions]').filter({hasText:'仅本批次'}).waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await chat('demo-approval');
+  await waiting.waitFor();
+  await page.getByRole('button',{name:'拒绝',exact:true}).click();
+  await waiting.waitFor({state:'hidden'});
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  const rejected = page.locator('.bui-turn').filter({hasText:'demo-approval'});
+  assert.doesNotMatch(await rejected.innerText(),/declined\.txt/);
+  assert.equal(await rejected.locator('.bui-reply').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+  assert.ok(!existsSync(join(work,'deepseek-harness/default-workspace/declined.txt')));
+  await chat('demo-retry');
+  await page.locator('[data-chat-flow-kind=turn-error]').last().waitFor();
+  await page.getByRole('button',{name:'继续生成',exact:true}).click();
+  await page.getByText('已请求继续生成',{exact:true}).waitFor();
+  await page.locator('.bui-turn').last().getByText('Local fixture complete.',{exact:true}).waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  const fileInput = page.locator('input[type=file]').first();
+  await fileInput.setInputFiles([{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local attachment')},
+    {name:'table.png',mimeType:'image/png',buffer:gridImage},
+    {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}]);
+  await chat('demo-upload');
+  await users.last().getByText(/notes.txt/).first().waitFor();
+  await users.last().getByRole('button',{name:'放大会话图片 1'}).click();
+  const viewer = page.getByRole('dialog',{name:'图片预览'});
+  await viewer.getByRole('button',{name:'放大',exact:true}).click();
+  await viewer.getByText('150%').waitFor();
+  await viewer.locator('img').waitFor();
+  assert.ok(await viewer.locator('img').evaluate(img => img.decode().then(() => img.naturalWidth > 0)));
+  await viewer.getByRole('button',{name:'下一张'}).click();
+  await viewer.getByText('2 / 2',{exact:true}).waitFor();
+  await viewer.getByText('100%').waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await viewer.getByText('1 / 2',{exact:true}).waitFor();
+  await viewer.locator('img').evaluate(img => img.decode());
+  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'gallery.png')});
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({state:'hidden'});
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  console.log('Flow: question, approval rejection, retry, file and image uploads OK');
+  await stop();
   pack(steps);
   await boot([steps,engine]);
   await chat('demo-ui');
   await page.getByText('Isolated card',{exact:true}).nth(1).waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
   const files = page.locator('[data-business-ui-position=inline]').filter({hasText:'工序核对'});
-  const start = card => card.getByRole('button',{name:/查询.*授权|加载工序明细|重新查询/}).first().click();
+  const start = card => card.getByRole('button',{name:/查询工单|加载工序明细|重新查询/}).first().click();
   const click = (area,name) => area.getByRole('button',{name,exact:true}).click();
   const surface = name => page.locator(`[data-business-ui-position=${name}]`);
   const toggles = page.getByRole('checkbox',{name:'Local toggle'});
@@ -133,50 +406,228 @@ async function exercise(passwords) {
   await click(fence,'全屏');
   assert.equal(await surface('fullscreen').getByRole('checkbox').isChecked(),true);
   await click(surface('fullscreen'),'退出全屏');
+  await chat('A17 批次早班冲压正常 16 件，晚班焊接异常 12 件、组装正常 8 件。请用可按班次和异常联动筛选的图表展示生产日报');
+  const dashboard = surface('inline').filter({hasText:'班次分析'});
+  await page.locator('[data-business-card=fields]').getByText('A17').waitFor();
+  assert.deepEqual(dashboardSkill, { catalog:true, systemGuidance:false, loaded:true });
+  const report = dashboard.locator('xpath=ancestor::section[@data-business-turn]');
+  const stepsSummary = report.locator('.bui-process summary');
+  assert.ok(await report.locator('.bui-reply').evaluate(el=>parseFloat(getComputedStyle(el).borderTopWidth)>0 && el.scrollWidth<=el.clientWidth));
+  await stepsSummary.waitFor();
+  assert.match(await stepsSummary.innerText(),/处理过程 · 已完成 1 步/);
+  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
+  await stepsSummary.click();
+  await report.getByRole('button',{name:'检查 skill'}).waitFor();
+  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
+  await stepsSummary.click();
+  const fieldCopy = report.getByRole('button',{name:'复制批次',exact:true});
+  if (process.env.BUI_NARROW !== '1') {
+    await report.locator('.bui-fields>div').filter({hasText:'A17'}).hover();
+    assert.equal(await fieldCopy.evaluate(el=>getComputedStyle(el).opacity),'1');
+    await fieldCopy.click();
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'A17');
+    const workshop = report.getByRole('button',{name:'复制车间',exact:true});
+    await workshop.focus();
+    assert.equal(await workshop.evaluate(el=>getComputedStyle(el).opacity),'1');
+    await workshop.press('Enter');
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'一车间');
+  } else {
+    assert.ok(await fieldCopy.evaluate(el=>getComputedStyle(el).opacity==='1' && el.offsetHeight>=40));
+    await fieldCopy.tap();
+    await report.getByText('已复制值',{exact:true}).waitFor();
+  }
+  if (process.env.BUI_SHOTS) {
+    await page.locator('[data-business-card=fields]').scrollIntoViewIfNeeded();
+    await page.screenshot({path:join(process.env.BUI_SHOTS,'fields.png')});
+  }
+  await dashboard.getByRole('combobox',{name:'班次'}).selectOption({label:'晚班'});
+  await dashboard.getByRole('checkbox').check();
+  await dashboard.getByText('符合条件 1 条，共 3 条').waitFor();
+  assert.equal(await dashboard.locator('tbody tr').count(),1);
+  await dashboard.getByRole('button',{name:'焊接: 12'}).click();
+  await dashboard.getByRole('button',{name:'三: 4'}).click();
+  await dashboard.getByRole('button',{name:'晚班: 20'}).waitFor();
+  if (process.env.BUI_NARROW !== '1') {
+    await click(dashboard,'复制表格');
+    await dashboard.getByText('已复制全部行').waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()),'工序\t班次\t状态\t件数\n焊接\t晚班\t异常\t12');
+    const mixed = page.locator('[data-business-assistant]').filter({hasText:'班次分析'});
+    await click(mixed,'复制');
+    await mixed.getByText('已复制',{exact:true}).waitFor();
+    const markdown = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(markdown,/生产日报.*A17/s);
+    assert.doesNotMatch(markdown,/openui|FilterTable|root =/);
+  }
+  await click(dashboard,'在右侧栏打开');
+  await click(surface('sidebar'),'全屏');
+  assert.equal(await surface('fullscreen').getByRole('checkbox').isChecked(),true);
+  assert.equal(await surface('fullscreen').getByRole('combobox').inputValue(),'晚班');
+  assert.equal(await surface('fullscreen').getByRole('button',{pressed:true}).count(),2);
+  const trend = surface('fullscreen').getByRole('figure',{name:'五日异常'});
+  await checkChartDownload(trend,'line');
+  await click(trend,'查看数据表');
+  await trend.getByRole('table').getByText('三',{exact:true}).waitFor();
+  if (process.env.BUI_SHOTS) await trend.screenshot({path:join(process.env.BUI_SHOTS,'trend.png')});
+  await click(trend,'收起数据表');
+  await surface('fullscreen').locator('.bui-body').evaluate(el => el.scrollTo(0,0));
+  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'dashboard.png')});
+  await click(surface('fullscreen'),'退出全屏');
+  await click(surface('sidebar'),'收起');
+  await dashboard.getByRole('button',{name:'三: 4',pressed:true}).waitFor();
+  await dashboard.getByRole('combobox').selectOption({label:'早班'});
+  await dashboard.getByText(/没有符合条件的记录/).waitFor();
+  assert.equal(await dashboard.locator('tbody tr').count(),0);
+  console.log('Cards: Markdown fields, chart selection, inline, sidebar, fullscreen and empty filters OK');
+  await exerciseCharts(surface, click);
+  const onlyCard = page.locator('.bui-reply').filter({has:page.locator('[data-chart-kind=stacked-bar]')});
+  assert.equal(await onlyCard.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+  console.log('Charts: PNG pixels, baseline, 80 categories, legend filters and sorting across positions OK');
   await chat('demo-files');
+  const delivered = page.locator('[data-business-file]');
+  await delivered.getByRole('button',{name:/work-steps2\.xlsx.*打开文件/}).waitFor();
+  const deliveryReply = page.locator('.bui-reply').filter({has:delivered});
+  await deliveryReply.locator('[data-business-assistant]').first().waitFor();
+  assert.ok(await deliveryReply.evaluate(el => parseFloat(getComputedStyle(el).borderWidth) > 0 &&
+    el.scrollWidth <= el.clientWidth && !el.querySelector('[data-business-user]')));
+  for (const name of ['work-steps.xlsx','work-steps2.xlsx']) {
+    const entry = delivered.filter({has:page.getByText(name,{exact:true})});
+    const tile = entry.locator('[data-business-card=file][data-file-kind=tabular]');
+    assert.equal(await tile.count(),1);
+    await tile.getByText('打开文件',{exact:true}).waitFor();
+    assert.equal(await entry.getByRole('button',{name:'加载工序明细'}).count(),1);
+  }
   await start(files.nth(0));
   await start(files.nth(1));
   await page.getByRole('searchbox',{name:/搜索工序/}).nth(1).waitFor();
+  assert.equal(await page.locator('[data-business-layout="work-steps"]').count(),0);
   const file = files.first();
-  await file.getByLabel('仅异常').check();
+  assert.equal(await file.locator('.ws-row-button').count(),5);
+  await click(file,'展开本页 50 项');
+  assert.equal(await file.locator('.ws-row-button').count(),50);
+  await click(file,'仅预览 5 项');
+  const toggle = file.getByLabel('仅异常');
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.focus();
+  const control = await toggle.elementHandle();
+  const peer = await files.nth(1).getByRole('searchbox').elementHandle();
+  const top = await control.evaluate(el => el.getBoundingClientRect().top);
+  const gate = Promise.withResolvers();
+  await page.route('**/api/business-ui-work-steps.page?*', async route => {
+    await gate.promise;
+    await route.continue();
+  }, {times:1});
+  try {
+    await toggle.press('Space');
+    await file.getByText('正在更新核对结果…').waitFor();
+    assert.ok(await control.evaluate(el => el.isConnected && document.activeElement === el && el.checked));
+    assert.equal(await file.locator('.ws-row-button').count(),0);
+    assert.ok(Math.abs(await control.evaluate(el => el.getBoundingClientRect().top) - top) < 3);
+  } finally { gate.resolve(); }
+  await file.getByText(/86 项匹配/).waitFor();
+  assert.ok(await control.evaluate(el => el.isConnected && document.activeElement === el));
+  assert.ok(await peer.evaluate(el => el.isConnected));
+  await toggle.uncheck();
+  await toggle.check();
   await file.getByText(/86 项匹配/).waitFor();
   await click(file,'下一页');
   await file.getByText(/第 2 \//).waitFor();
   await file.locator('.ws-row-button').first().click();
   assert.equal(await files.nth(1).getByLabel('仅异常').isChecked(),false);
   await click(file,'在右侧栏打开');
+  const beyondPreview = surface('sidebar').locator('.ws-row-button').nth(10);
+  await beyondPreview.click();
+  const selectedRow = await beyondPreview.textContent();
   await click(surface('sidebar'),'全屏');
   await surface('fullscreen').locator('.ws-selected').waitFor();
   await click(surface('fullscreen'),'退出全屏');
   await click(surface('sidebar'),'收起');
   await file.locator('.ws-selected').waitFor();
+  assert.equal(await file.locator('.ws-selected .ws-row-button').textContent(),selectedRow);
+  if (process.env.BUI_SHOTS) await file.screenshot({path:join(process.env.BUI_SHOTS,'steps.png')});
   assert.equal(await file.getByLabel('仅异常').isChecked(),true);
-  console.log('M1: independent files, paging, selection, sidebar and fullscreen OK');
+  await click(file,'全屏');
+  const opening = page.waitForResponse(r=>r.url().includes('/api/business-ui-work-steps.open?'));
+  await click(surface('fullscreen'),'打开原文件');
+  assert.equal((await opening).status(),200);
+  await surface('fullscreen').waitFor({state:'hidden'});
+  await page.locator('[data-excel-preview]').waitFor();
+  assert.equal(await file.locator('.ws-selected .ws-row-button').textContent(),selectedRow);
+  assert.equal(await file.getByLabel('仅异常').isChecked(),true);
+  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'original.png')});
+  await page.locator('[data-sidebar-right-panel] [data-dockkit-tab-close]:visible').click();
+  await page.locator('[data-excel-preview]').waitFor({state:'detached'});
+  await file.locator('.ws-selected .ws-row-button').click({trial:true});
+  console.log('M1: independent files, paging, selection, sidebar, fullscreen and Excel handoff OK');
   await stop();
   pack(ticket,process.env.TICKETS_RENDERER || 'openui');
   assert.equal(hash(frozen),digest);
   await boot([engine,steps,ticket]);
-  await login('alice',passwords);
   const transfers = [];
   page.on('request', request => {
     if (request.method()==='POST' && request.url().endsWith('/transfer')) transfers.push(request.url());
   });
-  const completed = page.getByRole('button',{name:/已完成，用时/});
   await page.getByText('work-steps2.xlsx',{exact:true}).first().waitFor();
-  const before = await completed.count();
+  await chat('demo-single');
+  await page.locator('[data-business-layout="work-steps"] [data-business-assistant]').waitFor();
+  const single = page.locator('[data-business-layout="work-steps"]');
+  await single.getByRole('button',{name:/work-steps\.xlsx.*打开文件/}).waitFor();
+  if (process.env.BUI_SHOTS) await single.screenshot({path:join(process.env.BUI_SHOTS,'delivery.png')});
+  await chat('demo-multi');
+  const multi = page.locator('.bui-turn').filter({hasText:'demo-multi'});
+  await multi.getByRole('link',{name:'立即登录'}).nth(1).waitFor();
+  await multi.locator('[data-business-assistant]').waitFor();
+  assert.equal(await multi.locator('[data-business-layout]').count(),0);
+  await multi.locator('.bui-process summary').filter({hasText:'已完成 2 步'}).waitFor();
+  assert.equal(await multi.locator('.bui-process li').count(),2);
   await chat('demo-ticket');
-  const link = page.getByText('登录 / 切换业务账号',{exact:true}).last();
+  const link = page.getByRole('link',{name:'立即登录'}).last();
   await link.waitFor({state:'attached'});
-  const summary = completed.nth(before);
-  await summary.waitFor();
-  if (await summary.getAttribute('aria-expanded') === 'false') await summary.click();
-  const toolGroup = page.getByRole('button',{name:/已调用工具/}).last();
-  await link.or(toolGroup).first().waitFor();
-  if (await toolGroup.isVisible() && await toolGroup.getAttribute('aria-expanded') === 'false') await toolGroup.click();
+  const ticketLayout = page.locator('[data-business-layout="ticket"]');
+  await ticketLayout.locator('[data-business-assistant]').waitFor();
+  assert.doesNotMatch(await ticketLayout.innerText(),/处理过程|ticket_reference/);
   await link.waitFor();
+  assert.equal(await page.locator('[data-business-layout="ticket"]').count(),1);
   const card = surface('inline').filter({hasText:'工单详情'}).last();
+  const signedOut = async () => {
+    await card.getByText('登录业务账号后查看工单详情。',{exact:true}).waitFor();
+    assert.equal(await card.getByRole('button',{name:'退出业务账号'}).count(),0);
+    assert.equal(await card.locator('.bui-error').count(),0);
+  };
+  await signedOut();
+  const unauthorized = page.waitForResponse(r=>r.url()===tickets+'/api/session' && r.status()===401);
   await start(card);
+  await unauthorized;
+  await signedOut();
+  if (process.env.BUI_SHOTS) await card.screenshot({path:join(process.env.BUI_SHOTS,'login.png')});
+  await page.route(tickets+'/api/session',r=>r.abort(),{times:1});
+  await start(card);
+  await card.getByText('暂时无法连接工单服务。').waitFor();
+  await login('carol',passwords);
+  await click(card,'重试');
+  await card.getByText('当前账号无权查看此工单。').waitFor();
+  assert.equal(await card.locator('select').count(),0);
+  await card.getByRole('link',{name:'切换账号'}).waitFor();
+  await multi.getByRole('link',{name:'切换账号'}).nth(1).waitFor();
+  assert.equal(await multi.locator('select').count(),0);
+  await click(card,'退出业务账号');
+  await signedOut();
+  await multi.getByRole('link',{name:'立即登录'}).nth(1).waitFor();
+  const popup = browser.waitForEvent('page');
+  await card.getByRole('link',{name:'立即登录'}).click();
+  const tab = await popup;
+  await tab.waitForURL(tickets+'/login');
+  await login('alice',passwords,tab);
+  await click(card,'已登录，查询工单');
   await card.locator('select').selectOption('bob');
+  await multi.getByRole('link',{name:'切换账号'}).nth(1).waitFor();
+  assert.equal(await multi.locator('select').count(),0);
+  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'ticket.png')});
+  await mode().click();
+  await native().first().waitFor({state:'attached'});
+  assert.equal(await page.locator('[data-business-ui-position]').count(),0);
+  await mode().click();
+  await card.locator('select').waitFor();
+  assert.equal(await card.locator('select').inputValue(),'bob');
   await click(card,'在右侧栏打开');
   await surface('sidebar').locator('textarea').fill('Local acceptance');
   await click(surface('sidebar'),'全屏');
@@ -214,15 +665,14 @@ async function exercise(passwords) {
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit').get().n,2);
   await page.reload();
   await link.waitFor({state:'attached'});
-  if (await summary.getAttribute('aria-expanded') === 'false') await summary.click();
-  if (await toolGroup.getAttribute('aria-expanded') === 'false') await toolGroup.click();
+  await ticketLayout.waitFor();
   await start(card);
   await click(card,'核对原操作结果');
   await card.getByText('操作成功。',{exact:true}).waitFor();
   assert.equal(transfers.length,2);
   assert.equal(db.prepare('SELECT version FROM tickets WHERE id=?').get('TKT-1001').version,3);
-  await click(page,'退出业务账号');
-  await card.getByText(/业务授权失效/).waitFor();
+  await click(page.locator('[data-business-layout="ticket"]'),'退出业务账号');
+  await signedOut();
   assert.equal(await card.getByText('Sample equipment inspection').count(),0);
   await login('bob',passwords);
   await start(card);
@@ -230,7 +680,9 @@ async function exercise(passwords) {
   assert.equal(await card.getByRole('button',{name:'确认转派',disabled:false}).count(),0);
   db.prepare('UPDATE accounts SET enabled=0 WHERE id=?').run('bob');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await card.getByText(/业务授权失效|数据不可用/).waitFor();
+  await card.getByText('登录已过期，请重新登录。').waitFor();
+  await card.getByRole('link',{name:'重新登录'}).waitFor();
+  assert.equal(await card.getByRole('button',{name:'退出业务账号'}).count(),0);
   assert.equal(await card.getByText('Sample equipment inspection').count(),0);
   await stop();
   await boot([steps,ticket]);
@@ -240,6 +692,87 @@ async function exercise(passwords) {
   for (const secret of ['Sample equipment inspection','Revised after confirmation','Receipt check',passwords.alice]) assert.ok(!history.includes(secret));
   assert.equal(hash(frozen),digest);
   console.log('M3: receipt recovery, logout, read-only role and disabled-engine fallback OK');
+  await stop();
+  await boot([engine]);
+  const current = page.locator('[data-conversation-session]').first();
+  const original = await current.getAttribute('data-conversation-session');
+  const firstReply = page.locator('.bui-turn').filter({hasText:'plain-markdown'}).first();
+  await firstReply.locator('table').waitFor();
+  await mode().click();
+  await page.locator('[data-turn-tail]').first().getByRole('button',{name:'在新对话中分支'}).click();
+  await page.waitForFunction(id => {
+    const next = document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session');
+    return next && next !== id;
+  },original);
+  await mode().click();
+  await firstReply.locator('table').waitFor();
+  assert.equal(await page.locator('[data-business-user]').count(),1);
+  console.log('Flow: native fork and return to Business UI OK');
+  if (process.env.BUI_NARROW !== '1') {
+    for (let i = 0; i < 26; i++) {
+      const prompt = `history-${100+i}`;
+      await chat(prompt);
+      await page.locator('.bui-turn').filter({hasText:prompt}).locator('[data-business-assistant] .bui-copy').waitFor();
+    }
+    await page.reload();
+    const earlier = page.locator('[data-chat-history] button');
+    await earlier.waitFor();
+    await earlier.click();
+    await firstReply.locator('table').waitFor();
+    const prompts = await page.locator('[data-business-user] [data-message-bubble]').allTextContents();
+    assert.deepEqual(prompts,['plain-markdown',...Array.from({length:26},(_,i)=>`history-${100+i}`)]);
+    const middle = page.getByText('history-110',{exact:true}).last();
+    const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await settle();
+    await page.mouse.move(660,340);
+    await page.mouse.wheel(0,(await middle.boundingBox()).y - 250);
+    await page.waitForFunction(() => {
+      const el = [...document.querySelectorAll('[data-business-user] [data-message-bubble]')][11];
+      return el && Math.abs(el.getBoundingClientRect().top - 250) < 16;
+    });
+    const offset = (await middle.boundingBox()).y;
+    await mode().click();
+    await native().first().waitFor({state:'attached'});
+    await settle();
+    const nativeOffset = (await middle.boundingBox()).y;
+    assert.ok(nativeOffset >= 0 && nativeOffset < 590, `same source remains visible in original mode at ${nativeOffset}`);
+    await mode().click();
+    await page.locator('[data-business-user]').first().waitFor();
+    await settle();
+    const restored = (await middle.boundingBox()).y;
+    assert.ok(Math.abs(restored - offset) < 10, `position before ${offset}, original ${nativeOffset}, restored ${restored}`);
+    console.log('Flow: history prepend, reading position and 27 ordered messages OK');
+    await chat('stream-stop');
+    const live = page.locator('[data-business-assistant][data-streaming=true]');
+    await live.waitFor();
+    await page.mouse.move(660,340);
+    await page.mouse.wheel(0,-1800);
+    await settle();
+    const prior = (await middle.boundingBox()).y;
+    await page.waitForFunction(() => (document.querySelector('[data-streaming=true]')?.textContent.length ?? 0) > 650);
+    assert.ok(Math.abs((await middle.boundingBox()).y - prior) < 10, 'stream must not steal scroll');
+    await page.getByRole('button',{name:'停止生成'}).first().click();
+    await page.locator('.bui-progress').waitFor({state:'hidden'});
+    await chat('demo-split');
+    await mode().click();
+    await native().first().waitFor({state:'attached'});
+    await page.getByRole('button',{name:/1 个子智能体/}).click();
+    const subagents = page.getByRole('tree',{name:'子智能体会话'});
+    await subagents.getByText('核对会话分屏',{exact:true}).hover();
+    await subagents.getByRole('button',{name:/在侧边栏打开/}).click();
+    const side = page.locator('[data-sidebar-chat]');
+    await side.locator('[data-slot="conversation.chat.node"]').first().waitFor({state:'attached'});
+    await mode().first().click();
+    await side.getByText('独立的子会话正文',{exact:true}).waitFor();
+    await mode().first().click();
+    await side.locator('[data-slot="conversation.chat.node"]').first().waitFor({state:'attached'});
+    assert.equal(await page.locator('[data-business-assistant]').count(),0);
+    await mode().first().click();
+    await side.getByText('独立的子会话正文',{exact:true}).waitFor();
+    assert.equal(await side.locator('[data-business-assistant]').getByRole('button',{name:'复制',exact:true}).count(),0);
+    await page.locator('[data-business-user]').filter({hasText:'demo-split'}).first().waitFor();
+    console.log('Flow: split-session switch and reading during generation OK');
+  }
 }
 
 try {
@@ -249,7 +782,8 @@ try {
   env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${model.address().port}`;
   run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1',
     '-subj','/CN=workbench.bui.test','-addext','subjectAltName=DNS:workbench.bui.test,DNS:tickets.bui.test'],{stdio:'ignore'});
-  writeFileSync(overlay,`- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(work)}\n`);
+  // Match a managed web workspace even when the test runner has a desktop opener.
+  writeFileSync(overlay,`- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(work)}\n- id: session-controller\n  config:\n    nativeOpen: false\n`);
   run(dsh,['web','--patch',overlay,'--dump-config'],{cwd:work,env});
   base = readJSON(join(profile,'package.json'));
   const ws = join(work,'deepseek-harness/default-workspace');
@@ -257,18 +791,24 @@ try {
   for(const file of ['work-steps.xlsx','work-steps2.xlsx']) run(process.execPath,[join(root,steps,'scripts/sample.mjs'),join(ws,file),'600']);
   db = openDatabase(join(temp,'tickets.sqlite'));
   const passwords = seedDatabase(db);
-  ({server:service}=await startService({db,port:18624,origin:tickets,allowedOrigins:[app],tls:{cert:readFileSync(cert),key:readFileSync(key)}}));
-  const chromiumBrowser = await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome',args:[
+  ({server:service}=await startService({db,port:Number(new URL(tickets).port),origin:tickets,allowedOrigins:[app],tls:{cert:readFileSync(cert),key:readFileSync(key)}}));
+  const chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
     '--no-proxy-server','--host-resolver-rules=MAP *.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
   const narrow = process.env.BUI_NARROW === '1';
   browser = await chromiumBrowser.newContext({locale:'zh-CN',ignoreHTTPSErrors:true,
     ...(narrow && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
   await browser.route('**/*',route=>[app,tickets].includes(new URL(route.request().url()).origin)?route.continue():route.abort());
-  await exercise(passwords);
-  assert.deepEqual(errors,[]);
-  console.log('PASS: isolated Business UI acceptance');
+  if (dev) await develop(passwords);
+  else {
+    await exercise(passwords);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: isolated Business UI acceptance');
+  }
 } catch(error) {
-  if (page && !page.isClosed()) console.error((await page.locator('body').innerText()).slice(-1200));
+  if (page && !page.isClosed()) {
+    console.error((await page.locator('body').innerText()).slice(-1200));
+    if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'failure.png')});
+  }
   console.error(errors);
   throw error;
 } finally {

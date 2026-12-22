@@ -1,0 +1,83 @@
+import * as React from 'react'
+import { Copy } from './copy'
+import type { Card } from './message-classifier'
+import type { CardProps } from './contract'
+
+interface BodyMarkdownProps {
+  TableCard?: React.ComponentType<CardProps>
+  text: string
+  cards: Card[]
+  streaming: boolean
+  sessionId: string
+  blockKey: string
+  Fence?: React.ComponentType<any>
+  MarkdownText: React.ComponentType<any>
+  t?: (key: string) => string
+}
+
+const unavailable = <p className="bui-openui-state" data-business-card="openui" data-state="error" role="status">无法显示这张卡片。</p>
+class FenceBoundary extends React.Component<{ code: string; children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidUpdate(previous: Readonly<{ code: string }>) {
+    if (this.state.failed && previous.code !== this.props.code) this.setState({ failed: false })
+  }
+  render() { return this.state.failed ? unavailable : this.props.children }
+}
+
+export function BodyMarkdown({ text, cards, streaming, sessionId, blockKey, Fence, TableCard, MarkdownText, t }: BodyMarkdownProps) {
+  const labels = React.useMemo(() => ({
+    code: {
+      copyLabel: t?.('copy') ?? '复制', copiedLabel: t?.('copied') ?? '已复制',
+      toolbarLabels: {
+        codeLabel: t?.('codeBlock.title') ?? '代码', wrapLabel: t?.('codeBlock.wrap') ?? '自动换行',
+        unwrapLabel: t?.('codeBlock.unwrap') ?? '取消自动换行',
+      },
+    },
+    footnotes: t?.('markdown.footnotes') ?? '脚注',
+  }), [t])
+  const markdown = (value: string, index: number) => <MarkdownText key={`text:${index}`} text={value}
+    streaming={streaming} labels={labels} textInteractionSource={false} />
+  const parts: React.ReactNode[] = []
+  let cursor = 0
+  for (const card of cards) {
+    if (card.kind === 'table' && !TableCard) continue
+    const before = text.slice(cursor, card.start)
+    if (before.trim()) parts.push(markdown(before, cursor))
+    cursor = card.end
+    if (card.kind === 'fields') {
+      const cols = card.fields.length === 2 || card.fields.length === 4 ? '2' : undefined
+      parts.push(<dl key={card.start} className="bui-fields" data-business-card="fields" data-cols={cols}>
+        {card.fields.map(({label, value, code}) => <div key={label}>
+          <dt>{label}<Copy label={`复制${label}`} text={() => value} success="已复制值" /></dt>
+          <dd>{code ? <code>{value}</code> : value}</dd>
+        </div>)}
+      </dl>)
+    } else if (card.kind === 'table' && TableCard) {
+      const id = `table:${card.start}:${blockKey}`
+      parts.push(<div key={id} data-business-card="table" data-text-interaction-exclude="">
+        <TableCard source={{ kind: 'markdown.table', id, context: { sessionId }, reference: card.table, writable: false }}
+          fallback={markdown(text.slice(card.start, card.end), card.start)} />
+      </div>)
+    } else if (card.kind === 'openui') {
+      const { index, code, closed } = card
+      const key = `openui:${index}`
+      if (!closed) {
+        parts.push(<p key={key} className="bui-openui-state" data-business-card="openui" data-state={streaming ? 'streaming' : 'incomplete'} role="status">
+          {streaming && <span className="bui-spinner" aria-hidden="true" />}
+          <span>{streaming ? '正在生成卡片…' : '卡片内容不完整，无法显示。'}</span>
+        </p>)
+      } else {
+        parts.push(<FenceBoundary key={key} code={code}>
+          <div data-text-interaction-exclude="" data-business-card="openui">
+            {Fence ? <Fence sessionId={sessionId} blockKey={blockKey} index={index} code={code} streaming={streaming} /> : unavailable}
+          </div>
+        </FenceBoundary>)
+      }
+    }
+  }
+  if (!cursor) return markdown(text, 0)
+  const after = text.slice(cursor)
+  if (after.trim()) parts.push(markdown(after, cursor))
+  return parts
+}

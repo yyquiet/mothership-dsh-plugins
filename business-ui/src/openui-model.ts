@@ -1,19 +1,31 @@
+import type { Data } from './contract'
+
 // Bounds apply before reference expansion and again to the renderable tree.
 export const OPENUI_LIMITS = Object.freeze({
   source: 24_000, depth: 12, statements: 64, components: 64, values: 2_500,
   text: 1_000, rows: 100, columns: 10, points: 80, totalPoints: 200, options: 40,
-  fields: 16, updateMs: 120,
+  fields: 16,
 })
 
 const signatures = {
   Card: ['title', 'children'], Stack: ['children'], Heading: ['text'], Text: ['text'],
-  Table: ['title', 'columns', 'rows'], BarChart: ['title', 'labels', 'values'],
-  LineChart: ['title', 'labels', 'values'], Form: ['title', 'fields'],
+  Metric: ['label', 'value', 'tone'], Status: ['text', 'tone'],
+  Table: ['title', 'columns', 'rows'],
+  BarChart: ['title', 'labels', 'values'],
+  ColumnChart: ['title', 'labels', 'values'],
+  LineChart: ['title', 'labels', 'values'],
+  AreaChart: ['title', 'labels', 'values'],
+  PieChart: ['title', 'labels', 'values'],
+  DonutChart: ['title', 'labels', 'values'],
+  StackedBarChart: ['title', 'labels', 'series', 'rows'],
+  MultiLineChart: ['title', 'labels', 'series', 'rows'],
+  FilterTable: ['title', 'columns', 'rows', 'filterColumn', 'flagColumn', 'flagValue', 'labelColumn', 'valueColumn'],
+  Form: ['title', 'fields'],
   Select: ['label', 'options'], Checkbox: ['label'],
 } as const
 export type ModelComponent = keyof typeof signatures
-const components = new Set<string>(Object.keys(signatures))
-export type ModelNode = { type: 'element'; typeName: ModelComponent; props: Record<string, unknown> }
+export type ModelTone = 'neutral' | 'success' | 'warning' | 'danger'
+export type ModelNode = { type: 'element' | 'fallback'; typeName: ModelComponent; props: Data }
 
 class Rejected extends Error {}
 const reject = (reason: string): never => { throw new Rejected(reason) }
@@ -21,7 +33,7 @@ const reject = (reason: string): never => { throw new Rejected(reason) }
 // Only the literal declaration subset of OpenUI Lang is accepted. References
 // are expanded as bounded data, without an expression evaluator or runtime.
 type Shape = { children: Shape[]; component?: ModelComponent } | { ref: string } | { literal: string | number | boolean | null }
-function parseLiteralProgram(source: string): unknown {
+function parseLiteralProgram(source: string): ModelNode {
   const lim = OPENUI_LIMITS
   if (source.length > lim.source) reject('内容超过长度限制')
   let pos = 0, nodes = 0
@@ -78,11 +90,9 @@ function parseLiteralProgram(source: string): unknown {
     const beforeSpace = pos
     white()
     if (source[pos] === '(') {
-      if (!components.has(name)) reject('不支持的组件')
+      if (!Object.hasOwn(signatures, name)) reject('不支持的组件')
       pos++
-      const args = list(')', depth + 1)
-      if (args.length !== signatures[name as ModelComponent].length) reject('组件参数数量错误')
-      return { children: args, component: name as ModelComponent }
+      return { children: list(')', depth + 1), component: name as ModelComponent }
     }
     pos = beforeSpace
     if (name === 'true') return { literal: true }
@@ -94,7 +104,7 @@ function parseLiteralProgram(source: string): unknown {
   while (pos < source.length) {
     if (statements.size >= lim.statements) reject('语句超过限制')
     const id = ident()
-    if (components.has(id) || ['true', 'false', 'null'].includes(id) || statements.has(id)) reject('重复或保留标识')
+    if (Object.hasOwn(signatures, id) || ['true', 'false', 'null'].includes(id) || statements.has(id)) reject('重复或保留标识')
     take('=')
     statements.set(id, value(1))
     const end = pos
@@ -104,6 +114,7 @@ function parseLiteralProgram(source: string): unknown {
   const root = statements.get('root')
   if (!root) return reject('缺少 root 语句')
   const visited = new Set<string>(['root'])
+  const validProps = createValidator()
   let expanded = 0, count = 0
   const expand = (shape: Shape, depth: number, ancestors: Set<string>): unknown => {
     if (++expanded > lim.values || depth > lim.depth) reject('展开后的结构超过限制')
@@ -116,73 +127,147 @@ function parseLiteralProgram(source: string): unknown {
     }
     if (shape.component && ++count > lim.components) reject('组件数量超过限制')
     const args = shape.children.map(item => expand(item, depth + 1, ancestors))
-    return shape.component ? {
-      type: 'element', typeName: shape.component,
-      props: Object.fromEntries(signatures[shape.component].map((name, i) => [name, args[i]])),
-    } : args
+    const name = shape.component
+    if (!name) return args
+    // Check every argument (including references in malformed calls) before
+    // recovering. A bad argument must never hide a resource-limit violation.
+    const keys = signatures[name]
+    const props = Object.fromEntries(keys.map((key, i) => [key, args[i]]))
+    const arity = args.length === keys.length || (name === 'BarChart' && args.length === 4 && args[3] === 'horizontal')
+    if (!validProps(name, props) || !arity) return { type: 'fallback', typeName: name, props: {} }
+    return { type: 'element', typeName: name, props }
   }
   const result = expand(root, 1, new Set(['root']))
   if (visited.size !== statements.size) reject('存在未使用的语句')
+  if (!component(result) || result.type !== 'element' || field(result.typeName)) return reject('根组件参数无效')
   return result
 }
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length <= OPENUI_LIMITS.text
-const scalar = (v: unknown): boolean => text(v) || v === null || typeof v === 'boolean' ||
-  (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e15)
-const texts = (v: unknown, max: number): v is string[] => Array.isArray(v) && v.length <= max && v.every(text)
+const label = (v: unknown): v is string => text(v) && !!v.trim()
+const numeric = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e15
+const scalar = (v: unknown): v is string | boolean | number | null => text(v) || v === null || typeof v === 'boolean' || numeric(v)
+const tone = (v: unknown): v is ModelTone => v === 'neutral' || v === 'success' || v === 'warning' || v === 'danger'
+const field = (name: ModelComponent) => name === 'Select' || name === 'Checkbox'
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' &&
   (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)
+const component = (v: unknown): v is ModelNode => isPlain(v) && typeof v.typeName === 'string' && Object.hasOwn(signatures, v.typeName) &&
+  (v.type === 'element' || v.type === 'fallback') && isPlain(v.props)
+const size = (v: unknown) => Array.isArray(v) ? v.length : 0
 
-function validateTree(raw: unknown): ModelNode {
-  let count = 0, points = 0, fields = 0, cells = 0
-  const check = (obj: unknown, depth: number, inForm = false): ModelNode => {
-    if (++count > OPENUI_LIMITS.components || depth > OPENUI_LIMITS.depth) return reject('组件结构超过限制')
-    if (!isPlain(obj) || obj.type !== 'element' || typeof obj.typeName !== 'string' ||
-      !components.has(obj.typeName) || obj.partial || obj.hasDynamicProps || !isPlain(obj.props)) return reject('解析出了不支持的组件')
-    const name = obj.typeName as ModelComponent
-    const p = obj.props
-    const names = signatures[name] as readonly string[]
-    if (Object.keys(p).length !== names.length || !names.every(n => Object.hasOwn(p, n))) return reject('组件参数不匹配')
-    if (inForm !== (name === 'Select' || name === 'Checkbox')) return reject('表单字段必须位于 Form 中')
-    const valid = (condition: unknown): void => { if (!condition) reject('组件数据无效或超过限制') }
-    const children = (v: unknown, form = false) => {
-      if (!Array.isArray(v) || v.length > OPENUI_LIMITS.components) return reject('子组件无效')
-      for (const item of v) check(item, depth + 1, form)
-    }
-    switch (name) {
-      case 'Card': valid(text(p.title)); children(p.children); break
-      case 'Stack': children(p.children); break
-      case 'Heading': case 'Text': valid(text(p.text)); break
-      case 'Table': {
-        valid(text(p.title) && texts(p.columns, OPENUI_LIMITS.columns) && (p.columns as string[]).length > 0)
-        if (!Array.isArray(p.rows) || p.rows.length > OPENUI_LIMITS.rows) return reject('表格行数超限')
-        const columns = (p.columns as string[]).length
-        cells += p.rows.length * columns
-        valid(cells <= OPENUI_LIMITS.values && p.rows.every(row => Array.isArray(row) && row.length === columns && row.every(scalar)))
-        break
-      }
-      case 'BarChart': case 'LineChart': {
-        valid(text(p.title) && texts(p.labels, OPENUI_LIMITS.points) && Array.isArray(p.values) &&
-          (p.labels as string[]).length === p.values.length && p.values.every(v => typeof v === 'number' && scalar(v)))
-        points += (p.values as number[]).length
-        valid(points <= OPENUI_LIMITS.totalPoints)
-        break
-      }
-      case 'Form': valid(text(p.title)); children(p.fields, true); break
-      case 'Select': valid(++fields <= OPENUI_LIMITS.fields && text(p.label) && texts(p.options, OPENUI_LIMITS.options) &&
-        (p.options as string[]).length > 0 && new Set(p.options as string[]).size === (p.options as string[]).length && !(p.options as string[]).includes('')); break
-      case 'Checkbox': valid(++fields <= OPENUI_LIMITS.fields && text(p.label)); break
-    }
-    return obj as unknown as ModelNode
+// Only schema errors are recoverable. Quotas apply to the entire expanded
+// program, including malformed siblings, before filtering or pagination.
+function createValidator() {
+  const lim = OPENUI_LIMITS
+  let points = 0, fields = 0, cells = 0
+  const chart = (n: number) => {
+    points += n
+    if (n > lim.points || points > lim.totalPoints) reject('图表数据点超过限制')
   }
-  return check(raw, 1)
+  const children = (v: unknown, form: boolean) => {
+    if (size(v) > lim.components) reject('子组件数量超过限制')
+    return Array.isArray(v) && v.every(child => component(child) && field(child.typeName) === form)
+  }
+  return (name: ModelComponent, p: Record<string, unknown>): boolean => {
+    fields += name === 'FilterTable' ? 2 : field(name) ? 1 : 0
+    if (fields > lim.fields) reject('表单字段超过限制')
+    switch (name) {
+      case 'Card': return children(p.children, false) && text(p.title)
+      case 'Stack': return children(p.children, false)
+      case 'Heading': case 'Text': return text(p.text)
+      case 'Metric': return label(p.label) && (label(p.value) || numeric(p.value)) && tone(p.tone)
+      case 'Status': return label(p.text) && tone(p.tone)
+      case 'Table': case 'FilterTable': {
+        const { columns, rows } = p
+        if (size(columns) > lim.columns || size(rows) > lim.rows) reject('表格行列超过限制')
+        if (name === 'FilterTable') chart(size(rows))
+        if (!Array.isArray(rows)) return false
+        let validRows = true
+        for (const row of rows) {
+          const width = size(row)
+          cells += width
+          if (width > lim.columns || cells > lim.values) reject('表格单元格超过限制')
+          if (!Array.isArray(row) || width !== size(columns) || !row.every(scalar)) validRows = false
+        }
+        if (!validRows || !Array.isArray(columns) || !columns.length || !columns.every(text)) return false
+        if (name === 'FilterTable') {
+          if (!columns.every(label) || new Set(columns).size !== columns.length || !label(p.flagValue)) return false
+          const keys = [p.filterColumn, p.flagColumn, p.labelColumn, p.valueColumn]
+          if (!keys.every(label)) return false
+          const [filter, flag, category, value] = keys.map(key => columns.indexOf(key))
+          if (filter < 0 || flag < 0 || category < 0 || value < 0) return false
+          const options = new Set<string>()
+          for (const row of rows) {
+            if (label(row[filter])) options.add(row[filter])
+            else validRows = false
+            if (options.size > lim.options) reject('筛选选项超过限制')
+            if (!text(row[flag]) || !(label(row[category]) || numeric(row[category])) || !numeric(row[value])) validRows = false
+          }
+        }
+        return validRows && text(p.title)
+      }
+      case 'BarChart': case 'ColumnChart': case 'LineChart': case 'AreaChart':
+        chart(Math.max(size(p.labels), size(p.values)))
+        return text(p.title) && Array.isArray(p.labels) && p.labels.every(text) && Array.isArray(p.values) &&
+          p.labels.length === p.values.length && p.values.every(numeric)
+      case 'PieChart': case 'DonutChart': {
+        const count = Math.max(size(p.labels), size(p.values))
+        if (count > 32) reject('图表数据点超过限制')
+        chart(count)
+        return text(p.title) && Array.isArray(p.labels) && p.labels.every(label) && new Set(p.labels).size === p.labels.length &&
+          Array.isArray(p.values) && p.labels.length === p.values.length && p.values.every(v => numeric(v) && v >= 0)
+      }
+      case 'StackedBarChart': case 'MultiLineChart': {
+        const labelCount = size(p.labels), seriesCount = size(p.series), rowCount = size(p.rows)
+        if (seriesCount > 12 || rowCount > 12 || labelCount > lim.points) reject('图表数据点超过限制')
+        let maxRow = labelCount
+        if (Array.isArray(p.rows)) for (const row of p.rows) maxRow = Math.max(maxRow, size(row))
+        chart(Math.max(seriesCount, rowCount) * maxRow)
+        const { labels, series, rows } = p
+        return text(p.title) &&
+          Array.isArray(labels) && labels.every(text) &&
+          Array.isArray(series) && series.length > 0 && series.every(label) && new Set(series).size === series.length &&
+          Array.isArray(rows) && rows.length === series.length &&
+          rows.every(row => Array.isArray(row) && row.length === labels.length && row.every(numeric))
+      }
+      case 'Form': return children(p.fields, true) && text(p.title)
+      case 'Select':
+        if (size(p.options) > lim.options) reject('选择选项超过限制')
+        return text(p.label) && Array.isArray(p.options) && p.options.length > 0 && p.options.every(label) && new Set(p.options).size === p.options.length
+      case 'Checkbox': return text(p.label)
+    }
+  }
+}
+
+// Validate the canonical tree as-is at the source boundary. Never "repair"
+// externally supplied nodes: a fallback is an inert, property-free child only.
+export function isModelTree(value: unknown): value is ModelNode {
+  const validProps = createValidator()
+  let count = 0, values = 0
+  const visit = (v: unknown, depth: number): boolean => {
+    if (++values > OPENUI_LIMITS.values || depth > OPENUI_LIMITS.depth) return false
+    if (Array.isArray(v)) {
+      for (const item of v) if (!visit(item, depth + 1)) return false
+      return true
+    }
+    if (!component(v)) return scalar(v)
+    if (++count > OPENUI_LIMITS.components || Object.keys(v).length !== 3) return false
+    const { typeName, props } = v
+    if (v.type === 'fallback') return depth > 1 && Object.keys(props).length === 0
+    const keys = signatures[typeName]
+    return Object.keys(props).length === keys.length && keys.every(k => Object.hasOwn(props, k) && visit(props[k], depth + 1)) && validProps(typeName, props)
+  }
+  try { return component(value) && value.type === 'element' && !field(value.typeName) && visit(value, 1) } catch (error) {
+    if (error instanceof Rejected) return false
+    throw error
+  }
 }
 
 export type ModelParseResult = { ok: true; root: ModelNode } | { ok: false; reason: string }
 export function parseModelOpenUI(code: string): ModelParseResult {
   try {
-    return { ok: true, root: validateTree(parseLiteralProgram(code)) }
+    return { ok: true, root: parseLiteralProgram(code) }
   } catch (error) {
-    return { ok: false, reason: error instanceof Rejected ? error.message : '无效的 OpenUI 内容' }
+    return { ok: false, reason: error instanceof Rejected ? error.message : '卡片格式无效' }
   }
 }

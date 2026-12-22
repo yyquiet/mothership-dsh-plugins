@@ -35,20 +35,24 @@ interface PendingRecord { identity: Identity; actionId: string; idempotencyKey: 
 interface Pending { confirmation: Confirmation; title: string; lines: string[] }
 export interface PositionHost { openSidebar(instance: Instance): boolean; closeSidebar(instance?: Instance): void }
 
-export class Engine {
-  readonly version = '1.0' as const;
-  readonly registrations = new Map<string, Registration>();
-  readonly renderers = new Map<string, RendererAdapter>();
-  readonly listeners = new Set<() => void>();
-  session: string | undefined;
-  expanded: Instance | null = null;
-  host: PositionHost | undefined;
+// Session and placement changes belong to the engine. Edits, loads and ownership
+// changes belong only to the instance and its mounted surfaces.
+class RevisionStore {
+  protected readonly listeners = new Set<() => void>();
   private revision = 0;
-  private live = true;
-  constructor(readonly storage?: StorageFace, readonly clock = () => Date.now(), readonly newKey: () => string = () => crypto.randomUUID()) {}
   getRevision = () => this.revision;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   notify() { this.revision++; for (const f of [...this.listeners]) f(); }
+}
+
+export class Engine extends RevisionStore {
+  readonly registrations = new Map<string, Registration>();
+  readonly renderers = new Map<string, RendererAdapter>();
+  session: string | undefined;
+  expanded: Instance | null = null;
+  host: PositionHost | undefined;
+  private live = true;
+  constructor(readonly storage?: StorageFace, readonly clock = () => Date.now(), readonly newKey: () => string = () => crypto.randomUUID()) { super(); }
   setSession(session?: string) {
     if (session === this.session) return;
     this.session = session;
@@ -162,6 +166,19 @@ export class Engine {
     this.notify();
     return true;
   }
+  bindHostHandoff(instance: Instance, allowed: () => boolean) {
+    // Even returning to the same position after opening another view retires this callback.
+    const revision = this.getRevision();
+    return async (open: () => boolean | Promise<boolean>) => {
+      if (this.getRevision() !== revision || !allowed()) return false;
+      const result = open();
+      // Synchronous host tabs notify inventory observers in a microtask. Relinquish
+      // the business tab first so reconciliation won't restore conversation focus.
+      const opened = typeof result === 'boolean' ? result : await result;
+      if (opened && this.expanded === instance && this.getRevision() === revision && allowed()) this.closeExpanded(false);
+      return opened;
+    };
+  }
   back(instance: Instance) {
     if (this.expanded !== instance) return;
     if (instance.position === 'fullscreen' && instance.returnPosition === 'sidebar' && this.host?.openSidebar(instance)) {
@@ -188,7 +205,7 @@ export class Engine {
   }
 }
 
-export class Instance {
+export class Instance extends RevisionStore {
   live = true;
   generation = 0;
   snapshot: Snapshot | null = null;
@@ -203,12 +220,19 @@ export class Instance {
   inViewport = true;
   get inlineOwner() { return this.occurrences.keys().next().value; }
   get restoreFocus() { return this.occurrences.values().next().value; }
-  attachInline(token: symbol, restore: () => void) {
+  attachInline(token: symbol, restore: () => void, viewport?: {readonly current: boolean}) {
     this.occurrences.set(token, restore);
     this.notify();
     return () => {
       this.occurrences.delete(token);
-      if (!this.occurrences.size) this.inViewport = false;
+      if (!this.occurrences.size) {
+        this.inViewport = false;
+        // A layout swap can reattach the same Card in this commit. Losing the
+        // last binding in a still-mounted transcript revokes even an expanded view.
+        if (viewport && !this.def.presentationOnly) queueMicrotask(() => {
+          if (viewport.current && this.active && !this.occurrences.size) this.engine.release(this.registration, this.source);
+        });
+      }
       this.notify();
     };
   }
@@ -224,13 +248,13 @@ export class Instance {
   revalidating = false;
   private readonly fields: Set<string>;
   constructor(readonly engine: Engine, readonly registration: Registration, public source: Source, readonly key: string) {
+    super();
     this.fields = new Set(Object.values(registration.def.actions ?? {}).flatMap(action => action.fields));
   }
   get def() { return this.registration.def; }
   get active() { return this.live && this.registration.live && this.source.context.sessionId === this.engine.session; }
   get writable() { return this.active && !this.revalidating && this.source.writable === true && !!this.snapshot && this.engine.clock() < this.expires && !this.record && !this.operation; }
   get hasUncertainOperation() { return !!this.record; }
-  notify() { this.engine.notify(); }
   updateSource(source: Source) {
     if (eq(source, this.source)) return;
     const referenceChanged = !eq(source.reference, this.source.reference) || source.writable !== this.source.writable;
@@ -305,10 +329,9 @@ export class Instance {
       // Any failed authorization/refresh is treated conservatively as inaccessible.
       this.clearContent(); this.status = this.record ? 'unknown' : 'error';
       this.message = this.record ? publicMessage.unknown : '数据不可用，请重新查询。';
-    } finally {
-      if (this.request === request) this.request = undefined;
-      if (this.active) this.notify();
     }
+    if (this.request === request) this.request = undefined;
+    if (this.active) this.notify();
   }
   revalidate() {
     if (!this.active || !this.snapshot || this.expires === Infinity) return;
@@ -410,5 +433,6 @@ export class Instance {
     this.operation?.abort(); this.operation = undefined;
     if (clearStorage) this.removeRecord(); else this.record = null;
     if (this.engine.expanded === this) this.engine.closeExpanded(false);
+    this.notify();
   }
 }

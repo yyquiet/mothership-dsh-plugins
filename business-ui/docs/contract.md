@@ -1,27 +1,39 @@
-# Business UI 1.0 跨包契约
+# Business UI 2.0 跨包契约
 
 目标 DSH `0.2.2-rc.5`；隔离 Web 实测范围见[联合验收](acceptance.md)。三个独立包 `@local/business-ui`、`@local/business-ui-work-steps`、`@local/business-ui-tickets` 不相互导入运行时代码。接口详见 [`src/contract.ts`](../src/contract.ts)，业务包可以在开发时 import type；发布后不依赖引擎文件。React 使用宿主共享模块，运行时不依赖外部校验或模板库。
 
 ## 发现与生命周期
 
-引擎注册 `shell.overlay` list entry（id `business-ui.engine.v1`），声明 root list 子插槽 `business-ui.registry.v1`。该 entry 的 component 函数带只读属性 `businessUI: EngineAPI`，通过宿主 `ctx.slots.entries('shell.overlay')` 的 `entry.component` 读取。rc.5 `SlotRegistry.entries` / `inject` 源码提供该发现机制，不需要等待 React 渲染。示意：
+引擎注册 `shell.overlay` list entry（id `business-ui.engine.v2`），声明 root list 子插槽 `business-ui.registry.v2`。该 entry 的 component 函数带只读属性 `businessUI: EngineAPI`，通过宿主 `ctx.slots.entries('shell.overlay')` 的 `entry.component` 读取。rc.5 `SlotRegistry.entries` / `inject` 源码提供该发现机制，不需要等待 React 渲染。示意：
 
 ```ts
-ctx.slots.inject('business-ui.registry.v1', () => {
-  const entry = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v1');
+ctx.slots.inject('business-ui.registry.v2', () => {
+  const entry = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v2');
   const api = (entry?.component as { businessUI?: EngineAPI })?.businessUI;
-  if (api?.version !== '1.0') return () => {};
+  if (api?.version !== '2.0') return () => {};
   const handle = api.registerView(definition);
   if (!handle) return () => {};
-  // 在此注册自己的准确工具名、turnTail 等，取得清理函数 stop。
-  const stop = installOwnSlots(handle);
-  return () => { handle.dispose(); stop(); };
+  const stop = api.registerContent(makeContentDefinition(handle));
+  if (!stop) { handle.dispose(); return () => {}; }
+  return () => { stop(); handle.dispose(); };
 });
 ```
 
-若重复/不兼容/配置非法，`registerView` 返回 null；不得安装业务工具视图。子插槽声明撤销、业务包停用均释放，handle 幂等。Host 工具注册独立。业务包从工具/附件 slot 校验来源后渲染 `handle.Card`，原生 fallback 由包提供。`handle.invalidate()` 清空该视图下所有实例的授权、状态和待核对键，适用于确认的账号切换或退出。仅收到失效通知、尚不能确认身份变化时，`handle.invalidate(true)` 立即清理详情和确认，但保留待核对键，重新查询后再比对登录代次。`handle.release(source)` 用于不再存在的来源；`dispose()` 永久作废 handle。不得在组件 render 内注册能力。
+若重复/不兼容/配置非法，`registerView` 返回 null；不得安装业务工具视图。子插槽声明撤销、业务包停用均释放，handle 幂等。Host 工具注册独立。业务包从正文贡献的工具/附件输入校验来源后渲染 `handle.Card`，原生 fallback 由包提供。`handle.invalidate()` 清空该视图下所有实例的授权、状态和待核对键，适用于确认的账号切换或退出。仅收到失效通知、尚不能确认身份变化时，`handle.invalidate(true)` 立即清理详情和确认，但保留待核对键，重新查询后再比对登录代次。`handle.release(source)` 用于不再存在的来源；`dispose()` 永久作废 handle。不得在组件 render 内注册能力。
+
+## 正文贡献
+
+`registerContent({id, kind, toolName?, match, component, layout?})` 返回释放函数或 `null`。`id` 是包内外唯一的贡献名；重复名拒绝。`match` 为无副作用的同步判断，组件接收同一输入，不能发起自动写入。来源均带 `sessionId` 和可选 `cwd`。
+
+- `deliverable`：`file:{seq,index,path}`、`openFile` 和引擎提供的 `FileCard`。用 `<FileCard path={file.path} openFile={openFile}/>` 在业务视图前保留原文件入口，不需跨包导入。旧引擎未提供 `FileCard` 时，依赖该组件的贡献应返回不匹配，保留引擎原文件入口。同路径不同坐标独立。
+- `tool`：必须指定精确 `toolName`。只有配对成功的根调用才会传入 `toolName,callId,phase:'result',block,inspect?`。`block` 为宿主结果，包须再次核对公开引用，不能显示原始参数或借此授权。未匹配时不在业务正文显示调用记录，需要检查时切回原版。
+- 多包同时命中同一来源时不选择任一组件。回合完整、有唯一业务来源且提供 `layout` 时用其包裹整份回答，`children` 包含合法段落和文件；用户消息、等待与中断提示仍由引擎负责。多来源或历史缺头时使用通用布局。定制布局不得遗漏、复制或重新排序 `children`。渲染失败逐层退回通用正文或原版。
 
 ## 业务视图
+
+`ViewProps.position` 指示当前展示位置：`inline`、`sidebar` 或 `fullscreen`。兼容未提供此字段的引擎时，按 `inline` 处理。业务包可以据此调整预览行数和布局；不要把位置放进来源键或重置用户选择。
+
+打开宿主预览时，业务包完成授权后可调用 `await props.handoffToHost(open)`，把实际打开操作放在 `open` 回调内。引擎会跳过过期视图的回调并返回 `false`；回调返回 `true`（或其 Promise）才将当前展开的业务视图收回内嵌，保留实例状态，不抢回焦点。返回 `false` 或抛错时不收起，由业务包提示用户。旧引擎可能不提供此方法，全屏下应提示用户退出全屏再打开侧栏预览。
 
 `ViewDefinition` 包含 `packageId, viewId, contractVersion:'1.0', title, sourceKinds, renderer:{id,version:'1.0'}, validateSource(source):boolean`；`source` 为 `{kind,id,context,reference,writable?}`，context 为 `{sessionId,workspaceId?,agentId?,workbenchId?,accountId?,customerId?}`。`id` 必须稳定（工具 callId；附件 seq:index）；`reference` 仅放可信来源的最小 JSON 引用。`writable` 默认 false，必须由业务包确认归属后设 true；分叉/历史回放无法确认时不允许动作。context 缺少 host 可得字段时不要伪造。业务账号改变必须 invalidate；引擎另监视活动 session。
 
@@ -29,12 +41,14 @@ ctx.slots.inject('business-ui.registry.v1', () => {
 
 `ViewProps` 包含 `source, snapshot, draft, state, status, message, setField(name,value), setState(patch), refresh(), requestAction(id), configuration?`；snapshot 未加载时引擎展示初始/刷新入口，自带加载按钮的原生组件可用 `ownLoadControl:true` 关闭通用加载入口。组件不要把必须持久的状态存在自身，筛选页码等用 state、setState；Host 查询使用 refresh（读取最新 state）。组件不能直接提交动作。动作 `actions` 字典每项 `fields:string[]`, `validate(fields,snapshot):boolean`, `describe(confirmation,snapshot): {title, lines:string[]}`, `submit(confirmation,signal):Promise<ActionResult>`, 可选 `recover(confirmationRef,signal):Promise<ActionResult>`。确认快照不可变 `{source,identity,target,version,actionId,fields,idempotencyKey}`；恢复引用 `{sourceId,identity,target,actionId,idempotencyKey}` 由当前已授权快照与会话存储中的身份、动作 ID、幂等键组合，不存目标详情、草稿或凭据；引擎不会自动重发写请求。业务 identity 可另外提供非凭据的 `sessionId`，用于绑定业务登录代次。结果 `{status:'success'|'rejected'|'conflict'|'unknown'|'unauthorized',message?:string}`；success/conflict/rejected 重新 load，unknown 只能核对；unauthorized 清除。最终 submit 由业务服务复核身份、版本、动作和参数；recover 也必须校验身份和目标。引擎不透传业务异常或结果消息。
 
+引擎 `0.2.1` 起，`api.supportsAccessPanel` 为真时，可信业务包可提供 `accessPanel({source,status,authorized,refresh})`，在内嵌、侧栏、全屏共用账号与查询操作。`authorized` 仅表示该实例已有通过校验的快照，不代表有写权限。面板替换默认查询按钮和通用读取失败提示，不接收异常或服务响应；提交结果、未知回执和确认仍由引擎展示。无此面板的视图沿用原加载方式。
+
 ## 渲染器与低代码
 
 内置 `native` v1.0：component；`openui` v1.0：configuration。`configuration` 格式为 `{schemaVersion:'1.0', view:string, renderer:'openui',source:string,fields:[{component:'Text', bind:string,label?:string}|{component:'Select',field:string,options:string,required?:boolean,label?:string}|{component:'Textarea'|'Input',field:string,required?:boolean,label?:string}], actions:[{action:string,label:string}]}`。view=definition.viewId，source 是 definition.sourceKinds 中一项；`readablePaths:string[]` 精确允许的点分隔数据路径，输入 field 只能属于动作.fields；options 为 `{value:string,label:string}[]`。配置无表达式、脚本、动态地址或模块。引擎注册先校验字段、组件、路径、动作和版本，渲染器只消费合法配置；配置 required 可加强校验但不能代替动作校验。
 
-OpenUI 模块 `src/openui.tsx` 导出 `openuiAdapter: RendererAdapter`（`id:'openui',version:'1.0',component:ComponentType<ViewProps>`）和 `registerOpenUI(ctx, api: EngineAPI): () => void` 接入模型围栏。模型围栏不注入业务动作、工具或数据：用只读的内部注册（`presentationOnly:true`，仅允许 native 且无动作），使用挂载期生成 id；rc.5 fence owner 无稳定 id，卸载立刻清理，不承诺重挂载恢复。引擎总入口加载 DSH 原生异步分块并调用 registerOpenUI；解析使用本地安全的 OpenUI Lang 字面量子集，不声称完整协议兼容；无工具运行时或遥测依赖。安装使用 `npm ci --ignore-scripts`。
+OpenUI 模块 `src/openui.tsx` 导出 `openuiAdapter: RendererAdapter`（`id:'openui',version:'1.0',component:ComponentType<ViewProps>`）和 `registerOpenUI(api)` 返回的 `Fence` 和 `dispose` 接入模型围栏。模型围栏不注入业务动作、工具或数据：用只读的内部注册（`presentationOnly:true`，仅允许 native 且无动作），使用正文来源键与围栏序号区分实例，不依赖原版 fence 插槽。引擎总入口加载 DSH 原生异步分块并调用 registerOpenUI；解析使用本地安全的 OpenUI Lang 字面量子集，不声称完整协议兼容；无工具运行时或遥测依赖。安装使用 `npm ci --ignore-scripts`。
 
 ## 实例与展示
 
-引擎持有实例而非组件。上下文+包/视图+source.id 唯一；同次工具或附件的重新挂载恢复 state/draft/pending，组件卸载不释放实例；切换会话、账号失权和释放除外。三位置共用同一实例，统一确认 UI；侧栏单卡，全屏返回上一步。上下文、来源、快照版本或草稿改变作废确认。服务端权限为最终边界。若真实宿主无法验证来源，保守只读/原内容回退，不声称通过 M0。
+引擎持有实例而非组件。上下文+包/视图+source.id 唯一；同次工具或附件切换位置时保留 state/draft/pending。切回原版会关闭展开视图、取消待确认操作，未失效的草稿可在返回时恢复。正文仍在、来源失效或匹配冲突导致最后一个挂载点消失时，撤销该业务实例和旧确认；同次布局切换中重新挂载不视作来源删除。切换会话、账号失权和释放也会清理实例或授权。三位置共用同一实例，统一确认 UI；侧栏单卡，全屏返回上一步。上下文、来源、快照版本或草稿改变作废确认。服务端权限为最终边界。若真实宿主无法验证来源，保守只读/原内容回退，不声称通过 M0。

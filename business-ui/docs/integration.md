@@ -1,12 +1,14 @@
 # 业务包接入指南
 
-Business UI 不提供业务 Host、登录 SDK 或通用服务调用。业务包独立编译、安装、升级；引擎只提供浏览器端视图和受控操作协调器。本指南与 [1.0 契约](contract.md) 配合使用。
+Business UI 不提供业务 Host、登录 SDK 或通用服务调用。业务包独立编译、安装、升级；引擎提供正文布局、浏览器端视图和受控操作协调器。本指南与 [2.0 契约](contract.md) 配合使用。
 
 ## 1. 独立建包
 
 建立独立 DSH bundle：`package.json` 声明已验证的 `engines.dsh`、Host 与 client exports，以及 `cordis.patch.yml`。客户端根据实际用到的宿主能力声明 `dsh.client.inject`；**不要声明另一个安装包为客户端模块外部依赖，也不要 require Business UI**。在开发目录 import type `business-ui/src/contract.ts` 中的接口，或者复制该类型声明；编译时不会产生跨包运行时引用。
 
 使用 esbuild classic CJS bundle，外部 `react`、`react/jsx-runtime` 和实际用到的宿主模块由 DSH 加载器提供；使用 DSH native `window.__ModuleLoader__.load({ id, factory(require) {...} })` 包装，重型模块可以独立 `client.<name>.js`，用字面量 `require.async('./client.<name>.js')` 加载。发布前运行构建、自动测试和 `npm pack --dry-run`，检查宿主归档扫描通过。开发依赖不应进入 bundle 的 `dependencies` 或包内 `node_modules`。
+
+工作台已启用对应版本后，按[已登录工作台热加载指南](dev-linked.md)使用 `dev:linked -- --package` 加入业务包；联调范围只包括浏览器端，Host 与工具变更仍须重新部署。
 
 ## 2. 注册最小业务视图
 
@@ -36,19 +38,23 @@ const definition: ViewDefinition = {
 插槽发现与释放：
 
 ```ts
-ctx.slots.inject('business-ui.registry.v1', () => {
-  const entry = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v1');
+ctx.slots.inject('business-ui.registry.v2', () => {
+  const entry = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v2');
   const api = entry?.component?.businessUI;
-  if (api?.version !== '1.0') return () => {};
+  if (api?.version !== '2.0') return () => {};
   const handle = api.registerView(definition);
   if (!handle) return () => {};
-  // installSlots 是本包实现：仅注册自己业务的来源 seat，返回 disposer。
-  const off = installSlots(ctx, handle);
-  return () => { handle.dispose(); off(); };
+  const off = api.registerContent({
+    id: '@local/example', kind: 'tool', toolName: 'example_lookup',
+    match: input => readVerifiedReference(input) !== null,
+    component: makeDetailComponent(handle), layout: DetailReply,
+  });
+  if (!off) { handle.dispose(); return () => {}; }
+  return () => { off(); handle.dispose(); };
 });
 ```
 
-在已由业务包验证的宿主 slot 中使用 `handle.Card`：
+业务包实现 `readVerifiedReference` 校验来源，`DetailReply` 接收并展示完整 `children`。在 `makeDetailComponent` 返回的组件中使用 `handle.Card`：
 
 ```tsx
 <handle.Card source={{
@@ -59,7 +65,7 @@ ctx.slots.inject('business-ui.registry.v1', () => {
 }} fallback={<span>可公开的原内容</span>} />
 ```
 
-DSH session scope 的 `ctx.slots.register({inject: sessionId => ({sessionId}), ...}, Component)` 提供可信宿主 sessionId。还应从已验证的宿主/业务身份上下文获取适用的工作区、Agent、客户与账号等信息，不用模型文本推断。工序类业务引用 `seq:index`，Host 再核对事件归属和文件权限；工具视图用精确工具名与 callId，校验配对调用头和结果。注册工具视图之前确认引擎已兼容；准备/失败/无效结果自行展示公开 fallback，停用移除注册让宿主原工具记录恢复。
+正文贡献的输入由宿主会话提供 sessionId。还应从已验证的宿主/业务身份上下文获取适用的工作区、Agent、客户与账号等信息，不用模型文本推断。工序类业务引用 `seq:index`，Host 再核对事件归属和文件权限；工具视图用精确工具名与 callId，校验配对调用头和结果。注册工具视图之前确认引擎已兼容；准备/失败/无效结果自行展示公开 fallback，停用移除注册让宿主原工具记录恢复。
 
 `state` 是视图局部业务状态（例如页码、筛选）；`setState` 同步更新，紧接着 `refresh()` 查询会读取新状态。`draft` 仅保存注册动作允许的字段。不要将必须跨位置保留的值放在 React component state；组件有可能重挂载。组件可以 React.lazy 加载，加载或渲染失败保留原内容。模型生成本地展示只使用白名单 `presentationOnly` 视图，无动作或凭据。
 
