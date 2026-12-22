@@ -36,12 +36,24 @@ const resultSuccess = { status:'success', message:'转派已完成，正在重�
 
 export function createController(service, { invalidate = () => {}, notify = () => {}, now = Date.now } = {}) {
   let epoch = 0, active = true, current = null, lastIdentity = null;
-  function clear(broadcast = true, preservePending = true) {
+  let sessionState = 'unknown', accessRevision = 0;
+  const listeners = new Set();
+  // Only session changes cross cards. The engine renders each source's own load result.
+  function publishAccess() {
+    accessRevision++;
+    for (const listener of listeners) listener();
+  }
+  // The engine keeps a stable source per occurrence. A denial never affects a sibling.
+  let failures = new WeakMap();
+  function clear(broadcast = true, preservePending = true, state = 'unknown') {
     if (!active) return;
     epoch++;
     current = null;
+    sessionState = state;
+    failures = new WeakMap();
     if (!preservePending) lastIdentity = null;
     invalidate(preservePending);
+    publishAccess();
     if (broadcast) notify();
   }
   function assertCurrent(generation, signal) {
@@ -53,7 +65,7 @@ export function createController(service, { invalidate = () => {}, notify = () =
     assertCurrent(generation, signal);
     if (lastIdentity && !boundIdentity(session, lastIdentity)) {
       // An observed login replacement, unlike a login-page click, invalidates the old receipt scope.
-      clear(true, false);
+      clear(true, false, 'changed');
       throw new ServiceError('IDENTITY_CHANGED');
     }
     if (current && !sameSession(current, session)) {
@@ -62,13 +74,20 @@ export function createController(service, { invalidate = () => {}, notify = () =
     }
     current = session;
     lastIdentity = { ...session.identity, sessionId: session.sessionId };
+    if (sessionState !== 'signedIn') {
+      sessionState = 'signedIn';
+      publishAccess();
+    }
     return session;
   }
   function revoke(error, generation, signal, defer = false) {
     // A denial for one ticket is not evidence that the entire business login changed.
     if (!['UNAUTHENTICATED','CSRF_INVALID','IDENTITY_CHANGED','ORIGIN_DENIED'].includes(error?.code)) return;
     const invalidateIfCurrent = () => {
-      if (active && generation === epoch && !signal?.aborted) clear();
+      if (!active || generation !== epoch || signal?.aborted) return;
+      const state = error.code === 'UNAUTHENTICATED' ? (lastIdentity ? 'expired' : 'signedOut')
+        : error.code === 'ORIGIN_DENIED' ? 'originDenied' : 'changed';
+      clear(true, true, state);
     };
     // Let the engine settle a definitively unsent operation before aborting other work.
     if (defer) setTimeout(invalidateIfCurrent, 0); else invalidateIfCurrent();
@@ -76,15 +95,24 @@ export function createController(service, { invalidate = () => {}, notify = () =
   async function load({source, signal}) {
     if (!validateSource(source)) throw new ServiceError('INVALID_REQUEST');
     const generation = epoch, startedAt = now();
+    failures.delete(source);
     try {
       const session = await authenticate(generation, signal);
+      assertCurrent(generation, signal);
       const value = await service.ticket(source.reference.ticketId, signal);
       assertCurrent(generation, signal);
       if (!sameIdentity(session.identity, value.identity) || value.sessionId !== session.sessionId || !sameSession(session, current)) throw new ServiceError('IDENTITY_CHANGED');
       const snapshot = snapshotOf(value, startedAt);
       if (!checkSnapshot(snapshot) || snapshot.expiresAt <= now()) throw new ServiceError('INVALID_RESPONSE');
       return snapshot;
-    } catch(error) { revoke(error, generation, signal); throw error; }
+    } catch(error) {
+      if (active && generation === epoch && !signal?.aborted) {
+        if (error.code === 'FORBIDDEN' || error.code === 'NOT_FOUND') failures.set(source, 'denied');
+        else if (error.code === 'NETWORK') failures.set(source, 'offline');
+      }
+      revoke(error, generation, signal);
+      throw error;
+    }
   }
   async function submit(confirmation, signal) {
     const generation = epoch;
@@ -114,6 +142,7 @@ export function createController(service, { invalidate = () => {}, notify = () =
     try {
       if (ref.actionId !== ACTION) throw new ServiceError('INVALID_REQUEST');
       const session = await authenticate(generation, signal);
+      assertCurrent(generation, signal);
       if (!boundIdentity(session, ref.identity)) return resultOf(new ServiceError('IDENTITY_CHANGED'));
       const value = await service.recover(ref, signal);
       assertCurrent(generation, signal);
@@ -127,21 +156,34 @@ export function createController(service, { invalidate = () => {}, notify = () =
   }
   return {
     load, submit, recover,
-    clear, dispose() { active = false; epoch++; current = null; lastIdentity = null; },
+    subscribe(listener) {
+      if (active) listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    getRevision: () => accessRevision,
+    access(source) {
+      return { signedIn: !!current, state: failures.get(source) ?? sessionState };
+    },
+    clear, dispose() { active = false; epoch++; current = null; lastIdentity = null; listeners.clear(); },
     async logout() {
       if (!active) return false;
       // Clear all tabs immediately, even if the service is unreachable. The service still owns its cookie.
       const frozen = current;
-      clear();
+      clear(true, true, 'signingOut');
       const generation = epoch;
       try {
         const session = frozen ?? await service.session();
         assertCurrent(generation);
         await service.logout(session);
         assertCurrent(generation);
-        clear(true, false);
+        clear(true, false, 'signedOut');
         return true;
-      } catch (e) { clear(); return e?.code === 'UNAUTHENTICATED'; }
+      } catch (e) {
+        if (!active || generation !== epoch) return false;
+        const done = e?.code === 'UNAUTHENTICATED';
+        clear(true, !done, done ? 'signedOut' : 'logoutFailed');
+        return done;
+      }
     },
   };
 }

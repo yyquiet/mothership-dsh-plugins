@@ -29,7 +29,7 @@ npm start
 | 环境变量 | 默认值 / 意义 |
 | --- | --- |
 | `TICKETS_PORT` | `8787`，只监听 `127.0.0.1` |
-| `TICKETS_ORIGIN` | `http://127.0.0.1:8787`，服务精确来源；若改端口则相应修改；HTTPS 配置时必须是 HTTPS 来源 |
+| `TICKETS_ORIGIN` | `http://127.0.0.1:8787`，服务精确来源；若改端口则相应修改；HTTP 仅允许 `127.0.0.1` 或独立 `.localhost` 子域名，HTTPS 配置时必须是 HTTPS 来源 |
 | `TICKETS_ALLOWED_ORIGINS` | 空，逗号分隔的额外工作台精确来源（协议、主机、端口），不允许通配符或 `null` |
 | `TICKETS_DB` | 本目录 `.data/tickets.sqlite` |
 | `TICKETS_TLS_CERT`、`TICKETS_TLS_KEY` | 两者同时设置时启用 HTTPS，输入本地 PEM 证书和私钥路径；由操作者提供浏览器信任的证书 |

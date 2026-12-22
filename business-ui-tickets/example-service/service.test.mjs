@@ -233,6 +233,7 @@ test('configuration rejects invalid origins and incomplete TLS', async () => {
     await assert.rejects(startService({ db, port: 0, allowedOrigins: ['*'] }));
     await assert.rejects(startService({ db, port: 0, allowedOrigins: ['https://local.invalid/path'] }));
     await assert.rejects(startService({ db, port: 0, origin: 'http://localhost:8787' }));
+    await assert.rejects(startService({ db, port: 0, origin: 'http://tickets.localhost.example.test:8788' }));
   } finally { db.close(); }
 });
 

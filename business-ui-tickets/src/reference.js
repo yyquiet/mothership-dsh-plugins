@@ -10,9 +10,9 @@ export function publicReference(args) {
 }
 
 export function readReference(props) {
-  if (props.toolName !== TOOL_NAME || props.phase !== 'result') return null;
+  if (props.kind !== 'tool' || props.toolName !== TOOL_NAME || props.phase !== 'result') return null;
   const b = props.block;
-  if (!b || b.isError !== false || b.name !== TOOL_NAME || b.callId !== props.callId || b.call?.name !== TOOL_NAME || typeof b.call.argsRaw !== 'string' || b.call.argsRaw.length > 256) return null;
+  if (b?.kind !== 'tool-result' || b.isError !== false || b.name !== TOOL_NAME || b.callId !== props.callId || b.call?.name !== TOOL_NAME || typeof b.call.argsRaw !== 'string' || b.call.argsRaw.length > 256) return null;
   try {
     const ref = publicReference(JSON.parse(b.call.argsRaw));
     const meta = b.meta;

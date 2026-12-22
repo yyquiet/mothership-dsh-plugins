@@ -33,13 +33,15 @@ test('Host references contain no authorization or details; non-public locator re
   for (const value of [{ticketId:'https://evil.invalid'},{ticketId:'TKT-1001',password:'fixture'},{ticketId:'../TKT-1001'},null]) assert.throws(()=>publicReference(value),/public ticket number/);
 });
 test('precise tool result/call/arguments/meta pairing; safe historical reference only',()=>{
-  const props = {toolName:TOOL_NAME,phase:'result',callId:'a',block:{name:TOOL_NAME,isError:false,callId:'a',call:{name:TOOL_NAME,argsRaw:'{"ticketId":"TKT-1001"}'},meta:ref}};
+  const props = {kind:'tool',toolName:TOOL_NAME,phase:'result',callId:'a',block:{kind:'tool-result',name:TOOL_NAME,isError:false,callId:'a',call:{name:TOOL_NAME,argsRaw:'{"ticketId":"TKT-1001"}'},meta:ref}};
   assert.deepEqual(readReference(props),ref);
   for (const p of [{...props,toolName:'bash'},{...props,phase:'start'},{...props,block:{...props.block,call:null}},{...props,block:{...props.block,callId:'b'}},{...props,block:{...props.block,isError:true}},{...props,block:{...props.block,meta:{...ref,ticketId:'TKT-1002'}}},{...props,block:{...props.block,meta:{...ref,token:'fixture'}}}]) assert.equal(readReference(p),null);
   assert(validateSource(source)); assert(!validateSource({...source,context:{}}));
 });
 test('fixed deployment origin validation and path injection rejection', async()=>{
   assert.equal(validateServiceOrigin('https://tickets.example.test/'),'https://tickets.example.test');
+  assert.equal(validateServiceOrigin('http://tickets.workspace.localhost:8788/'),'http://tickets.workspace.localhost:8788');
+  assert.throws(()=>validateServiceOrigin('http://tickets.workspace.localhost.example.test:8788'));
   for(const v of ['http://tickets.example.test','https://a:b@tickets.example.test','https://tickets.example.test/path','https://tickets.example.test/?a=1','data:text/plain,x']) assert.throws(()=>validateServiceOrigin(v));
   const f=fixture(); await assert.rejects(f.service.ticket('../private'),/请求/); assert.equal(f.requests.length,0);
 });
@@ -53,6 +55,92 @@ test('load = service session then ticket, bounded snapshot, token absent from re
   assert(checkFields(confirmation.fields,snapshot)); assert(!checkFields({assigneeId:'alice',reason:'a'},snapshot)); assert(!checkFields({assigneeId:'bob',reason:' '},snapshot)); assert(!checkFields({assigneeId:'bob',reason:'a',target:'TKT-1002'},snapshot));
   for(const req of f.requests) { assert.equal(req.init.credentials,'include'); assert.equal(req.init.cache,'no-store'); assert.equal(req.init.redirect,'error'); assert.equal(req.init.referrerPolicy,'no-referrer'); assert(!req.init.headers.Cookie); assert(!req.init.headers.Authorization); }
 });
+test('first login, expiry, explicit logout, ticket-only denial and offline recovery stay distinct',async()=>{
+  const f=fixture(), other={...source,id:'call-b'};
+  const load=()=>f.controller.load({source});
+  const state=()=>f.controller.access(source);
+  f.setUser(json({},401));
+  await assert.rejects(load(),{code:'UNAUTHENTICATED'});
+  assert.deepEqual(state(),{state:'signedOut',signedIn:false});
+  f.setUser(new Response('maintenance',{status:503}));
+  await assert.rejects(load(),{code:'NETWORK'});
+  assert.deepEqual(state(),{state:'offline',signedIn:false});
+  f.setUser(session());
+  f.setTicket(()=>json({error:{code:'FORBIDDEN'}},403));
+  await assert.rejects(load(),{code:'FORBIDDEN'});
+  assert.deepEqual(state(),{state:'denied',signedIn:true});
+  assert.equal(f.controller.access(other).state,'signedIn');
+  f.setTicket(()=>json(detail()));
+  await load();
+  assert.equal(state().state,'signedIn');
+  f.setUser(json({},401));
+  await assert.rejects(load(),{code:'UNAUTHENTICATED'});
+  assert.deepEqual(state(),{state:'expired',signedIn:false});
+  f.setUser(session()); await load(); await f.controller.logout();
+  assert.deepEqual(state(),{state:'signedOut',signedIn:false});
+});
+
+test('verified login reaches idle siblings before the ticket completes; access failures remain local',async()=>{
+  const f=fixture(), other={...source,id:'call-b'}, changes=[];
+  const off=f.controller.subscribe(()=>changes.push(f.controller.access(other)));
+  const started=Promise.withResolvers(), response=Promise.withResolvers();
+  f.setTicket(()=>{started.resolve(); return response.promise;});
+  const loading=f.controller.load({source});
+  await started.promise;
+  assert.deepEqual(changes,[{signedIn:true,state:'signedIn'}]);
+  response.resolve(json({error:{code:'FORBIDDEN'}},403));
+  await assert.rejects(loading,{code:'FORBIDDEN'});
+  assert.equal(f.controller.access(source).state,'denied');
+  f.setTicket(()=>new Response(null,{status:503}));
+  await assert.rejects(f.controller.load({source}),{code:'NETWORK'});
+  assert.equal(f.controller.access(source).state,'offline');
+  assert.equal(f.controller.access(other).state,'signedIn');
+  assert.equal(f.invalidations,0); assert.equal(f.notifications,0);
+  assert.deepEqual(changes,[{signedIn:true,state:'signedIn'}]);
+  f.controller.clear(false);
+  assert.deepEqual(changes.at(-1),{signedIn:false,state:'unknown'});
+  assert.equal(f.controller.access(source).state,'unknown');
+  assert.equal(f.notifications,0);
+  off();
+  f.controller.clear(true,true,'signingIn');
+  assert.equal(changes.length,2);
+  assert.equal(f.requests.length,4);
+});
+
+test('all subscribers observe logout immediately and its final outcome without automatic re-query',async()=>{
+  for(const success of [true,false]) {
+    const f=fixture(), other={...source,id:'call-b'}, changes=[];
+    await f.controller.load({source});
+    if(!success) f.service.logout=async()=>{throw new ServiceError('NETWORK');};
+    const off=f.controller.subscribe(()=>changes.push(f.controller.access(other)));
+    const logout=f.controller.logout();
+    assert.deepEqual(changes,[{signedIn:false,state:'signingOut'}]);
+    assert.equal(await logout,success);
+    assert.deepEqual(changes.at(-1),{signedIn:false,state:success?'signedOut':'logoutFailed'});
+    assert.equal(f.requests.filter(r=>r.init.method==='GET').length,2);
+    off();
+  }
+});
+
+test('invalidation during login notification stops the old ticket and receipt requests',async()=>{
+  const f=fixture();
+  const off=f.controller.subscribe(()=>{if(f.controller.access(source).signedIn) f.controller.clear(false);});
+  await assert.rejects(f.controller.load({source}),{code:'IDENTITY_CHANGED'});
+  assert.equal((await f.controller.recover(confirmation)).status,'unauthorized');
+  assert.deepEqual(f.requests.map(r=>new URL(r.url).pathname),['/api/session','/api/session']);
+  assert.deepEqual(f.controller.access(source),{signedIn:false,state:'unknown'});
+  off();
+});
+
+test('retiring the view during login stops remaining subscribers and the pending query',async()=>{
+  const f=fixture();
+  f.controller.subscribe(()=>f.controller.dispose());
+  const off=f.controller.subscribe(()=>assert.fail('retired panel received a login'));
+  await assert.rejects(f.controller.load({source}),{code:'IDENTITY_CHANGED'});
+  assert.deepEqual(f.requests.map(r=>new URL(r.url).pathname),['/api/session']);
+  off();
+});
+
 test('read-only account never admits transfer; response body not forwarded on denial',async()=>{
   const f=fixture(); f.setTicket(()=>json(detail(session(),false))); const snapshot=await f.controller.load({source});
   assert.deepEqual(snapshot.allowedActions,[]); assert(!checkFields(confirmation.fields,snapshot));

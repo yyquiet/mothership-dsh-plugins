@@ -34,7 +34,8 @@ const key = x => typeof x === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(x);
 function fail() { throw new ServiceError('INVALID_RESPONSE'); }
 export function validateServiceOrigin(value) {
   const url = new URL(value);
-  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
+  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))) {
     throw new Error('Ticket service origin must be a fixed HTTPS origin (HTTP only for local development).');
   }
   return url.origin;
@@ -97,6 +98,7 @@ export function createService(origin, fetcher = globalThis.fetch.bind(globalThis
       });
       // A status alone is sufficient to invalidate an existing authorization.
       if (response.status === 401) throw new ServiceError('UNAUTHENTICATED');
+      if (response.status >= 500) throw new ServiceError('NETWORK');
       if (response.status === 403) {
         let code;
         try { code = (await readJSON(response))?.error?.code; } catch { /* fail closed */ }

@@ -205,8 +205,8 @@ export async function startService({ db, port = 8787, tls, origin, allowedOrigin
   const sessionCookie = secure ? '__Host-tickets_session' : 'tickets_session';
   const loginCookie = secure ? '__Host-tickets_login' : 'tickets_login';
   let own = origin ? exactOrigin(origin) : null;
-  if (own && (own.protocol !== scheme || (!secure && own.hostname !== '127.0.0.1'))) {
-    throw new Error('HTTP requires 127.0.0.1; origin scheme must match TLS configuration.');
+  if (own && (own.protocol !== scheme || (!secure && own.hostname !== '127.0.0.1' && !own.hostname.endsWith('.localhost')))) {
+    throw new Error('HTTP requires 127.0.0.1 or a .localhost subdomain; origin scheme must match TLS configuration.');
   }
   if (own && port && Number(own.port || (secure ? 443 : 80)) !== port) throw new Error('Origin port must match TICKETS_PORT.');
   const allowed = new Set(allowedOrigins.map((item) => exactOrigin(item).origin));
