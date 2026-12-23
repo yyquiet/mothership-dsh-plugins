@@ -67,10 +67,10 @@ function Filters({ controls, state, setState }: ViewProps) {
 | 原型组 | 首选模式与维护入口 | 使用边界 |
 | --- | --- | --- |
 | 1 信息字段 | [BodyMarkdown](../src/markdown.tsx) + [Copy](../src/copy.tsx) | 同一对象的少量键值对用字段网格；名称在上，值在下。字段复制只取值。重复记录用表格，叙述和复杂 Markdown 保留原文。 |
-| 2 数据表 | [Markdown 表格](../src/markdown-table.tsx) + [Table](../src/data-cards.tsx) | 排序放表头，标明 `aria-sort`；行数、翻页和复制放底栏。通用表内嵌 5 行、展开 15 行，复制全部匹配行的 TSV，不只复制当前页。业务专表可按实际查询分页，不套用此行数。 |
+| 2 数据表 | [Markdown 表格](../src/markdown-table.tsx) + [Table](../src/data-table.tsx) | 排序放表头，标明 `aria-sort`；行数、翻页和复制放底栏。通用表内嵌 5 行、展开 15 行，复制全部匹配行的 TSV，不只复制当前页。业务专表可按实际查询分页，不套用此行数。 |
 | 3 图片画廊 | [ImageCard](../src/image-card.tsx) | 真实会话图片才进画廊。单图宽至多 320，多图默认 4:3、间距 8；预留加载与失败位置。灯箱支持缩放、前后切换和 Esc。模型路径不是图片授权。 |
 | 4 文件交付 | [FileCard](../src/file-card.tsx)；交付物贡献使用 `input.FileCard` 和 `input.openFile` | 文件类型图标、名称、可选路径、打开或预览。列表按约 260 宽自适应，间距 8；窄于此值不能溢出。自有业务视图接在原文件入口后，不再造下载卡或丢失原文件。 |
-| 5 OpenUI | [ModelOpenUI](../src/openui-view.tsx) + [数据卡](../src/data-cards.tsx) | `Metric` 表示关键数值，`Status` 表示状态。`Form` 只做本地选择，联动用同一数据源的 `FilterTable`。图表保留单位、精确值与数据表。流式、未闭合、参数错误按围栏规则降级，绝不赋予业务动作。 |
+| 5 OpenUI | [ModelOpenUI](../src/openui-view.tsx) + [单系列图](../src/single-chart.tsx)和[多系列图](../src/multi-series-chart.tsx) | `Metric` 表示关键数值，`Status` 表示状态。`Form` 只做本地选择，联动用同一数据源的 `FilterTable`。图表保留单位、精确值与数据表。流式、未闭合、参数错误按围栏规则降级，绝不赋予业务动作。 |
 | 6 混合实景 | [Transcript](../src/flow.tsx)、[ReplyStatus](../src/reply-status.tsx)、[视图容器](../src/ui.tsx) | 引擎提供默认排列和外框。唯一可信匹配可用专属 `layout` 重排同轮展示，完整呈现 `children` 一次。多来源退回通用布局，不自行拼第二条时间线。 |
 
 原型第 6 组中的会话提示通过[事件分类](../src/message-classifier.ts)和 `NoticePill` 渲染。手动整理上下文、重试和长度提示使用中性底，整理失败及执行错误使用错误色。按宿主事件类型区分，助手正文出现同样的文字仍按正文处理；自动整理事件和摘要内容不展示。

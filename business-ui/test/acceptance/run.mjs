@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTableXlsx } from '../../src/xlsx-export.ts';
 import { dashboardSkill, model } from './model.mjs';
+import { checkChartDownload, checkScrollableTable, exerciseCharts, checkDenseLines } from './charts.mjs';
 import { checkControls } from './controls.mjs';
 import { checkActions } from './actions.mjs';
 
@@ -165,32 +166,6 @@ async function chat(prompt) {
   await page.getByText(prompt,{exact:true}).last().waitFor();
 }
 
-async function checkChartDownload(figure, name) {
-  const [file] = await Promise.all([page.waitForEvent('download'), figure.getByRole('button',{name:'导出图片'}).click()]);
-  const png = readFileSync(await file.path());
-  if (process.env.BUI_SHOTS) writeFileSync(join(process.env.BUI_SHOTS, `${name}.png`), png);
-  // Decode the actual download. A resized toolbar icon or an empty plot must not pass.
-  const result = await page.evaluate(async data => {
-    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c=>c.charCodeAt(0))],{type:'image/png'}));
-    const {width,height} = image;
-    const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image,0,0);
-    image.close();
-    const pixels = ctx.getImageData(0,0,width,height).data;
-    let colored = 0, note = 0;
-    for (let y=66; y<height-100; y++) for (let x=40; x<width-40; x++) {
-      const p = 4*(y*width+x);
-      if (y<100 && Math.abs(pixels[p]-pixels[0])>40) note++;
-      if (y>120 && Math.abs(pixels[p]-pixels[p+2])>45) colored++;
-    }
-    return {width,height,colored,note};
-  },png.toString('base64'));
-  assert.ok(result.height > 400 && result.colored > 150, `${name}: ${JSON.stringify(result)}`);
-  if (name === 'multi-line') assert.ok(result.note > 50, 'missing baseline in PNG');
-}
-
 const surface = name => page.locator(`[data-business-ui-position=${name}]`);
 const button = (area,name) => area.getByRole('button',{name,exact:true});
 const click = (area,name) => button(area,name).click();
@@ -224,73 +199,6 @@ async function returnToCard(card, desktopPosition = 'sidebar') {
     await click(surface('fullscreen'),'退出全屏');
     if (desktopPosition === 'sidebar') await click(surface('sidebar'),'收起');
   }
-}
-
-async function checkScrollableTable(area) {
-  assert.ok(await area.getByRole('table').evaluate(table => {
-    const region = table.closest('[role=region]');
-    return region && ['auto','scroll'].includes(getComputedStyle(region).overflowX) &&
-      getComputedStyle(table).display === 'table' && getComputedStyle(table.rows[1]).display === 'table-row';
-  }), 'comparison rows must stay in a locally scrollable table');
-}
-
-async function exerciseCharts() {
-  await chat('demo-charts');
-  const charts = position => surface(position).filter({hasText:'图表核对'});
-  const inline = charts('inline');
-  const chart = kind => inline.locator(`[data-chart-kind="${kind}"]`);
-  await chart('area').waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
-  for (const kind of ['pie','donut']) {
-    const fig = chart(kind);
-    await fig.getByRole('button',{name:/自然: 70/}).press('Enter');
-    await click(fig,'查看数据表');
-    await checkScrollableTable(fig);
-    await click(fig,'自然');
-    assert.equal(await fig.locator('.bd-status-text').innerText(),'合计 30');
-    assert.deepEqual(await fig.locator('tbody td').allTextContents(),['投放','30']);
-    await fig.getByRole('button',{name:'投放: 30 (100.0%)'}).waitFor();
-    await checkChartDownload(fig,kind);
-  }
-  const lines = chart('multi-line');
-  await lines.getByText(/纵轴为相对 1,?000,?000 的差值/).waitFor();
-  await checkChartDownload(lines,'multi-line');
-  await click(lines,'查看数据表');
-  await checkScrollableTable(lines);
-  await lines.locator('th').filter({hasText:'华南'}).getByRole('button').click();
-  await click(lines.locator('.bd-legend'),'华东');
-  assert.equal(await lines.locator('tbody td').first().innerText(),'二月');
-  await click(lines.locator('.bd-legend'),'华南');
-  assert.equal(await lines.locator('th[aria-sort=ascending]').count(),0);
-  assert.equal(await lines.locator('tbody td').first().innerText(),'一月');
-  await click(lines.locator('.bd-legend'),'华南');
-  for (const kind of ['column','stacked-bar']) {
-    const fig = chart(kind);
-    assert.ok(await fig.locator('.bd-plot-wrap').evaluate(wrap => {
-      const bars = [...wrap.querySelectorAll('g[role=button] rect:not([fill="transparent"])')].map(r=>r.getBoundingClientRect());
-      return bars.length === 80 && wrap.scrollWidth > wrap.clientWidth && bars.every((bar,i)=>!i || bars[i-1].right < bar.left);
-    }));
-    await checkChartDownload(fig,kind);
-  }
-  await checkChartDownload(chart('area'),'area');
-  const checkState = async position => {
-    const current = charts(position);
-    await current.locator('.bd-legend-item[aria-pressed=false]').nth(2).waitFor();
-    assert.deepEqual(await current.locator('.bd-legend-item[aria-pressed=false]').allTextContents(),['自然','自然','华东']);
-    assert.equal(await current.locator('[data-chart-kind=multi-line] tbody td').first().innerText(),'二月');
-  };
-  await expandCard(inline);
-  if (!narrow) {
-    await checkState('sidebar');
-    await click(charts('sidebar'),'全屏');
-  }
-  await checkState('fullscreen');
-  await returnToCard(inline,'fullscreen');
-  if (!narrow) {
-    await checkState('sidebar');
-    await click(charts('sidebar'),'收起');
-  }
-  await checkState('inline');
 }
 
 async function exercise() {
@@ -571,10 +479,12 @@ async function exercise() {
   await dashboard.getByText(/没有符合条件的记录/).waitFor();
   assert.equal(await dashboard.locator('tbody tr').count(),0);
   console.log('Cards: Markdown fields, chart selection, nested selector, focus and empty filters OK');
-  await exerciseCharts();
+  await exerciseCharts({page, chat, surface, click, expandCard, returnToCard, narrow});
   const onlyCard = page.locator('.bui-reply').filter({has:page.locator('[data-chart-kind=stacked-bar]')});
   assert.equal(await onlyCard.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
   console.log('Charts: PNG pixels, baseline, 80 categories, legend filters and sorting across positions OK');
+  await chat('demo-dense');
+  await checkDenseLines(page, narrow);
   await chat('demo-files');
   const delivery = page.locator('.bui-turn').filter({hasText:'demo-files'});
   const deliveryReply = delivery.locator('.bui-reply');
