@@ -2,7 +2,7 @@
 
 本仓库收录为 [Mothership](https://github.com/yyquiet/mothership) 开发的 DeepSeek Harness（DSH）工作台插件和控制台扩展。
 
-按安装入口选择目录。原有一级插件目录仍是 DSH bundle，通过工作台插件中心分发 `.tgz`。[控制台扩展](./console-extensions/README.md) 位于 `console-extensions/` 下，上传 ZIP 到「控制台扩展」。同一主题可覆盖控制台、登录页和受管工作台，只需安装一次。
+按安装入口选择目录。原有一级插件目录仍是 DSH bundle，通过工作台插件中心分发 `.tgz`。[控制台扩展](./console-extensions/README.md) 位于 `console-extensions/` 下，上传 ZIP 到「控制台扩展」。同一主题 ZIP 可覆盖控制台、登录页和受管工作台的基础外观。配套工作台插件可按需独立安装。
 
 ## 插件索引
 
@@ -18,6 +18,7 @@
 
 | 插件 | 包名 | 说明 |
 | --- | --- | --- |
+| 母舰工作台 | `@mothership/dsh-orbital-workbench` | [插件 README](./orbital-workbench/README.md) |
 | Peri | `@mothership/dsh-peri` | [插件 README](./peri/README.md) |
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
 | Workspace Files Plus | `@local/workspace-files-plus` | [插件 README](./workspace-files-plus/README.md) |
