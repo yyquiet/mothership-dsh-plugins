@@ -1,15 +1,11 @@
 import * as React from 'react'
 import type { ViewDefinition, ViewProps } from './contract'
 import type { TableData } from './message-classifier'
-import { Table } from './data-cards'
-import { updateTableState } from './openui-view'
+import { DataTable } from './data-cards'
 
 function MarkdownTable({ source, position, state, setState }: ViewProps) {
   const { columns, rows } = source.reference as TableData
-  return <Table title="" path="table" columns={columns} rows={rows} local={{
-    position, disabled: false, values: state,
-    update: (key, value) => setState(updateTableState(state, key, value)),
-  }} />
+  return <DataTable path="table" columns={columns} rows={rows} position={position} state={state} setState={setState} />
 }
 
 // Share the data view, not the OpenUI language or its model-controlled source.

@@ -1,3 +1,5 @@
+import { Modal } from './controls'
+import { Button } from './basic'
 import React, { useEffect, useRef, useState } from 'react'
 
 type LoadImage = (attachment: unknown) => Promise<string>
@@ -24,7 +26,7 @@ function Thumb({ attachment, load, number, onOpen }: {
   const alt = `会话图片 ${number}`
   if (loading) return <span className="bui-img-state bui-img-loading" role="status">正在加载图片…</span>
   if (!url) return <span className="bui-img-state bui-img-error" role="status">{alt} 无法加载</span>
-  return <button type="button" className="bui-thumb" aria-label={`放大${alt}`} onClick={e => onOpen(e.currentTarget)}>
+  return <Button type="button" className="bui-thumb" aria-label={`放大${alt}`} onClick={e => onOpen(e.currentTarget)}>
     <img src={url} alt={alt} loading="lazy" decoding="async" draggable={false} referrerPolicy="no-referrer" onError={fail} />
     <span className="bui-thumb-pill" aria-hidden="true">
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -32,7 +34,7 @@ function Thumb({ attachment, load, number, onOpen }: {
       </svg>
       <span>放大</span>
     </span>
-  </button>
+  </Button>
 }
 
 function LightboxImage({ attachment, load, number, onResolved }: {
@@ -47,8 +49,6 @@ function LightboxImage({ attachment, load, number, onResolved }: {
 }
 
 export function ImageCard({ attachments, load }: { attachments: unknown[]; load: LoadImage }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const trigger = useRef<HTMLButtonElement | null>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [selection, setSelection] = useState<{ index: number; attachment: unknown }>()
   const [resolvedUrl, setResolvedUrl] = useState<string>()
@@ -61,7 +61,13 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
   const active = !!selection && attachments[index] === selection.attachment
   const cols = count === 4 ? 2 : Math.min(count, 3)
 
-  useEffect(() => { if (!active) dialog.current?.close() }, [active])
+  function close() {
+    setSelection(undefined)
+    setResolvedUrl(undefined)
+    setDragging(false)
+    drag.current = null
+  }
+  useEffect(() => { if (selection && !active) close() }, [selection, active])
 
   function zoom(value: number) {
     const next = Math.min(4, Math.max(1, Math.round(value * 100) / 100))
@@ -88,21 +94,11 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
   return <div className="bui-gallery" data-business-card="images" data-cols={cols} data-text-interaction-exclude="">
     {attachments.map((attachment, i) => <Thumb key={i} attachment={attachment} number={i + 1} load={load}
       onOpen={btn => {
-        trigger.current = btn
+        btn.focus({ preventScroll: true })
         select(i)
-        dialog.current?.showModal()
       }} />)}
-    <dialog ref={dialog} className="bui-viewer" aria-label="图片预览"
-      onClick={e => { if (e.target === dialog.current) dialog.current?.close() }}
-      onClose={() => {
-        setSelection(undefined)
-        setResolvedUrl(undefined)
-        setDragging(false)
-        drag.current = null
-        if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true })
-      }}
+    {active && <Modal className="bui-viewer" label="图片预览" onClose={close} closeOnBackdrop
       onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); dialog.current?.close(); return }
         if (count > 1 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
           event.preventDefault()
           select(index + (event.key === 'ArrowLeft' ? -1 : 1))
@@ -114,16 +110,15 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
           event.preventDefault(); zoom(1)
         }
       }}>
-      {active && <>
         <span className="bui-viewer-title">会话图片 {index + 1}{count > 1 ? ` / ${count}` : ''}</span>
-        <button type="button" className="bui-viewer-close" aria-label="关闭预览" title="关闭 (Esc)" onClick={() => dialog.current?.close()}>
+        <Button type="button" className="bui-viewer-close" aria-label="关闭预览" title="关闭 (Esc)" onClick={() => close()}>
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
             <path d="M4.5 4.5 13.5 13.5M13.5 4.5 4.5 13.5"/>
           </svg>
-        </button>
+        </Button>
         <div className="bui-viewer-stage" data-zoomed={scale > 1 || undefined} data-dragging={dragging || undefined}
           style={{ touchAction: scale > 1 ? 'none' : 'auto' }}
-          onClick={e => { if (e.target === e.currentTarget && scale === 1) dialog.current?.close() }}
+          onClick={e => { if (e.target === e.currentTarget && scale === 1) close() }}
           onDoubleClick={() => zoom(scale > 1 ? 1 : 2)}
           onWheel={e => { e.preventDefault(); zoom(scale + (e.deltaY < 0 ? 0.25 : -0.25)) }}
           onPointerDown={e => {
@@ -144,22 +139,22 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
         </div>
         <div className="bui-viewer-controls" role="toolbar" aria-label="图片预览控制">
           {count > 1 && <>
-            <button type="button" aria-label="上一张" title="上一张 (←)" onClick={() => select(index - 1)}>
+            <Button type="button" aria-label="上一张" title="上一张 (←)" onClick={() => select(index - 1)}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>
-            </button>
+            </Button>
             <span className="bui-viewer-counter" aria-live="polite">{index + 1} / {count}</span>
-            <button type="button" aria-label="下一张" title="下一张 (→)" onClick={() => select(index + 1)}>
+            <Button type="button" aria-label="下一张" title="下一张 (→)" onClick={() => select(index + 1)}>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
-            </button>
+            </Button>
             <span className="bui-viewer-divider" aria-hidden="true" />
           </>}
-          <button type="button" aria-label="缩小" title="缩小 (-)" disabled={scale <= 1} onClick={() => zoom(scale - 0.5)}>
+          <Button type="button" aria-label="缩小" title="缩小 (-)" disabled={scale <= 1} onClick={() => zoom(scale - 0.5)}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M5 7h4"/></svg>
-          </button>
-          <button type="button" className="bui-viewer-scale" aria-label="适应窗口" title="重置缩放 (0)" onClick={() => zoom(1)}>{zoomPercent}%</button>
-          <button type="button" aria-label="放大" title="放大 (+)" disabled={scale >= 4} onClick={() => zoom(scale + 0.5)}>
+          </Button>
+          <Button type="button" className="bui-viewer-scale" aria-label="适应窗口" title="重置缩放 (0)" onClick={() => zoom(1)}>{zoomPercent}%</Button>
+          <Button type="button" aria-label="放大" title="放大 (+)" disabled={scale >= 4} onClick={() => zoom(scale + 0.5)}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M7 5v4M5 7h4"/></svg>
-          </button>
+          </Button>
           {resolvedUrl && <>
             <span className="bui-viewer-divider" aria-hidden="true" />
             <a className="bui-viewer-download" href={resolvedUrl} download={`image-${index + 1}`} referrerPolicy="no-referrer" aria-label="下载原图" title="下载原图">
@@ -169,7 +164,6 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
             </a>
           </>}
         </div>
-      </>}
-    </dialog>
+    </Modal>}
   </div>
 }

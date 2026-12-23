@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentProps, ComponentType, KeyboardEventHandler, ReactElement, ReactNode } from 'react';
 
 // Types only: no cross-bundle runtime import is needed.
 export type JSONValue = null | boolean | number | string | JSONValue[] | { [key: string]: JSONValue };
@@ -67,7 +67,50 @@ export interface Configuration {
   actions: { action: string; label: string }[];
 }
 export type Status = 'idle' | 'loading' | 'ready' | 'error' | 'confirming' | 'submitting' | 'unknown' | 'success' | 'rejected' | 'conflict' | 'unauthorized';
+export interface SelectProps {
+  label: string;
+  options: readonly { value: string; label: string }[];
+  value: string;
+  placeholder?: string;
+  disabled?: boolean;
+  required?: boolean;
+  onValueChange(value: string): void;
+}
+export interface DataTableProps {
+  title?: string;
+  columns: string[];
+  rows: JSONValue[][];
+  compactLayout?: 'auto' | 'table' | 'list';
+  path: string;
+  state: Data;
+  setState(patch: Data): void;
+  position?: 'inline' | 'sidebar' | 'fullscreen';
+  disabled?: boolean;
+}
+export interface SheetProps {
+  label: string;
+  onClose(): void;
+  children: ReactNode;
+}
+export interface BusinessControls {
+  readonly version: '1.0';
+  Button: ComponentType<ComponentProps<'button'>>;
+  Input: ComponentType<ComponentProps<'input'>>;
+  Label: ComponentType<ComponentProps<'label'>>;
+  Textarea: ComponentType<ComponentProps<'textarea'>>;
+  Select: ComponentType<SelectProps>;
+  Checkbox: ComponentType<{ checked: boolean; onCheckedChange(value: boolean): void; disabled?: boolean; className?: string; children: ReactNode }>;
+  Popover: ComponentType<{ trigger: ReactElement; label: string; children: ReactNode; presentation?: 'auto' | 'hint' | 'panel' }>;
+  BottomSheet?: ComponentType<SheetProps>;
+  DataTable?: ComponentType<DataTableProps>;
+  Collapsible: ComponentType<{ trigger: ReactNode; className?: string; children: ReactNode }>;
+  Dialog: ComponentType<{ label: string; className?: string; onClose(): void; closeOnBackdrop?: boolean; presentation?: 'auto' | 'confirm' | 'form';
+    onKeyDown?: KeyboardEventHandler<HTMLDialogElement>; children: ReactNode }>;
+}
+/** Trusted OpenUI layout for leading, resolved Text bindings. Inputs and actions stay engine-owned. */
+export type FieldLayout = ComponentType<{ values: Readonly<Record<string, string>>; readOnly: boolean; children: ReactNode }>;
 export interface ViewProps {
+  controls?: BusinessControls;
   position?: 'inline' | 'sidebar' | 'fullscreen';
   /** Open a host surface only from this live view; collapse on success without taking focus back. */
   handoffToHost?(open: () => boolean | Promise<boolean>): Promise<boolean>;
@@ -82,6 +125,7 @@ export interface ViewProps {
   refresh(): void;
   requestAction(id: string): void;
   configuration?: Configuration;
+  fieldLayout?: FieldLayout;
 }
 export interface RendererAdapter {
   id: string;
@@ -102,13 +146,14 @@ export interface ViewDefinition {
   validateSnapshot(snapshot: Snapshot): boolean;
   autoLoad?: boolean;
   /** Trusted package UI for sign-in, account actions and explicit retrieval. */
-  accessPanel?: ComponentType<Pick<ViewProps, 'source' | 'status' | 'refresh'> & { authorized: boolean }>;
+  accessPanel?: ComponentType<Pick<ViewProps, 'source' | 'status' | 'refresh' | 'controls'> & { authorized: boolean }>;
   /** Native views with a dedicated initial load/retry button. */
   ownLoadControl?: boolean;
   /** Native local presentation only, with no registered actions or business query chrome. */
   presentationOnly?: boolean;
   component?: ComponentType<ViewProps>;
   configuration?: Configuration;
+  fieldLayout?: FieldLayout;
   readablePaths?: string[];
   actions?: Record<string, ActionDefinition>;
 }
@@ -137,6 +182,7 @@ export interface ContentDefinition<T extends ContentInput = ContentInput> {
   layout?: ComponentType<{ children: ReactNode }>;
 }
 export interface EngineAPI {
+  readonly controls?: BusinessControls;
   readonly version: '2.0';
   readonly supportsAccessPanel?: boolean;
   registerContent<K extends ContentInput['kind']>(definition: ContentDefinition<Extract<ContentInput, {kind: K}>> & {kind: K}): (() => void) | null;

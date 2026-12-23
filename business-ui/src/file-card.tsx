@@ -1,3 +1,4 @@
+import { Button } from './basic'
 import React from 'react'
 
 export type FileCategory = 'doc' | 'tabular' | 'slide' | 'image' | 'audio' | 'video' | 'archive' | 'code' | 'generic'
@@ -50,12 +51,12 @@ export function FileCard({ path, openFile }: { path: string; openFile(path: stri
   const image = kind === 'image'
   const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
   const name = slash >= 0 ? path.slice(slash + 1) : path
-  return <button className="bui-file" data-business-card={image ? 'image-file' : 'file'} data-file-kind={kind} type="button" title={path} onClick={() => openFile(path)}>
+  return <Button className="bui-file" data-business-card={image ? 'image-file' : 'file'} data-file-kind={kind} type="button" title={path} onClick={() => openFile(path)}>
     <span className="bui-file-icon" data-file-kind={kind}><FileIcon kind={kind} /></span>
     <span className="bui-file-body">
       <bdi className="bui-file-name">{name || path}</bdi>
       {slash >= 0 && <bdi className="bui-file-path">{path}</bdi>}
     </span>
     <small className="bui-file-action">{image ? '预览图片' : '打开文件'}</small>
-  </button>
+  </Button>
 }

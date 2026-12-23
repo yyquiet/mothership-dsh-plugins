@@ -1,3 +1,4 @@
+import { controls } from '../src/controls'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
@@ -46,7 +47,7 @@ m = MultiLineChart("同比趋势", ["Q1", "Q2"], ["2025", "2026"], [[100, 112], 
   const parsed = parseModelOpenUI(program)
   if (!parsed.ok) assert.fail(parsed.reason)
   assert.equal(isModelTree(parsed.root), true)
-  const html = renderToStaticMarkup(<ModelOpenUI reference={{ root: parsed.root, streaming: false }} state={{}} setState={inert} />)
+  const html = renderToStaticMarkup(<ModelOpenUI controls={controls} reference={{ root: parsed.root, streaming: false }} state={{}} setState={inert} />)
   assert.match(html, /data-chart-kind="area"/)
   assert.match(html, /data-chart-kind="column"/)
   assert.match(html, /data-chart-kind="pie"/)

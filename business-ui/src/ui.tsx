@@ -1,3 +1,6 @@
+import { Button as BaseButton } from './basic';
+import { controls as baseControls, Modal } from './controls';
+import { observeInput, useCompactNavigation } from './adaptive';
 import React, { Component, Suspense, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { CardProps, EngineAPI, ViewHandle, ViewProps } from './contract';
@@ -10,7 +13,7 @@ export const TranscriptLifetime = React.createContext<React.RefObject<boolean> |
 
 const css = `
 ${dataCardStyle}
-.bui-turn,.bui-user,.bui-progress,.bui-side,.bui-full,.bui-viewer,.bui-card{
+.bui-turn,.bui-user,.bui-progress,.bui-side,.bui-full,.bui-viewer,.bui-card,.bui-options,.bui-popover,.bui-modal{
   --bui-bg:light-dark(#fff,#171c26);
   --bui-layer-1:light-dark(#f8f9fb,#1d2330);
   --bui-layer-2:light-dark(#f1f3f7,#242b3a);
@@ -71,13 +74,12 @@ ${dataCardStyle}
 .bui-process{margin:8px 0;font-size:12.5px;color:var(--bui-muted);--step-color:var(--bui-success)}
 .bui-process[data-tone=running]{--step-color:var(--bui-brand)}
 .bui-process[data-tone=error]{--step-color:var(--bui-danger)}
-.bui-process summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;width:fit-content;min-height:30px;padding:3px 8px;border-radius:6px}
-.bui-process summary::-webkit-details-marker{display:none}
-.bui-process summary::before{content:'';inline-size:6px;block-size:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(-45deg)}
-.bui-process[open] summary::before{transform:rotate(45deg)}
-.bui-process summary::after{content:'';background:var(--step-color);width:7px;height:7px;border-radius:50%;order:-1}
-.bui-process summary:hover{background:var(--bui-hover);color:var(--bui-ink)}
-.bui-process summary:focus-visible{outline:2px solid var(--bui-brand);outline-offset:1px}
+.bui-process .bui-disclosure{background:none;border:0;font:inherit;color:inherit;display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;width:fit-content;min-height:30px;padding:3px 8px;border-radius:6px}
+.bui-process .bui-disclosure::before{content:'';inline-size:6px;block-size:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(-45deg)}
+.bui-process .bui-disclosure[data-state=open]::before{transform:rotate(45deg)}
+.bui-process .bui-disclosure::after{content:'';background:var(--step-color);width:7px;height:7px;border-radius:50%;order:-1}
+.bui-process .bui-disclosure:hover{background:var(--bui-hover);color:var(--bui-ink)}
+.bui-process .bui-disclosure:focus-visible{outline:2px solid var(--bui-brand);outline-offset:1px}
 .bui-process ol{margin:4px 0 0 11px;padding:0 0 0 14px;border-inline-start:1px solid var(--bui-border-2)}
 .bui-process li{display:flex;gap:10px;align-items:center;padding:3px 0}
 .bui-process li code{min-width:0;overflow-wrap:anywhere;color:var(--bui-ink);font:12px var(--bui-mono)}
@@ -117,12 +119,12 @@ ${dataCardStyle}
 .bui-fields .bui-copy button{width:26px;min-height:26px}
 .bui-fields .bui-copy svg{width:14px;height:14px}
 .bui-fields .bui-copy [role=status]:not(:empty){bottom:auto;top:100%}
-@media (hover:hover) and (pointer:fine){
+@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)){
   .bui-fields>div:not(:hover,:focus-within) .bui-copy button{opacity:0}
 }
 .bui-fields dd{margin:0;font-size:13.5px;font-weight:550;color:var(--bui-ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.45}
 .bui-fields dd code{display:inline-block;padding:1px 6px;border-radius:5px;background:var(--bui-layer-1);border:1px solid var(--bui-border-2);font-family:var(--bui-mono);font-size:12px;font-weight:500}
-@container (max-width:440px){.bui-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (width < 480px){.bui-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (max-width:270px){.bui-fields,.bui-fields[data-cols="2"]{grid-template-columns:minmax(0,1fr)}}
 
 /* Basic Card 2 & 5 Shell: Expandable card container (.bui-card) */
@@ -147,8 +149,10 @@ ${dataCardStyle}
 .bui-card[data-business-ui-placeholder] .bui-status{margin:0}
 
 /* Notices & Error pills */
+.bui-notice{display:inline-flex;align-items:center;gap:6px;max-width:100%;margin:4px 0;padding:5px 10px;border-radius:var(--bui-r-panel);border:1px solid var(--bui-border-2);background:var(--bui-layer-1);color:var(--bui-muted);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.bui-notice[data-tone=error]{background:var(--bui-danger-soft);border-color:var(--bui-danger-border);color:var(--bui-danger)}
+.bui-notice svg{flex:none}
 .bui-error{display:inline-flex;align-items:flex-start;gap:7px;max-width:100%;margin:6px 0;padding:8px 12px;border-radius:var(--bui-r-panel);border:1px solid var(--bui-danger-border);background:var(--bui-danger-soft);color:var(--bui-danger);font-size:13px;line-height:1.5}
-.bui-error svg{flex:none;margin-top:2px}
 .bui-status.bui-error{display:flex}
 
 /* Basic Card 3: Image Gallery & Frosted Lightbox */
@@ -227,19 +231,56 @@ ${dataCardStyle}
 .oui-badge-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 .oui-badge-hint{font-weight:600}
 .oui-controls{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,auto);align-items:end;gap:8px 12px}
-@container (max-width:460px){.oui-controls{grid-template-columns:minmax(0,1fr)}}
+@container (width < 480px){.oui-controls{grid-template-columns:minmax(0,1fr)}}
 .oui-ctrl-field{display:grid;gap:4px;min-width:0}
 .oui-ctrl-label{font-size:12px;font-weight:550;color:var(--bui-muted)}
+.bui-input,.bui-form-button{max-width:100%;min-width:0;box-sizing:border-box;min-height:34px;padding:5px 10px;font:inherit;font-size:13px;color:inherit;background:var(--bui-bg);border:1px solid var(--bui-border-2);border-radius:var(--bui-r-ctrl)}
+.bui-input{width:100%}
+textarea.bui-input{min-height:92px;resize:vertical}
+.bui-form-button{cursor:pointer;font-weight:500}
+.bui-form-button:disabled,.bui-input:disabled{opacity:.48;cursor:not-allowed}
+.bui-form-button:hover:not(:disabled){background:var(--bui-hover)}
+.bui-modal{box-sizing:border-box;position:fixed;inset:var(--bui-visible-top,0px) 0 calc(100% - var(--bui-visible-height,100dvh) - var(--bui-visible-top,0px));margin:auto;padding:0 16px 16px;background:var(--bui-bg);color:var(--bui-ink);border:1px solid var(--bui-border-2);border-radius:var(--bui-r-card);max-width:min(92vw,600px);max-height:calc(var(--bui-visible-height,100dvh) - 24px);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.bui-modal::backdrop{background:rgba(10,14,22,.5)}
+.bui-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:4px;font:inherit;font-size:15px;line-height:1.4;color:var(--bui-ink);background:var(--bui-bg)}
+.bui-panel-head button{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;cursor:pointer;color:var(--bui-muted);background:none}
+.bui-panel-head button:hover{background:var(--bui-hover)}
+.bui-modal :focus-visible,.bui-popover :focus-visible{outline:2px solid var(--bui-brand);outline-offset:-2px}
+.bui-modal.bui-sheet{top:auto;margin-block:0;width:min(100%,600px);max-width:none;max-height:min(calc(var(--bui-visible-height,100dvh) - 12px),80dvh);border:0;border-radius:18px 18px 0 0;padding:0 max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.bui-sheet[open]{display:flex;flex-direction:column}
+.bui-sheet::before{content:'';align-self:center;flex:none;width:34px;height:4px;margin-top:8px;border-radius:2px;background:var(--bui-border-3)}
+.bui-sheet .bui-panel-head{flex:none;font-size:16px;border-bottom:1px solid var(--bui-border-1)}
+.bui-sheet-content{min-height:0;overflow:auto;overscroll-behavior:contain;padding-top:8px;line-height:1.5;font-size:15px}
+.bui-sheet .bui-option{width:100%;min-height:48px;text-align:start;background:none;color:inherit;font:inherit;border:0;white-space:normal;overflow-wrap:anywhere}
+.bui-sheet .bui-option:focus-visible{outline:2px solid var(--bui-brand);outline-offset:-2px}
+.bui-sheet .bui-option:active{background:var(--bui-hover)}
+@media (prefers-reduced-motion:no-preference){
+  @keyframes bui-rise{from{transform:translateY(10%);opacity:.5}}
+  .bui-sheet[open]{animation:bui-rise 150ms ease-out}
+}
 .oui-select{height:34px;max-width:100%;min-width:0;width:100%;padding:0 28px 0 10px;border-radius:var(--bui-r-ctrl);border:1px solid var(--bui-border-2);background:var(--bui-bg);color:var(--bui-ink);font:inherit;font-size:13px;appearance:none;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 16 16' fill='none' stroke='%236d788c' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;transition:border-color 130ms,box-shadow 130ms}
 .oui-select:hover:not(:disabled){border-color:var(--bui-border-3)}
 .oui-select:focus-visible{outline:none;border-color:var(--bui-brand);box-shadow:0 0 0 3px var(--bui-brand-soft)}
 .oui-select:disabled{opacity:.5;cursor:not-allowed}
 .oui-check{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:5px 10px;border-radius:var(--bui-r-ctrl);border:1px solid var(--bui-border-2);background:var(--bui-bg);font-size:12.5px;color:var(--bui-muted);cursor:pointer;user-select:none;width:fit-content;max-width:100%;transition:all 130ms}
-.oui-check input{accent-color:var(--bui-brand);width:14px;height:14px;margin:0;flex:none}
-.oui-check.is-checked{background:var(--bui-brand-soft);border-color:var(--bui-brand-border);color:var(--bui-brand);font-weight:550}
-.oui-check[data-disabled],.oui-check:has(input:disabled){opacity:.5;cursor:not-allowed}
+button.oui-check{font-family:inherit;text-align:start}
+.bui-check-mark{display:grid;place-items:center;width:14px;height:14px;border:1px solid var(--bui-muted);border-radius:3px;flex:none;background:var(--bui-bg)}
+.bui-check-mark svg{display:block}
+[role=checkbox][data-state=checked]>.bui-check-mark{border-color:var(--bui-brand);background:var(--bui-brand);color:light-dark(white,#141820)}
+.oui-select{display:flex;align-items:center;text-align:start}
+.oui-select>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* Radix copies the content z-index onto the body portal. It must clear the DSH sidebar. */
+.bui-options,.bui-popover{box-sizing:border-box;z-index:10001;min-width:0;background:var(--bui-bg);border:1px solid var(--bui-border-2);box-shadow:var(--bui-shadow-xs);border-radius:var(--bui-r-panel);color:var(--bui-ink);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.bui-options{width:var(--radix-select-trigger-width);max-width:var(--radix-select-content-available-width);max-height:min(300px,var(--radix-select-content-available-height));overflow:hidden;padding:4px}
+.bui-popover{max-width:min(360px,var(--radix-popover-content-available-width));max-height:var(--radix-popover-content-available-height);padding:12px;overflow:auto}
+.bui-option{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:var(--bui-r-ctrl);cursor:pointer;outline:none}
+.bui-option[data-state=checked]{font-weight:600;color:var(--bui-brand);background:var(--bui-brand-soft)}
+.bui-option[data-state=checked]::after{content:'';display:block;flex:none;width:8px;height:4px;transform:rotate(-45deg);border:solid currentColor;border-width:0 0 2px 2px}
+.bui-option[data-highlighted]{background:var(--bui-hover);outline:2px solid var(--bui-brand);outline-offset:-2px}
+.oui-check[data-state=checked]{background:var(--bui-brand-soft);border-color:var(--bui-brand-border);color:var(--bui-brand);font-weight:550}
+.oui-check:disabled{opacity:.5;cursor:not-allowed}
 .oui-split{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
-.oui-split[data-fullscreen]{grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr))}
+@container (width >= 960px){.oui-split[data-fullscreen]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .oui-fallback,.bui-openui-state{display:inline-flex;align-items:center;gap:8px;margin:6px 0;padding:9px 12px;border-radius:var(--bui-r-panel);border:1px solid var(--bui-border-2);background:var(--bui-layer-1);color:var(--bui-muted);font-size:12.5px}
 .bui-openui-state[data-state=incomplete]{background:var(--bui-warn-soft);border-color:var(--bui-warn-border);color:var(--bui-warn)}
 .bui-openui-state[data-state=error],.oui-fallback{background:var(--bui-danger-soft);border-color:var(--bui-danger-border);color:var(--bui-danger)}
@@ -269,18 +310,27 @@ ${dataCardStyle}
   .bui-viewer-controls button,.bui-viewer-download{min-width:30px;padding:0 5px}
   .bui-viewer-scale{min-width:44px!important}
 }
-@media (pointer:coarse),(max-width:600px){
-  .bui-button,.bui-head .bui-button,.bui-process summary{min-height:40px}
-  .bui-fields .bui-copy button{width:40px;min-height:40px}
+@media (any-pointer:coarse),(pointer:coarse),(max-width:600px){
+  .bui-button,.bui-head .bui-button,.bui-process .bui-disclosure{min-height:44px;min-width:44px}
+  .bui-fields .bui-copy button{width:44px;min-height:44px}
   .bui-fields .bui-copy{margin:-8px -8px -4px 0}
-  .bui-copy button{width:40px;min-height:40px}
+  .bui-copy button{width:44px;min-height:44px}
   .bui-copy.bui-copy-labeled button{width:auto;padding:4px 10px}
-  .bui-viewer-close{width:40px;height:40px}
-  .bui-viewer-controls button,.bui-viewer-download{min-height:40px}
+  .bui-viewer-close{width:44px;height:44px}
+  .bui-viewer-controls button,.bui-viewer-download{min-height:44px;min-width:44px}
   .bui-answer:not(:has([data-business-card])){gap:8px;padding:11px 10px}
   .bui-answer:not(:has([data-business-card]))>.bui-copy{margin:-6px -6px -6px 0}
-  .bui-model :is(select,.oui-check){min-height:42px}
+  .oui-select,.oui-check,.bui-option{min-height:44px;box-sizing:border-box;font-size:14px}
+  .bui-form-button,.bui-input{min-height:44px;min-width:min(44px,100%)}
+  .bui-input{font-size:16px}
 }
+.bui-full,.bui-viewer[data-bui-phone],.bui-modal[data-bui-phone][data-presentation=form]{
+  top:var(--bui-visible-top,0px);bottom:auto;height:var(--bui-visible-height,100dvh);width:100%;max-height:none;max-width:none;transform:none;margin:0;border:0;border-radius:0
+}
+.bui-modal[data-bui-phone]:not(.bui-sheet){padding:max(0px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.bui-viewer[data-bui-phone] .bui-viewer-close{top:calc(6px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))}
+.bui-viewer[data-bui-phone] .bui-viewer-title{top:calc(12px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left))}
+.bui-viewer[data-bui-phone] .bui-viewer-controls{bottom:calc(8px + env(safe-area-inset-bottom));max-width:calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))}
 @media (prefers-reduced-motion:reduce){
   .bui-turn *,.bui-user *,.bui-side *,.bui-full *,.bui-viewer *,.bui-mode{transition-duration:.01ms!important;animation-duration:.01ms!important}
 }
@@ -288,7 +338,8 @@ ${dataCardStyle}
 export function installStyle() {
   if (typeof document === 'undefined') return () => {};
   const style = document.createElement('style'); style.dataset.businessUi = ''; style.textContent = css; document.head.append(style);
-  return () => style.remove();
+  const stopInput = observeInput();
+  return () => { stopInput(); style.remove(); };
 }
 const unbound = { subscribe: () => () => {}, getRevision: () => 0 };
 function useEngine(engine: Engine, instance: Instance | null) {
@@ -297,7 +348,7 @@ function useEngine(engine: Engine, instance: Instance | null) {
   useSyncExternalStore(card.subscribe, card.getRevision, card.getRevision);
 }
 function Button({ children, onClick, disabled, primary = false }: {children: ReactNode; onClick(): void; disabled?: boolean; primary?: boolean}) {
-  return <button type="button" className={`bui-button${primary ? ' bui-primary' : ''}`} disabled={disabled} onClick={onClick}>{children}</button>;
+  return <BaseButton type="button" className={`bui-button${primary ? ' bui-primary' : ''}`} disabled={disabled} onClick={onClick}>{children}</BaseButton>;
 }
 class RenderBoundary extends Component<{ children: ReactNode; fallback?: ReactNode; onError?: () => void }, { failed: boolean }> {
   state = { failed: false };
@@ -323,26 +374,29 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
   const Renderer = instance.registration.adapter?.component ?? instance.def.component;
   if (!Renderer) return <>{fallback}</>;
   if (instance.revalidating) return <p className="bui-status" role="status">正在重新核对查看权限…</p>;
+  const controls = instance.engine.host?.controls ?? baseControls;
   const props: ViewProps = {
-    position,
+    controls, position,
     handoffToHost: instance.engine.bindHostHandoff(instance, allowed),
     source: instance.source, snapshot: instance.snapshot, draft: instance.draft, state: instance.state, status: instance.status, message: instance.message,
     setField: (name, value) => { if (allowed()) instance.setField(name, value); },
     setState: state => { if (allowed()) instance.setState(state); },
     refresh: () => { if (allowed()) void instance.refresh(); },
     requestAction: id => { if (allowed()) instance.requestAction(id); },
-    configuration: instance.def.configuration,
+    configuration: instance.def.configuration, fieldLayout: instance.def.fieldLayout,
   };
   const isNative = instance.def.renderer.id === 'native';
   const AccessPanel = instance.def.accessPanel;
   const showLoader = !instance.def.presentationOnly && !(isNative && instance.def.ownLoadControl);
   const accessError = instance.status === 'error' || instance.status === 'unauthorized';
   return <>
-    {instance.snapshot?.identity && <p className="bui-status">当前业务账号：{instance.snapshot.identity.accountId}</p>}
     {instance.message && !(AccessPanel && accessError) && <p className={`bui-status${accessError ? ' bui-error' : ''}`} role="status">{instance.message}</p>}
-    {AccessPanel && instance.status !== 'loading' && instance.status !== 'submitting' && <RenderBoundary fallback={<Button onClick={props.refresh}>重新查询</Button>}>
-      <AccessPanel source={props.source} status={props.status} authorized={!!props.snapshot} refresh={props.refresh}/>
-    </RenderBoundary>}
+    {(instance.snapshot?.identity || AccessPanel) && <div style={instance.snapshot?.identity ? {display:'flex', flexWrap:'wrap', alignItems:'center', justifyContent:'space-between', columnGap:12, marginBottom:8} : undefined}>
+      {instance.snapshot?.identity && <p className="bui-status" style={{margin:0}}>当前业务账号：{instance.snapshot.identity.accountId}</p>}
+      {AccessPanel && instance.status !== 'loading' && instance.status !== 'submitting' && <RenderBoundary fallback={<Button onClick={props.refresh}>重新查询</Button>}>
+        <AccessPanel controls={controls} source={props.source} status={props.status} authorized={!!props.snapshot} refresh={props.refresh}/>
+      </RenderBoundary>}
+    </div>}
     {showLoader && instance.status === 'loading' && <p className="bui-status" role="status">正在查询…</p>}
     {instance.status === 'submitting' && <p className="bui-status" role="status">正在等待操作结果…</p>}
     {showLoader && !AccessPanel && !instance.snapshot && instance.status !== 'loading' && instance.status !== 'submitting' && <div className="bui-actions"><Button onClick={() => void instance.refresh()}>{instance.status === 'idle' ? '查询 / 建立当前授权' : '重新查询'}</Button></div>}
@@ -357,12 +411,13 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
 function Surface({ instance, position, fallback, containerRef }: {instance: Instance; position: Position; fallback?: ReactNode; containerRef?: React.Ref<HTMLDivElement>}) {
   const engine = instance.engine;
   const [openError, setOpenError] = useState(false);
+  const phone = useCompactNavigation();
   const open = (where: 'sidebar' | 'fullscreen') => { setOpenError(!engine.expand(instance, where)); };
   return <div className="bui-card" data-business-ui-position={position} data-view-id={instance.def.viewId} ref={containerRef} tabIndex={-1}>
     <header className="bui-head"><span className="bui-title">{instance.def.title}</span><div className="bui-actions">
-      {position === 'inline' && <Button onClick={() => open('sidebar')}>在右侧栏打开</Button>}
-      {position !== 'fullscreen' && <Button onClick={() => open('fullscreen')}>全屏</Button>}
-      {position !== 'inline' && <Button onClick={() => engine.back(instance)}>{position === 'fullscreen' ? '退出全屏' : '收起'}</Button>}
+      {position === 'inline' && <Button onClick={() => open(phone ? 'fullscreen' : 'sidebar')}>{phone ? '查看详情' : '在右侧栏打开'}</Button>}
+      {(position === 'sidebar' || (position === 'inline' && !phone)) && <Button onClick={() => open('fullscreen')}>全屏</Button>}
+      {position !== 'inline' && <Button onClick={() => engine.back(instance)}>{phone ? '返回' : position === 'fullscreen' ? '退出全屏' : '收起'}</Button>}
     </div></header>
     <div className="bui-body">{openError && <p className="bui-status bui-error" role="status">无法展开，仍可在原位置使用。</p>}<ViewBody instance={instance} position={position} fallback={fallback}/></div>
   </div>;
@@ -410,7 +465,8 @@ function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engi
   return <div onFocusCapture={event => { if (event.target instanceof HTMLElement) trigger.current = event.target; }}><Surface instance={instance} position="inline" fallback={fallback} containerRef={location}/></div>;
 }
 export function createAPI(engine: Engine, contents: Contents): EngineAPI {
-  const api: EngineAPI = { version: '2.0', supportsAccessPanel: true, registerContent: contents.register as EngineAPI['registerContent'], registerRenderer: adapter => engine.registerRenderer(adapter), registerView: def => {
+  const controls = engine.host?.controls ?? baseControls;
+  const api: EngineAPI = { version: '2.0', controls, supportsAccessPanel: true, registerContent: contents.register as EngineAPI['registerContent'], registerRenderer: adapter => engine.registerRenderer(adapter), registerView: def => {
     const registration = engine.register(def);
     if (!registration) return null;
     const handle: ViewHandle = {
@@ -432,18 +488,8 @@ export function Fullscreen({ engine }: {engine: Engine}) {
   const instance = engine.expanded;
   const shown = !!instance?.active && instance.position === 'fullscreen';
   useEngine(engine, shown ? instance : null);
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!shown || !instance || !dialog) return;
-    // The mobile sidebar is itself a modal. A stacking-context z-index cannot cover it.
-    try { dialog.showModal(); }
-    catch { engine.back(instance); return; }
-    return () => dialog.close();
-  }, [shown, instance, engine]);
   if (!shown || !instance) return null;
-  return <dialog className="bui-full" ref={ref} aria-label={instance.def.title}
-    onCancel={event => { event.preventDefault(); engine.back(instance); }}>
+  return <Modal className="bui-full" label={instance.def.title} onClose={() => engine.back(instance)}>
     <Surface instance={instance} position="fullscreen"/>
-  </dialog>;
+  </Modal>;
 }

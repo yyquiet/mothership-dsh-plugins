@@ -1,6 +1,7 @@
+import { Button } from './basic'
 import * as React from 'react'
 import { Copy } from './copy'
-import type { Data, JSONValue } from './contract'
+import type { Data, DataTableProps, JSONValue } from './contract'
 import { downloadTableXlsx } from './xlsx-export'
 import { downloadBarsChartPng, downloadSvgChartPng, type ChartLegendKey } from './chart-export'
 
@@ -15,7 +16,7 @@ export type SingleChartKind = 'bar' | 'column' | 'line' | 'area' | 'pie' | 'donu
 export type MultiChartKind = 'stacked-bar' | 'multi-line'
 
 type CardProps = { title: string; path: string; local: LocalState }
-type TableProps = CardProps & { columns: string[]; rows: JSONValue[][]; columnIds?: number[] }
+type TableProps = CardProps & Pick<DataTableProps, 'columns' | 'rows' | 'compactLayout'> & { columnIds?: number[] }
 type ChartProps = CardProps & { labels: string[]; values: number[]; line?: boolean; kind?: SingleChartKind }
 type MultiChartProps = CardProps & { labels: string[]; series: string[]; rows: number[][]; kind: MultiChartKind }
 
@@ -89,10 +90,33 @@ function DownloadIcon() {
   </svg>
 }
 
+// Classify the entire result, never just the visible (possibly sorted) page.
+type ColumnKind = 'number' | 'text' | 'other'
+function columnKind(rows: JSONValue[][], index: number): ColumnKind {
+  let numeric = false, other = false
+  for (const row of rows) {
+    const value = row[index]
+    if (value === null || value === '') continue
+    if (numericValue(value) !== undefined) numeric = true
+    else if (typeof value === 'string' && value.trim()) return 'text'
+    else other = true
+  }
+  return numeric && !other ? 'number' : 'other'
+}
+
+function recordLayout(kinds: ColumnKind[]) {
+  let text = 0, numbers = 0
+  for (const kind of kinds) {
+    if (kind === 'number' && ++numbers >= 2) return false
+    if (kind === 'text') text++
+  }
+  return text >= 2
+}
+
 // A page anchor is always in preview units. Expanding shows the larger page
 // containing the same row; returning without navigating restores the preview.
 const previewSize = 5
-function Grid({ title, columns, rows, path, local, columnIds }: TableProps) {
+function Grid({ title, columns, rows, path, local, columnIds, compactLayout = 'auto' }: TableProps) {
   const storedSort = local.values[`${path}/sort`]
   const sort = columnIds && typeof storedSort === 'number' ? columnIds.indexOf(storedSort) : storedSort
   const descending = local.values[`${path}/direction`] === 'desc'
@@ -103,22 +127,15 @@ function Grid({ title, columns, rows, path, local, columnIds }: TableProps) {
     const timer = setTimeout(() => setActionStatus(''), 2200)
     return () => clearTimeout(timer)
   }, [actionStatus])
-  const numbers = React.useMemo(() => columns.map((_, i) => {
-    let found = false
-    for (const row of rows) {
-      if (row[i] === null || row[i] === '') continue
-      if (numericValue(row[i]) === undefined) return false
-      found = true
-    }
-    return found
-  }), [columns, rows])
+  const kinds = React.useMemo(() => columns.map((_, i) => columnKind(rows, i)), [columns, rows])
+  const records = compactLayout === 'list' || (compactLayout === 'auto' && recordLayout(kinds))
   const sorted = React.useMemo(() => column < 0 ? rows : [...rows].sort((a, b) => {
     const av = a[column], bv = b[column]
     const emptyA = av === null || av === '', emptyB = bv === null || bv === ''
     if (emptyA || emptyB) return Number(emptyA) - Number(emptyB)
-    const delta = numbers[column] ? numericValue(av)! - numericValue(bv)! : collator.compare(display(av), display(bv))
+    const delta = kinds[column] === 'number' ? numericValue(av)! - numericValue(bv)! : collator.compare(display(av), display(bv))
     return descending ? -delta : delta
-  }), [rows, column, numbers, descending])
+  }), [rows, column, kinds, descending])
   const pagesPerView = inline(local) ? 1 : 3
   const size = pagesPerView * previewSize, lastPage = Math.ceil(rows.length / size) - 1
   const requested = local.values[`${path}/page`]
@@ -138,33 +155,36 @@ function Grid({ title, columns, rows, path, local, columnIds }: TableProps) {
   }
   if (!rows.length) return <span className="bd-empty">暂无数据</span>
   return <>
-    <div ref={scroll} className="bd-table-scroll" role="region" tabIndex={0} aria-label={`${title || '表格'}（横向可滚动）`}
+    <div ref={scroll} className="bd-table-scroll" role="region" tabIndex={0} aria-label={`${title || '表格'}（可滚动）`}
       style={inline(local) ? { maxHeight: 'min(48vh, 340px)' } : undefined}>
-      <table aria-label={title || '数据表'}>
-        <thead><tr>{columns.map((label, i) => <th key={i} scope="col" className={numbers[i] ? 'is-num' : undefined}
-          style={{ textAlign: numbers[i] ? 'right' : 'left' }}
-          aria-sort={column === i ? descending ? 'descending' : 'ascending' : 'none'}>
-          <button type="button" disabled={local.disabled} onClick={() => {
-            if (scroll.current) scroll.current.scrollTop = 0
-            local.update(`${path}/sortChoice`, [columnIds?.[i] ?? i, i === column && !descending ? 'desc' : 'asc'])
-          }}><span>{label || `列 ${i + 1}`}</span><span className="bd-sort-mark" aria-hidden="true">{i === column ? descending ? '↓' : '↑' : '↕'}</span></button>
-        </th>)}</tr></thead>
-        <tbody>{sorted.slice(page * size, (page + 1) * size).map((row, i) => <tr key={i}>{row.map((value, j) =>
-          <td key={j} className={value === null ? 'is-null' : numbers[j] ? 'is-num' : undefined}
-            style={numbers[j] ? { textAlign: 'right', whiteSpace: 'nowrap' } : undefined}>{display(value)}</td>)}</tr>)}</tbody>
+      {/* Keep table navigation on browsers that infer accessibility roles from CSS display. */}
+      <table className={records ? 'bd-records' : undefined} role={records ? 'table' : undefined} aria-label={title || '数据表'}>
+        <thead role={records ? 'rowgroup' : undefined}><tr role={records ? 'row' : undefined}>{columns.map((label, i) =>
+          <th key={i} scope="col" role={records ? 'columnheader' : undefined} className={kinds[i] === 'number' ? 'is-num' : undefined}
+            aria-sort={column === i ? descending ? 'descending' : 'ascending' : 'none'}>
+            <Button type="button" disabled={local.disabled} onClick={() => {
+              if (scroll.current) scroll.current.scrollTop = 0
+              local.update(`${path}/sortChoice`, [columnIds?.[i] ?? i, i === column && !descending ? 'desc' : 'asc'])
+            }}><span>{label || `列 ${i + 1}`}</span><span className="bd-sort-mark" aria-hidden="true">{i === column ? descending ? '↓' : '↑' : '↕'}</span></Button>
+          </th>)}</tr></thead>
+        <tbody role={records ? 'rowgroup' : undefined}>{sorted.slice(page * size, (page + 1) * size).map((row, i) =>
+          <tr key={i} role={records ? 'row' : undefined}>{row.map((value, j) =>
+            <td key={j} role={records ? 'cell' : undefined} className={value === null ? 'is-null' : kinds[j] === 'number' ? 'is-num' : undefined}>
+              {records && <span aria-hidden="true" className="bd-field-name">{columns[j] || `列 ${j + 1}`}</span>}{display(value)}
+            </td>)}</tr>)}</tbody>
       </table>
     </div>
     <div className="bd-tools bd-table-bar">
       {lastPage > 0 ? <div className="bd-tools">
-        <button type="button" className="bd-ctrl" disabled={local.disabled || !page} onClick={() => turn(page - 1)}>上一页</button>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled || !page} onClick={() => turn(page - 1)}>上一页</Button>
         <span role="status">第 {page + 1} / {lastPage + 1} 页，共 {rows.length} 行</span>
-        <button type="button" className="bd-ctrl" disabled={local.disabled || page === lastPage} onClick={() => turn(page + 1)}>下一页</button>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled || page === lastPage} onClick={() => turn(page + 1)}>下一页</Button>
       </div> : <span>共 {rows.length} 行</span>}
       <div className="bd-tools bd-actions-right">
         {actionStatus && <span className="bd-feedback" role="status">{actionStatus}</span>}
-        <button type="button" className="bd-ctrl" disabled={local.disabled} title="按当前排序导出为 Excel (.xlsx)" onClick={exportExcel}>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled} title="按当前排序导出为 Excel (.xlsx)" onClick={exportExcel}>
           <DownloadIcon /><span>导出 Excel</span>
-        </button>
+        </Button>
         <Copy label="复制表格" buttonText="复制表格" className="bd-ctrl" title="按当前排序复制全部行（TSV）" disabled={local.disabled}
           text={() => tableTSV(columns, sorted)} success="已复制全部行" failure="请手动选择表格复制" onStatus={setActionStatus} />
       </div>
@@ -177,6 +197,19 @@ export function Table(props: TableProps) {
     {props.title && <header className="bd-head"><h3>{props.title}</h3></header>}
     <Grid {...props} />
   </section>
+}
+
+export function tableStatePatch(key: string, value: JSONValue): Data {
+  if (!key.endsWith('/sortChoice') || !Array.isArray(value)) return { [key]: value }
+  const path = key.slice(0, -'/sortChoice'.length)
+  return { [`${path}/sort`]: value[0], [`${path}/direction`]: value[1], [`${path}/page`]: 0 }
+}
+
+export function DataTable({ title = '', columns, rows, compactLayout, state, setState, position, path, disabled = false }: DataTableProps) {
+  return <Table title={title} path={path} columns={columns} rows={rows} compactLayout={compactLayout} local={{
+    position, disabled, values: state,
+    update: (key, value) => setState(tableStatePatch(key, value)),
+  }} />
 }
 
 const precise = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 17 })
@@ -342,7 +375,7 @@ function Bars({ title, labels, values, local, selected, select, preview }: PlotP
   const style = { '--value-width': `${Math.max(4, ...formatted.map(text => text.length + 1))}ch`, maxHeight: inline(local) ? 320 : '62vh' } as React.CSSProperties
   return <div className="bd-bars" style={style} role="list" aria-label={`${title} 条形图`} onPointerLeave={() => preview(null)}>
     {values.map((v, i) => <div key={i} role="listitem">
-      <button type="button" className="bd-bar" disabled={local.disabled} aria-pressed={i === selected} aria-label={`${labels[i]}: ${formatted[i]}`}
+      <Button type="button" className="bd-bar" disabled={local.disabled} aria-pressed={i === selected} aria-label={`${labels[i]}: ${formatted[i]}`}
         onFocus={() => preview(i)} onBlur={() => preview(null)} onPointerEnter={() => preview(i)} onClick={() => select(i)}>
         <span className="bd-bar-label">{labels[i]}</span>
         <span className="bd-track" aria-hidden="true">
@@ -350,7 +383,7 @@ function Bars({ title, labels, values, local, selected, select, preview }: PlotP
           {min < 0 && max > 0 && <span className="bd-zero" style={{ position: 'absolute', top: -3, bottom: -3, left: `clamp(0px, ${zero}%, 100% - 1px)`, width: 1.5, background: 'currentColor', opacity: .48 }} />}
         </span>
         <span className="bd-bar-val" style={{ textAlign: 'right' }}>{formatted[i]}</span>
-      </button>
+      </Button>
     </div>)}
   </div>
 }
@@ -476,12 +509,12 @@ export function Chart({ title, labels, values, line, kind, path, local }: ChartP
       <figcaption>{title || chartLabel}</figcaption>
       {values.length > 0 && <div className="bd-tools">
         {pngStatus && <span className="bd-feedback" role="status">{pngStatus}</span>}
-        <button type="button" className="bd-ctrl" disabled={local.disabled || (isPie && !total)} title="导出图表为 PNG 图片" onClick={() => void exportPng()}>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled || (isPie && !total)} title="导出图表为 PNG 图片" onClick={() => void exportPng()}>
           <DownloadIcon /><span>导出图片</span>
-        </button>
-        <button type="button" className="bd-ctrl" disabled={local.disabled} aria-expanded={table} onClick={() => local.update(`${path}/table`, !table)}>
+        </Button>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled} aria-expanded={table} onClick={() => local.update(`${path}/table`, !table)}>
           {table ? '收起数据表' : '查看数据表'}
-        </button>
+        </Button>
       </div>}
     </header>
     {!values.length ? <span className="bd-empty">暂无数据</span> : <>
@@ -493,11 +526,11 @@ export function Chart({ title, labels, values, line, kind, path, local }: ChartP
         {labels.map((label, i) => {
           const shown = !hidden.includes(i)
           const disabled = local.disabled || (shown && slices.length <= 1)
-          return <button key={label} type="button" className="bd-legend-item" aria-pressed={shown} disabled={disabled}
+          return <Button key={label} type="button" className="bd-legend-item" aria-pressed={shown} disabled={disabled}
             onClick={() => { setHover(null); toggle(i) }}>
             <i style={{ backgroundColor: SERIES_PALETTE[i % SERIES_PALETTE.length] }} aria-hidden="true" />
             <span>{label}</span>
-          </button>
+          </Button>
         })}
       </div>}
       <div className="bd-tools bd-table-bar">
@@ -505,11 +538,11 @@ export function Chart({ title, labels, values, line, kind, path, local }: ChartP
           ? `${labels[active ?? 0]}: ${numberLabel(values[active ?? 0])}${isPie && total > 0 ? ` (${((values[active ?? 0] / total) * 100).toFixed(1)}%)` : ''}`
           : isPie ? `合计 ${numberLabel(total)}` : `最低 ${numberLabel(Math.min(...values))}　最高 ${numberLabel(Math.max(...values))}`}</span>
         {isTrend && values.length > 1 && <div className="bd-tools">
-          <button type="button" className="bd-ctrl" disabled={local.disabled || selected === 0} onClick={() => select((selected ?? values.length) - 1)}>上一点</button>
-          <button type="button" className="bd-ctrl" disabled={local.disabled || selected === values.length - 1} onClick={() => select((selected ?? -1) + 1)}>下一点</button>
+          <Button type="button" className="bd-ctrl" disabled={local.disabled || selected === 0} onClick={() => select((selected ?? values.length) - 1)}>上一点</Button>
+          <Button type="button" className="bd-ctrl" disabled={local.disabled || selected === values.length - 1} onClick={() => select((selected ?? -1) + 1)}>下一点</Button>
         </div>}
       </div>
-      {rows && <div className="bd-subtable"><Grid title={`${title} 数据表`} columns={chartColumns} rows={rows} path={path} local={local} /></div>}
+      {rows && <div className="bd-subtable"><Grid compactLayout="table" title={`${title} 数据表`} columns={chartColumns} rows={rows} path={path} local={local} /></div>}
     </>}
   </figure>
 }
@@ -593,12 +626,12 @@ export function MultiSeriesChart({ title, labels, series, rows, kind, path, loca
       <figcaption>{title || (kind === 'stacked-bar' ? '堆叠柱状图' : '多系列折线图')}</figcaption>
       {count > 0 && <div className="bd-tools">
         {pngStatus && <span className="bd-feedback" role="status">{pngStatus}</span>}
-        <button type="button" className="bd-ctrl" disabled={local.disabled} title="导出图表为 PNG 图片" onClick={() => void exportPng()}>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled} title="导出图表为 PNG 图片" onClick={() => void exportPng()}>
           <DownloadIcon /><span>导出图片</span>
-        </button>
-        <button type="button" className="bd-ctrl" disabled={local.disabled} aria-expanded={table} onClick={() => local.update(`${path}/table`, !table)}>
+        </Button>
+        <Button type="button" className="bd-ctrl" disabled={local.disabled} aria-expanded={table} onClick={() => local.update(`${path}/table`, !table)}>
           {table ? '收起数据表' : '查看数据表'}
-        </button>
+        </Button>
       </div>}
     </header>
     {!count ? <span className="bd-empty">暂无数据</span> : <>
@@ -653,17 +686,17 @@ export function MultiSeriesChart({ title, labels, series, rows, kind, path, loca
         {series.map((name, i) => {
           const shown = !hidden.includes(i)
           const disabled = local.disabled || (shown && activeSeries.length <= 1)
-          return <button key={name} type="button" className="bd-legend-item" aria-pressed={shown} disabled={disabled}
+          return <Button key={name} type="button" className="bd-legend-item" aria-pressed={shown} disabled={disabled}
             onClick={() => { setHover(null); toggle(i) }}>
             <i style={{ backgroundColor: SERIES_PALETTE[i % SERIES_PALETTE.length] }} aria-hidden="true" />
             <span>{name}</span>
-          </button>
+          </Button>
         })}
       </div>}
       <div className="bd-tools bd-table-bar">
         <span role="status" className="bd-status-text">{summary}</span>
       </div>
-      {tableRows && <div className="bd-subtable"><Grid title={`${title} 数据表`} columns={tableColumns} columnIds={[0, ...activeSeries.map(s => s.index + 1)]} rows={tableRows} path={path} local={local} /></div>}
+      {tableRows && <div className="bd-subtable"><Grid compactLayout="table" title={`${title} 数据表`} columns={tableColumns} columnIds={[0, ...activeSeries.map(s => s.index + 1)]} rows={tableRows} path={path} local={local} /></div>}
     </>}
   </figure>
 }

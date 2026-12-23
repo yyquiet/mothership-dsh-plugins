@@ -2,20 +2,12 @@ import * as React from 'react'
 import type { CSSProperties } from 'react'
 import type { ModelNode, ModelTone } from './openui-model'
 import type { FenceReference } from './openui-fence'
-import type { Data, JSONValue } from './contract'
-import { Table, Chart, MultiSeriesChart, type LocalState, type SingleChartKind } from './data-cards'
+import type { BusinessControls, Data, JSONValue } from './contract'
+import { Table, Chart, MultiSeriesChart, tableStatePatch, type LocalState, type SingleChartKind } from './data-cards'
 
-const border = '1px solid var(--dsw-alias-border-l2, light-dark(#e2e6ee, #2a3344))'
 export const stackStyle: CSSProperties = {
   display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.55,
 }
-export const controlStyle: CSSProperties = {
-  maxWidth: '100%', minWidth: 0, width: '100%', boxSizing: 'border-box', minHeight: 34,
-  padding: '5px 10px', font: 'inherit', fontSize: 13, color: 'inherit',
-  background: 'var(--dsw-alias-bg-base, light-dark(#ffffff, #171c26))',
-  border, borderRadius: 6,
-}
-export const buttonStyle: CSSProperties = { ...controlStyle, cursor: 'pointer', width: 'auto', fontWeight: 500 }
 const heading: CSSProperties = { fontWeight: 600, fontSize: '0.95em', margin: 0, padding: 0, maxWidth: '100%', letterSpacing: '-0.01em' }
 const secondary: CSSProperties = { color: 'var(--dsw-alias-label-secondary, light-dark(#566175, #98a4b8))', fontSize: 'max(12px, 0.86em)' }
 const fields: CSSProperties = { ...stackStyle, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))', gap: '8px 12px', alignItems: 'end' }
@@ -24,25 +16,24 @@ const toneLabels: Record<ModelTone, string> = {
   neutral: '', success: '正常', warning: '注意', danger: '风险',
 }
 
-type ControlProps = { label: string; path: string; local: LocalState }
+type ModelState = LocalState & { controls: BusinessControls }
+type ControlProps = { label: string; path: string; local: ModelState }
 function Select({ label, options, value, empty, path, local }: ControlProps & { options: string[]; value: string; empty: string }) {
-  return <label className="oui-ctrl-field">
+  const { Label, Select: Choice } = local.controls
+  return <Label className="oui-ctrl-field">
     <span className="oui-ctrl-label">{label}</span>
-    <select className="oui-select" aria-label={label} disabled={local.disabled} value={value} onChange={e => local.update(path, e.target.value)}>
-      <option value="">{empty}</option>{options.map(o => <option key={o} value={o}>{o}</option>)}
-    </select>
-  </label>
+    <Choice label={label} placeholder={empty} disabled={local.disabled || !options.length} value={value}
+      options={options.map(item => ({ value: item, label: item }))} onValueChange={next => local.update(path, next)} />
+  </Label>
 }
 
 function Checkbox({ label, path, local }: ControlProps) {
-  const checked = local.values[path] === true
-  return <label className={`oui-check${checked ? ' is-checked' : ''}`} data-disabled={local.disabled || undefined}>
-    <input type="checkbox" disabled={local.disabled} checked={checked} onChange={e => local.update(path, e.target.checked)} />
-    <span>{label}</span>
-  </label>
+  const Toggle = local.controls.Checkbox
+  return <Toggle className="oui-check" checked={local.values[path] === true} disabled={local.disabled}
+    onCheckedChange={next => local.update(path, next)}>{label}</Toggle>
 }
 
-type NodeProps = { node: ModelNode; path: string; local: LocalState }
+type NodeProps = { node: ModelNode; path: string; local: ModelState }
 function FilterTable({ node, path, local }: NodeProps) {
   const p = node.props
   const columns = p.columns as string[], rows = p.rows as JSONValue[][]
@@ -71,14 +62,14 @@ function FilterTable({ node, path, local }: NodeProps) {
     </fieldset>
     <span role="status" style={secondary}>{!rows.length ? '暂无数据' : !visible.length ? '没有符合条件的记录，请调整筛选条件。' : `符合条件 ${visible.length} 条，共 ${rows.length} 条`}</span>
     {visible.length > 0 && <div className="oui-split" data-fullscreen={local.position === 'fullscreen' || undefined}>
-      <Table title="明细" columns={columns} rows={visible} path={path} local={local} />
+      <Table compactLayout="table" title="明细" columns={columns} rows={visible} path={path} local={local} />
       <Chart title={`${columns[category]} · ${columns[value]}`} labels={labels} values={values} kind="bar" path={`${path}/chart`} local={local} />
     </div>}
   </section>
 }
 
 // Group adjacent metrics or statuses without changing the paths of later controls.
-function Children({ nodes, path, local }: { nodes: ModelNode[]; path: string; local: LocalState }) {
+function Children({ nodes, path, local }: { nodes: ModelNode[]; path: string; local: ModelState }) {
   const parts: React.ReactNode[] = []
   for (let i = 0; i < nodes.length;) {
     const start = i, kind = nodes[i].typeName
@@ -147,34 +138,26 @@ function Node({ node, path, local }: NodeProps): React.ReactNode {
 }
 
 export function updateTableState(values: Data, key: string, value: JSONValue): Data {
-  const next = { ...values }
-  if (key.endsWith('/sortChoice') && Array.isArray(value)) {
-    const base = key.slice(0, -'/sortChoice'.length)
-    next[`${base}/sort`] = value[0]
-    next[`${base}/direction`] = value[1]
+  const next = { ...values, ...tableStatePatch(key, value) }
+  if ((key.endsWith('/hiddenSlices') || key.endsWith('/hiddenSeries')) && Array.isArray(value)) {
+    const base = key.slice(0, key.lastIndexOf('/'))
     next[`${base}/page`] = 0
-  } else {
-    next[key] = value
-    if ((key.endsWith('/hiddenSlices') || key.endsWith('/hiddenSeries')) && Array.isArray(value)) {
-      const base = key.slice(0, key.lastIndexOf('/'))
-      next[`${base}/page`] = 0
-      if (key.endsWith('/hiddenSlices') && value.includes(next[`${base}/point`])) delete next[`${base}/point`]
-    } else if (key.endsWith('/filter') || key.endsWith('/flag')) {
-      const base = key.slice(0, key.lastIndexOf('/'))
-      next[`${base}/page`] = 0
-      next[`${base}/chart/page`] = 0
-      delete next[`${base}/chart/point`]
-    }
+    if (key.endsWith('/hiddenSlices') && value.includes(next[`${base}/point`])) delete next[`${base}/point`]
+  } else if (key.endsWith('/filter') || key.endsWith('/flag')) {
+    const base = key.slice(0, key.lastIndexOf('/'))
+    next[`${base}/page`] = 0
+    next[`${base}/chart/page`] = 0
+    delete next[`${base}/chart/point`]
   }
   return next
 }
 
-export function ModelOpenUI({ reference, state, setState, position }: {
-  reference: FenceReference; state: Data; setState(patch: Data): void; position?: LocalState['position']
+export function ModelOpenUI({ controls, reference, state, setState, position }: {
+  controls: BusinessControls; reference: FenceReference; state: Data; setState(patch: Data): void; position?: LocalState['position']
 }) {
   const stored = state.modelValues
   const values = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
-  const local: LocalState = { values, position, disabled: reference.streaming, update(key, value) {
+  const local: ModelState = { controls, values, position, disabled: reference.streaming, update(key, value) {
     if (!reference.streaming) setState({ modelValues: updateTableState(values, key, value) })
   } }
   return <section className="bui-model" style={stackStyle} aria-label="模型生成的卡片">

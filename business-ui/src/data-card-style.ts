@@ -27,7 +27,9 @@ export const dataCardStyle = `
 .bui-data .bd-tools .bd-tools{font-size:inherit}
 .bui-data button:disabled{cursor:not-allowed;opacity:.45}
 .bui-data :focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
-.bui-data .bd-table-scroll{min-width:0;overflow:auto;flex:1;min-height:0}
+.bui-data .bd-table-scroll{min-width:0;overflow:auto;flex:1;min-height:0;overscroll-behavior-x:contain}
+.bui-data .bd-field-name{display:none}
+.bui-data :is(th,td).is-num{text-align:right;white-space:nowrap}
 .bui-data .bd-subtable{min-width:0;border-top:1px solid var(--rule)}
 .bui-data table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;text-align:left}
 .bui-data :is(th,td){min-width:5em;border:0;border-bottom:1px solid var(--rule);padding:8px 12px;vertical-align:top;white-space:pre-wrap;line-height:1.48}
@@ -58,5 +60,21 @@ export const dataCardStyle = `
 .bui-data .bd-legend-item i{width:8px;height:8px;border-radius:50%;flex:none}
 .bui-data .bd-legend-item[aria-pressed=false]{opacity:.52;text-decoration:line-through;background:transparent}
 @container (max-width:420px){.bui-data .bd-bar{grid-template-columns:1fr auto;padding-block:7px}.bui-data .bd-track{grid-area:2 / 1 / 3 / -1;height:9px}}
-@media (pointer:coarse){.bui-data button{min-height:40px}.bui-data .bd-legend-item{min-height:36px}}
+section.bui-data,.bui-data .bd-subtable{container:bd-grid / inline-size}
+@container bd-grid (width < 480px){
+  .bui-data .bd-table-scroll:has(>.bd-records){max-height:min(65dvh,calc(var(--bui-visible-height,100dvh) * .65))}
+  .bui-data .bd-records,.bui-data .bd-records :is(thead,tbody,tbody tr){display:block}
+  .bui-data .bd-records thead{position:sticky;top:0;z-index:1;background:var(--layer1);border-bottom:1px solid var(--rule2)}
+  .bui-data .bd-records thead tr{display:flex;overflow-x:auto;overscroll-behavior-x:contain}
+  .bui-data .bd-records th{position:static;flex:none;min-width:0;border:0}
+  .bui-data .bd-records th[aria-sort]:not([aria-sort=none]){color:var(--ink);box-shadow:inset 0 -2px var(--ink)}
+  .bui-data .bd-records tbody tr{padding:6px 12px}
+  .bui-data .bd-records tbody tr+tr{border-top:1px solid var(--rule2)}
+  .bui-data .bd-records td{display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);gap:10px;min-width:0;max-width:none;border:0;padding:3px 0;text-align:left;white-space:pre-wrap}
+  .bui-data .bd-records td:first-child{font-weight:600}
+  .bui-data .bd-field-name{display:block;font-size:12px;font-weight:400;color:var(--muted);user-select:none}
+  .bui-data .bd-table-bar>.bd-tools{width:100%;row-gap:8px}
+  .bui-data .bd-table-bar,.bui-data .bd-table-bar button,.bui-data th button{min-height:44px}
+}
+@media (pointer:coarse),(any-pointer:coarse){.bui-data :is(button,th button,button.bd-legend-item){min-height:44px;min-width:44px}}
 `

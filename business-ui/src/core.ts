@@ -1,4 +1,4 @@
-import type { ActionResult, Confirmation, ConfirmationRef, ContextIdentity, Data, EngineAPI, Identity, JSONValue, RendererAdapter, Snapshot, Source, Status, ViewDefinition } from './contract';
+import type { ActionResult, BusinessControls, Confirmation, ConfirmationRef, ContextIdentity, Data, EngineAPI, Identity, JSONValue, RendererAdapter, Snapshot, Source, Status, ViewDefinition } from './contract';
 import { checkConfiguredFields, immutable, safeField, safeKey, safePath, validateConfiguration } from './validation';
 
 const MAX_AGE = 60000;
@@ -33,7 +33,11 @@ const publicMessage: Record<ActionResult['status'], string> = {
 export interface Registration { def: ViewDefinition; adapter?: RendererAdapter; live: boolean; instances: Map<string, Instance> }
 interface PendingRecord { identity: Identity; actionId: string; idempotencyKey: string }
 interface Pending { confirmation: Confirmation; title: string; lines: string[] }
-export interface PositionHost { openSidebar(instance: Instance): boolean; closeSidebar(instance?: Instance): void }
+export interface PositionHost {
+  controls?: BusinessControls;
+  openSidebar(instance: Instance): boolean;
+  closeSidebar(instance?: Instance): void;
+}
 
 // Session and placement changes belong to the engine. Edits, loads and ownership
 // changes belong only to the instance and its mounted surfaces.

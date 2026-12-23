@@ -1,8 +1,10 @@
+import { Collapsible } from './controls'
+import { Button, NoticePill } from './basic'
 import React, { memo, useMemo, useSyncExternalStore } from 'react';
 import { Copy } from './copy';
 import type { ComponentType, ReactNode } from 'react';
 import { BodyMarkdown } from './markdown';
-import { classifyMessage, publicMarkdown } from './message-classifier';
+import { classifyMessage, classifyNotice, publicMarkdown } from './message-classifier';
 import { ImageCard } from './image-card';
 import { FileCard } from './file-card';
 import { ReplyStatus } from './reply-status';
@@ -94,62 +96,23 @@ const MessageCard = memo(function MessageCard({node, ctx}: {node: Node; ctx: Con
           </Boundary>
         </div>;
       })}
-      {status === 'interrupted' && <small>已停止</small>}
+      {status === 'interrupted' && <NoticePill>已停止</NoticePill>}
     </div>
     {copyable && <Copy text={copyable}/>}
   </article>;
 });
 
-const triggerNames: Record<string,string> = {
-  goal:'继续执行目标', 'agent-message':'收到任务消息', 'team-message':'收到团队消息',
-  webhook:'收到外部事件', schedule:'自动化任务',
-};
-const failures: Record<string,string> = {
-  AUTH:'认证失败，请检查 API 密钥。', ACCOUNT_SIGNED_OUT:'已退出账号，任务已停止。',
-  ACCOUNT_SIGN_IN_REQUIRED:'请先登录账号。', QUOTA:'当前请求的额度已用尽。',
-  ACCOUNT_QUOTA:'当前请求的额度已用尽。', INTERRUPTED:'会话进程退出，回复已中断。',
-  TIMEOUT:'请求超时，可稍后重试。', RATE_LIMIT:'请求过于频繁，请稍后再试。',
-  DISCONNECTED:'连接已断开，请检查网络或重新连接。', PAYLOAD_TOO_LARGE:'消息内容过大，请精简后重试。',
-  CONFIG_ERROR:'模型或服务配置异常，请检查设置。', OUTCOME_UNKNOWN:'操作结果未确认，请刷新核对。',
-};
-function label(table: Record<string,string>, key?: string) {
-  return key && Object.hasOwn(table, key) ? table[key] : undefined;
-}
-
 function Notice({node}: {node: Node}) {
   const {kind, data} = node;
-  switch (kind) {
-    case 'question-reply': return <section data-business-questions="">
-      {data.questions?.length ? data.questions.map(q => {
-        const answer = data.answers?.find(a => a.id === q.id);
-        const values = [...answer?.selected ?? [], answer?.custom].filter(Boolean);
-        return <p key={q.id}><strong>{q.question}</strong><br/>{values.join('、') || '已跳过'}</p>;
-      }) : '已回答问题'}
-    </section>;
-    case 'turn-trigger': {
-      const source = data.source?.kind ?? '';
-      if (source === 'retry' && !data.content?.length) return <small>已请求继续生成</small>;
-      if (source === 'subagent-settled' || source === 'tool-jobs' || source === 'cordis-host-runner') return null;
-      return <small>{label(triggerNames, source) ?? '收到执行请求'}</small>;
-    }
-    case 'turn-error': return <div className="bui-error" role="status">
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="8" cy="8" r="6.2"/><path d="M8 5v3.5M8 11h.01"/>
-      </svg>
-      <span>{label(failures, data.code) ?? (data.message ? `执行失败：${data.message}` : '执行失败')}</span>
-    </div>;
-    case 'turn-max-tokens': return <p>已达到本次回复长度上限。</p>;
-    case 'model-retry': return <p>{data.current?.retryState === 'scheduled' ? '等待重试' : data.current?.retryState === 'cancelled' ? '重试已取消' : '已开始重试'}</p>;
-    case 'compaction': return null;
-    case 'manual-compaction': {
-      const outcome = data.command?.outcome;
-      return <small>{data.compaction ? '已整理会话上下文' : !outcome ? '正在整理会话上下文…' :
-        outcome.kind === 'error' ? '会话上下文整理失败' : '命令已结束，未生成新的上下文摘要'}</small>;
-    }
-    case 'command': return <p>/{data.name} · {data.outcome ? data.outcome.kind === 'success' ? '已完成' : '失败' : '运行中'}{data.outcome?.text && `：${data.outcome.text}`}</p>;
-    case 'context': case 'system-prompt': case 'turn-process': case 'turn-tail': case 'tool-call': return null;
-    default: return <small>此记录需切换到原版查看。</small>;
-  }
+  if (kind === 'question-reply') return <section data-business-questions="">
+    {data.questions?.length ? data.questions.map(q => {
+      const answer = data.answers?.find(a => a.id === q.id);
+      const values = [...answer?.selected ?? [], answer?.custom].filter(Boolean);
+      return <p key={q.id}><strong>{q.question}</strong><br/>{values.join('、') || '已跳过'}</p>;
+    }) : '已回答问题'}
+  </section>;
+  const notice = classifyNotice(node);
+  return notice && <NoticePill error={notice.error}>{notice.text}</NoticePill>;
 }
 
 type Step = { name: string; state: '运行中' | '已完成' | '失败' | '已中断' };
@@ -169,13 +132,14 @@ function Process({steps, inspect}: {steps: Map<string, Step>; inspect: Actions['
   for (const step of steps.values()) counts[step.state]++;
   const summary = Object.entries(counts).filter(([, n]) => n).map(([label, n]) => `${label} ${n} 步`).join('，');
   const tone = counts['失败'] || counts['已中断'] ? 'error' : counts['运行中'] ? 'running' : 'done';
-  return <details className="bui-process" data-tone={tone} data-text-interaction-exclude="">
-    <summary>处理过程 · {summary}</summary>
-    <ol>{Array.from(steps, ([id, {name, state}]) => <li key={id}>
-      <code>{name}</code><span>{state}</span>
-      {inspect && <button type="button" className="bui-button" aria-label={`检查 ${name}`} onClick={() => inspect(id)}>检查</button>}
-    </li>)}</ol>
-  </details>;
+  return <div className="bui-process" data-tone={tone} data-text-interaction-exclude="">
+    <Collapsible trigger={<>处理过程 · {summary}</>}>
+      <ol>{Array.from(steps, ([id, {name, state}]) => <li key={id}>
+        <code>{name}</code><span>{state}</span>
+        {inspect && <Button type="button" className="bui-button" aria-label={`检查 ${name}`} onClick={() => inspect(id)}>检查</Button>}
+      </li>)}</ol>
+    </Collapsible>
+  </div>;
 }
 
 const noFiles = {subscribe: () => () => {}, getSnapshot: () => undefined};
@@ -287,7 +251,7 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     {Layout ? <Boundary key={matches[0].id} fallback={body}>
       <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
     </Boundary> : replies}
-    {outcome && !nodes.some(n => n.kind === 'turn-error' || n.data.status === 'interrupted') && <small role="status">{outcome}</small>}
+    {outcome && !nodes.some(n => n.kind === 'turn-error' || n.data.status === 'interrupted') && <NoticePill error={reason === 'error'}>{outcome}</NoticePill>}
   </section>;
 }, (prev, next) => prev.ctx === next.ctx && prev.segment.turn === next.segment.turn &&
   prev.segment.keys.length === next.segment.keys.length && prev.segment.keys.every((key,i) => key === next.segment.keys[i]));

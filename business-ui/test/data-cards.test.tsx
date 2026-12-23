@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Chart, Table, tableTSV, type LocalState } from '../src/data-cards'
+import { Chart, DataTable, Table, tableStatePatch, tableTSV, type LocalState } from '../src/data-cards'
 import { updateTableState } from '../src/openui-view'
 
 const local: LocalState = { disabled: false, values: {}, update() { assert.fail('render must not mutate card state') } }
@@ -42,6 +42,44 @@ test('expanding a later page retains its first visible record, including a parti
     assert.match(html, /Record-20.*Record-22/)
     assert.doesNotMatch(html, /Record-0</)
   }
+})
+
+test('compact records label every visible field once without duplicating rows, even when the second text field starts on the next page', () => {
+  const rows = Array.from({ length: 6 }, (_, i) => [`工单-${i}`, i === 5 ? '待办' : null, i])
+  const draw = (page: number) => renderToStaticMarkup(<DataTable title="工单" path="jobs" columns={['编号', '状态', '数量']}
+    rows={rows} state={{ 'jobs/page': page }} setState={() => assert.fail('render must not mutate card state')} />)
+  const first = draw(0)
+  assert.equal(first.match(/工单-0/g)?.length, 1)
+  assert.doesNotMatch(first, /工单-5/)
+  assert.match(first, /<tbody.*aria-hidden="true"[^>]*>编号<\/span>工单-0.*>状态<\/span>—.*>数量<\/span>0/)
+  const last = draw(1)
+  assert.match(last, /<tbody.*>编号<\/span>工单-5.*>状态<\/span>待办.*>数量<\/span>5/)
+  assert.doesNotMatch(last, /工单-0/)
+})
+
+test('compact policy distinguishes numeric comparisons from records and accepts explicit overrides', () => {
+  const draw = (row: (string | null)[], compactLayout?: 'list' | 'table') => renderToStaticMarkup(
+    <Table path="jobs" title="工单" columns={['编号', '状态', '进度', '数量']} rows={[row]} compactLayout={compactLayout} local={local} />)
+  const comparison = ['单号甲', '正常', '30%', '1,500']
+  const record = ['单号甲', '正常', '30%', null]
+  assert.doesNotMatch(draw(comparison), /bd-field-name/)
+  assert.doesNotMatch(draw(['单号甲', null, '', '1,500']), /bd-field-name/)
+  assert.match(draw(record), /<tbody.*>状态<\/span>正常/)
+  assert.doesNotMatch(draw(record, 'table'), /bd-field-name/)
+  assert.match(draw(comparison, 'list'), /<tbody.*>进度<\/span>30%.*>数量<\/span>1,500/)
+})
+
+test('sorting a record list resets only its own page, including when another table is on a later page', () => {
+  const state = { 'other/page': 1, 'jobs/page': 1, ...tableStatePatch('jobs/sortChoice', [1, 'desc']) }
+  const rows = Array.from({ length: 6 }, (_, i) => [`工单-${i}`, `组-${i}`])
+  const draw = (path: string) => renderToStaticMarkup(<DataTable path={path} columns={['编号', '分组']} rows={rows}
+    state={state} setState={() => assert.fail('render must not mutate card state')} disabled />)
+  const jobs = draw('jobs')
+  assert.match(jobs, /aria-sort="descending".*<tbody.*工单-5.*工单-4/)
+  assert.doesNotMatch(jobs, /工单-0|<button(?![^>]*disabled)/)
+  const other = draw('other')
+  assert.match(other, /工单-5/)
+  assert.doesNotMatch(other, /工单-4|aria-sort="descending"/)
 })
 
 test('signed subnormal values keep distinct plot positions, labels and selected data after expansion', () => {

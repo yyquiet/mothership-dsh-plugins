@@ -1,3 +1,4 @@
+import { Button } from './basic'
 import * as React from 'react'
 
 type CopyProps = {
@@ -33,12 +34,12 @@ export function Copy({ text, disabled, label = '复制', title = label, buttonTe
     }
   }
   return <span className={`bui-copy${buttonText ? ' bui-copy-labeled' : ''}`}>
-    <button type="button" className={className} aria-label={label} title={status || title} disabled={disabled || busy} onClick={copy}>
+    <Button type="button" className={className} aria-label={label} title={status || title} disabled={disabled || busy} onClick={copy}>
       <svg width={buttonText ? 14 : 16} height={buttonText ? 14 : 16} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {status === success ? <path d="m3.5 10 4.3 4.3L16.5 5.6"/> : <><rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/><path d="M13.5 3.8A2 2 0 0 0 11.6 2.5H4.5a2 2 0 0 0-2 2v7.1a2 2 0 0 0 1.3 1.9"/></>}
       </svg>
       {buttonText && <span>{buttonText}</span>}
-    </button>
+    </Button>
     {!onStatus && <span role="status">{status}</span>}
   </span>
 }

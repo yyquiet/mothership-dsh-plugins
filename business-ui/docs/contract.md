@@ -27,9 +27,11 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 
 - `deliverable`：`file:{seq,index,path}`、`openFile` 和引擎提供的 `FileCard`。用 `<FileCard path={file.path} openFile={openFile}/>` 在业务视图前保留原文件入口，不需跨包导入。旧引擎未提供 `FileCard` 时，依赖该组件的贡献应返回不匹配，保留引擎原文件入口。同路径不同坐标独立。
 - `tool`：必须指定精确 `toolName`。只有配对成功的根调用才会传入 `toolName,callId,phase:'result',block,inspect?`。`block` 为宿主结果，包须再次核对公开引用，不能显示原始参数或借此授权。未匹配时不在业务正文显示调用记录，需要检查时切回原版。
-- 多包同时命中同一来源时不选择任一组件。回合完整、有唯一业务来源且提供 `layout` 时用其包裹整份回答，`children` 包含合法段落和文件；用户消息、等待与中断提示仍由引擎负责。多来源或历史缺头时使用通用布局。定制布局不得遗漏、复制或重新排序 `children`。渲染失败逐层退回通用正文或原版。
+- 多包同时命中同一来源时不选择任一组件。回合完整、有唯一业务来源且提供 `layout` 时用其包裹整份回答，`children` 包含合法段落和文件；用户消息、等待与中断提示仍由引擎负责。多来源或历史缺头时使用通用布局。定制布局可按视觉需要重排同轮 `children`，每个原始块展示一次，保留来源键及动作绑定，不改写宿主历史。渲染失败逐层退回通用正文或原版。
 
 ## 业务视图
+
+`EngineAPI.controls`、`ViewProps.controls` 和 `accessPanel` 的 `controls` 提供同一套 [BusinessControls 1.0](components.md)，只供可信代码使用。依赖该能力的业务包在注册前检查 `api.controls?.version === '1.0'`，旧引擎缺少该能力时保留通用正文。控件不改变注册 API 和动作契约的版本。
 
 `ViewProps.position` 指示当前展示位置：`inline`、`sidebar` 或 `fullscreen`。兼容未提供此字段的引擎时，按 `inline` 处理。业务包可以据此调整预览行数和布局；不要把位置放进来源键或重置用户选择。
 
@@ -46,6 +48,8 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 ## 渲染器与低代码
 
 内置 `native` v1.0：component；`openui` v1.0：configuration。`configuration` 格式为 `{schemaVersion:'1.0', view:string, renderer:'openui',source:string,fields:[{component:'Text', bind:string,label?:string}|{component:'Select',field:string,options:string,required?:boolean,label?:string}|{component:'Textarea'|'Input',field:string,required?:boolean,label?:string}], actions:[{action:string,label:string}]}`。view=definition.viewId，source 是 definition.sourceKinds 中一项；`readablePaths:string[]` 精确允许的点分隔数据路径，输入 field 只能属于动作.fields；options 为 `{value:string,label:string}[]`。配置无表达式、脚本、动态地址或模块。引擎注册先校验字段、组件、路径、动作和版本，渲染器只消费合法配置；配置 required 可加强校验但不能代替动作校验。
+
+受信任的 OpenUI 业务包可在视图定义中提供可选的 `fieldLayout({values, readOnly, children})`。引擎在校验全部绑定后，把开头连续的 Text 字段按 bind 路径整理成显示字符串映射，交给布局组件。其余字段和动作控件保留在 children 中，布局应在可编辑时完整展示 children。无写入来源或没有已授权动作时 readOnly 为真。布局属于受信任代码，不接受模型或 JSON 注入，未提供时沿用默认顺序渲染。
 
 OpenUI 模块 `src/openui.tsx` 导出 `openuiAdapter: RendererAdapter`（`id:'openui',version:'1.0',component:ComponentType<ViewProps>`）和 `registerOpenUI(api)` 返回的 `Fence` 和 `dispose` 接入模型围栏。模型围栏不注入业务动作、工具或数据：用只读的内部注册（`presentationOnly:true`，仅允许 native 且无动作），使用正文来源键与围栏序号区分实例，不依赖原版 fence 插槽。引擎总入口加载 DSH 原生异步分块并调用 registerOpenUI；解析使用本地安全的 OpenUI Lang 字面量子集，不声称完整协议兼容；无工具运行时或遥测依赖。安装使用 `npm ci --ignore-scripts`。
 

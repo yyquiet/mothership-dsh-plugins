@@ -2,6 +2,8 @@
 
 Business UI 不提供业务 Host、登录 SDK 或通用服务调用。业务包独立编译、安装、升级；引擎提供正文布局、浏览器端视图和受控操作协调器。本指南与 [2.0 契约](contract.md) 配合使用。
 
+在写视图前先对照[基础卡片原型](ui-prototype.html)，按[视觉规范与验收](design-system.md)和[组件目录](components.md)选择复用入口。下文的最小示例只演示 API，不是样式模板。可自定义主题、重复标题和卡片层级；基础控件用 `controls`，动作确认仍由引擎负责。
+
 ## 1. 独立建包
 
 建立独立 DSH bundle：`package.json` 声明已验证的 `engines.dsh`、Host 与 client exports，以及 `cordis.patch.yml`。客户端根据实际用到的宿主能力声明 `dsh.client.inject`；**不要声明另一个安装包为客户端模块外部依赖，也不要 require Business UI**。在开发目录 import type `business-ui/src/contract.ts` 中的接口，或者复制该类型声明；编译时不会产生跨包运行时引用。
@@ -28,10 +30,10 @@ const definition: ViewDefinition = {
     return { data: { text: 'Hello' } };
   },
   validateSnapshot: snapshot => typeof snapshot.data.text === 'string',
-  component: ({ snapshot, state, setState }) => <div>
+  component: ({ controls, snapshot, state, setState }) => controls ? <div>
     <p>{String(snapshot?.data.text ?? '')}</p>
-    <button onClick={() => setState({ page: Number(state.page ?? 1) + 1 })}>下一页</button>
-  </div>,
+    <controls.Button type="button" onClick={() => setState({ page: Number(state.page ?? 1) + 1 })}>下一页</controls.Button>
+  </div> : null,
 };
 ```
 
@@ -41,7 +43,7 @@ const definition: ViewDefinition = {
 ctx.slots.inject('business-ui.registry.v2', () => {
   const entry = ctx.slots.entries('shell.overlay').find(e => e.options.id === 'business-ui.engine.v2');
   const api = entry?.component?.businessUI;
-  if (api?.version !== '2.0') return () => {};
+  if (api?.version !== '2.0' || api.controls?.version !== '1.0') return () => {};
   const handle = api.registerView(definition);
   if (!handle) return () => {};
   const off = api.registerContent({

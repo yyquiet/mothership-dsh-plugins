@@ -69,8 +69,8 @@ test('process summarizes only attributable visible roots and separates follow-up
   add('follow','steering',8,{content:[{type:'text',text:'follow up'}]});
   add('next','tool-call',9,{root:{phase:'start',callId:'n',name:'present'}});
   const html = render(['r','duplicate','hidden','bad','failed','interrupted','a','follow','next'].map(ref));
-  assert.match(html,/处理过程 · 已完成 1 步，失败 1 步，已中断 1 步.*first answer.*follow up.*处理过程 · 运行中 1 步.*present/s);
-  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|<details[^>]* open|检查/);
+  assert.match(html,/处理过程 · 已完成 1 步，失败 1 步，已中断 1 步.*first answer.*follow up.*处理过程 · 运行中 1 步/s);
+  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|aria-expanded="true"|检查|<code>present/);
 });
 
 test('one trusted file wraps a complete reply in event order; conflicting or broken extensions preserve the original', () => {
@@ -124,6 +124,25 @@ test('partial Turn navigation, manual retry, sanitized errors and command outcom
   cmd.data.command = {outcome:{kind:'error'}};
   assert.match(html(),/整理失败/);
   assert.doesNotMatch(html(),/已整理会话上下文/);
+});
+
+test('manual compaction uses a notice pill without treating matching assistant text as a host event', () => {
+  const {add,render} = fixture();
+  const cmd = add('cmd','manual-compaction',1,{command:{outcome:null}});
+  const html = () => render([ref('cmd')]);
+  assert.match(html(),/class="bui-notice" data-tone="neutral"><span>正在整理会话上下文…/);
+  cmd.data.command = {outcome:{kind:'error'}};
+  assert.match(html(),/class="bui-notice" data-tone="error".*会话上下文整理失败/);
+  cmd.data.command = {outcome:{kind:'success'}};
+  assert.match(html(),/data-tone="neutral"><span>命令已结束，未生成新的上下文摘要/);
+  cmd.data.compaction = {summary:'not public'};
+  assert.match(html(),/role="status" class="bui-notice" data-tone="neutral"><span>已整理会话上下文/);
+  assert.doesNotMatch(html(),/not public|data-business-assistant|<small/);
+  add('auto','compaction',2,{compaction:{summary:'also private'}});
+  add('text','assistant-step',3,answer('已整理会话上下文'));
+  const message = render([ref('auto'),ref('text')]);
+  assert.match(message,/data-business-assistant.*已整理会话上下文/);
+  assert.doesNotMatch(message,/bui-notice|also private/);
 });
 
 test('ordinary answers group all visible blocks with one copy icon; pending input has no actions', () => {

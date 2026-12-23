@@ -1,8 +1,10 @@
+import { Button } from './basic'
 import React from 'react';
 import { Engine } from './core';
+import { controls } from './controls';
 import type { Instance, StorageFace } from './core';
 import { createAPI, Fullscreen, installStyle, Sidebar } from './ui';
-import type { EngineAPI, ViewDefinition, ViewHandle } from './contract';
+import type { BusinessControls, EngineAPI, ViewDefinition, ViewHandle } from './contract';
 import { Contents } from './contents';
 import { installSpreadsheetPreview } from './spreadsheet-preview';
 import { Boundary, Transcript } from './flow';
@@ -40,6 +42,7 @@ interface Host {
   effect(effect: () => () => void, label?: string): () => void;
 }
 interface Extension {
+  DataTable?: BusinessControls['DataTable'];
   markdownTableView?: ViewDefinition;
   registerOpenUI(api: EngineAPI): {Fence: React.ComponentType<any>; dispose(): void} | null;
 }
@@ -80,7 +83,6 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   try { storage = globalThis.sessionStorage; } catch { /* browser policy */ }
   const engine = new Engine(storage);
   const contents = new Contents();
-  const api = createAPI(engine, contents);
   let Fence: React.ComponentType<any> | undefined;
   let tables: ViewHandle | null = null;
   let stopHeader = () => {};
@@ -175,15 +177,25 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   }
   function Switch() {
     const enabled = React.useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => !!stopFlow);
-    return <button type="button" className="bui-mode" aria-pressed={enabled} aria-label={linked ? 'Business UI 会话显示，本地联调中' : 'Business UI 会话显示'}
+    return <Button type="button" className="bui-mode" aria-pressed={enabled} aria-label={linked ? 'Business UI 会话显示，本地联调中' : 'Business UI 会话显示'}
       title={`工作台会话显示：切换至${enabled ? '原版' : 'Business UI'}`} onClick={() => setMode(!enabled)}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M5 6h6M5 10h4"/></svg>
       <span>{enabled ? 'Business UI' : '原版'}</span>
       {linked && <strong>联调</strong>}
-    </button>;
+    </Button>;
   }
-  const declare = () => {
+  const declare = (extension?: Extension) => {
     if (disposed) return;
+    // Keep the table and export code in the optional data chunk.
+    if (extension?.DataTable && engine.host) engine.host.controls = Object.freeze({ ...controls, DataTable: extension.DataTable });
+    const api = createAPI(engine, contents);
+    if (extension) {
+      try {
+        if (extension.markdownTableView) tables = api.registerView(extension.markdownTableView);
+        const adapter = extension.registerOpenUI(api);
+        if (adapter) { Fence = adapter.Fence; stopExtension = adapter.dispose; }
+      } catch { /* native view fallback */ }
+    }
     const Overlay = Object.assign(({renderSlot}: {renderSlot?: (name: string, owner: object) => React.ReactNode}) => <>{renderSlot?.(REGISTRY_SLOT, {})}<Fullscreen engine={engine}/></>, {businessUI: api});
     Object.defineProperty(Overlay, 'businessUI', { value: api, writable: false, configurable: false });
     stopRegistry = ctx.slots.inject('shell.overlay', () => ctx.slots.register({
@@ -198,15 +210,7 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   };
   // Adapter must be present before declaration callbacks fire, regardless of bundle install order.
   // If the independent chunk cannot load, native views still register; declaration configs fail closed.
-  void loadExtension().then(extension => {
-    if (disposed) return;
-    try {
-      if (extension.markdownTableView) tables = api.registerView(extension.markdownTableView);
-      const adapter = extension.registerOpenUI(api);
-      if (adapter) { Fence = adapter.Fence; stopExtension = adapter.dispose; }
-    } catch { /* native view fallback */ }
-    declare();
-  }, () => declare());
+  void loadExtension().then(declare, () => declare());
   return () => {
     if (disposed) return;
     disposed = true;
