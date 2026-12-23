@@ -212,6 +212,25 @@ test('source loss and stable-call replacement release before a new Card; unmount
   assert.equal(f.released.length,2); assert.equal(f.released[1].reference.ticketId,'TKT-1002');
   f.unmount(); assert.equal(f.released.length,2); f.stop();
 });
+test('native Select and registered confirmation distinguish a recipient named like the current assignee',async()=>{
+  const session={account:{id:'alice',customerId:'customer-a',name:'Alice'},csrfToken:'csrf-a',sessionId:'login-a'};
+  const ticket={id:'TKT-1001',title:'Private fixture',status:'open',version:1,currentAssignee:{id:'alice',name:'Alex'},
+    availableAssignees:[{id:'bob',name:'Alex'}],canTransfer:true};
+  const f=harness({responses:[Response.json(session),Response.json({account:session.account,sessionId:session.sessionId,ticket})]});
+  const source=find(f.render(toolProps()),f.card).props.source;
+  const snapshot=await f.definition.load({source}), draft={reason:'handover'};
+  const tree=f.native({controls:{Button:'button',Label:'label',Textarea:'textarea',Select:'choice'},snapshot,draft,status:'ready',
+    setField:(key,value)=>{draft[key]=value;}});
+  assert.equal(find(tree,'strong').children[0],'[alice] Alex');
+  const choice=find(tree,'choice').props;
+  assert.equal(choice.options[0].label,'[bob] Alex');
+  choice.onValueChange(choice.options[0].value);
+  assert.equal(draft.assigneeId,'bob');
+  const {lines}=f.definition.actions['ticket.transfer'].describe({...snapshot,fields:draft},snapshot);
+  assert(lines.includes('当前处理人：[alice] Alex'));
+  assert(lines.includes('接手人：[bob] Alex'));
+  f.stop();
+});
 test('native confirmation allows editing draft to cancel old confirmation',()=>{
   const f=harness(), edits=[];
   const snapshot={allowedActions:['ticket.transfer'],data:{account:{name:'Alice',id:'alice',customerId:'customer-a'},ticket:{title:'Fixture',status:'open',version:1,currentAssignee:'Alice',availableAssignees:[{value:'bob',label:'Bob'}]}}};

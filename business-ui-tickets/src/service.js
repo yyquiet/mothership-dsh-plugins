@@ -48,8 +48,8 @@ function account(raw) {
 export const sameIdentity = (a, b) => !!a && !!b && a.accountId === b.accountId && a.customerId === b.customerId;
 const identityOf = a => ({ accountId: a.id, customerId: a.customerId });
 function assignee(raw) {
-  if (!object(raw) || !id(raw.id) || !text(raw.name)) fail();
-  return { id: raw.id, name: raw.name };
+  if (!object(raw) || !id(raw.id) || !text(raw.name) || !raw.name.trim()) fail();
+  return { id: raw.id, name: raw.name.trim().replace(/\s+/g, ' ') };
 }
 function ticket(raw, expected) {
   if (!object(raw) || raw.id !== expected || !text(raw.title,1024) || !text(raw.status,64) || !version(raw.version) || typeof raw.canTransfer !== 'boolean' || !Array.isArray(raw.availableAssignees) || raw.availableAssignees.length > 200) fail();
@@ -158,23 +158,52 @@ export function createService(origin, fetcher = globalThis.fetch.bind(globalThis
 }
 
 export function sameSession(a,b) { return sameIdentity(a?.identity,b?.identity) && a.sessionId === b.sessionId && a.csrfToken === b.csrfToken; }
+// Put the ID first so a long name cannot hide it in the collapsed Select.
+// Reserve the prefix even for literal names like "[bob] Alex".
+const assigneePrefix = /^\[([A-Za-z0-9_-]{1,128})\] /;
 export function snapshotOf(value, startedAt) {
   const t = value.ticket;
+  const candidates = t.availableAssignees.filter(a => a.id !== t.currentAssignee.id);
+  const counts = new Map([[t.currentAssignee.name.normalize(), 1]]);
+  for (const person of candidates) {
+    const key = person.name.normalize();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const label = ({ id, name }) => counts.get(name.normalize()) > 1 || assigneePrefix.test(name) ? `[${id}] ${name}` : name;
   return {
     data: { account: { name: value.account.name, id: value.account.id, customerId: value.account.customerId }, ticket: {
-      id: t.id, title: t.example?.title ?? t.title, status: t.status, version: t.version, currentAssignee: t.currentAssignee.name,
+      id: t.id, title: t.example?.title ?? t.title, status: t.status, version: t.version, currentAssignee: label(t.currentAssignee),
       site: t.example?.site ?? '', priority: t.example?.priority ?? '', area: t.example?.area ?? '',
       asset: t.example?.asset ?? '', reporter: t.example?.reporter ?? '', reported: t.example?.reported ?? '',
       deadline: t.example?.deadline ?? '', note: t.example?.note ?? '',
-      availableAssignees: t.availableAssignees.filter(a => a.id !== t.currentAssignee.id).map(a => ({ value: a.id, label: a.name })),
+      availableAssignees: candidates.map(a => ({ value: a.id, label: label(a) })),
     } },
     identity: { ...value.identity, sessionId: value.sessionId }, target: t.id, version: t.version,
     allowedActions: t.canTransfer ? ['ticket.transfer'] : [], expiresAt: startedAt + MAX_AGE_MS,
   };
 }
+function validAssigneeLabel(label, value) {
+  if (typeof label !== 'string') return false;
+  const prefix = assigneePrefix.exec(label);
+  if (prefix && value !== undefined && prefix[1] !== value) return false;
+  const name = prefix ? label.slice(prefix[0].length) : label;
+  return text(name) && name.trim().replace(/\s+/g, ' ') === name;
+}
+function validAssignees({ currentAssignee, availableAssignees }) {
+  if (!validAssigneeLabel(currentAssignee) || !Array.isArray(availableAssignees) || availableAssignees.length > 200) return false;
+  const values = new Set(), labels = new Set([currentAssignee.normalize()]);
+  for (const option of availableAssignees) {
+    if (!id(option?.value) || values.has(option.value) || !validAssigneeLabel(option.label, option.value)) return false;
+    const label = option.label.normalize();
+    if (labels.has(label)) return false;
+    values.add(option.value);
+    labels.add(label);
+  }
+  return true;
+}
 export function checkSnapshot(s) {
   const t = s?.data?.ticket;
-  return !!s && isTicketId(s.target) && id(s.identity?.accountId) && id(s.identity?.customerId) && id(s.identity?.sessionId) && version(s.version) && Number.isFinite(s.expiresAt) && t?.id === s.target && t?.version === s.version && text(s.data.account?.name) && text(t.title,1024) && text(t.status,64) && text(t.currentAssignee) && Array.isArray(t.availableAssignees) && t.availableAssignees.length <= 200 && t.availableAssignees.every(a => id(a?.value) && text(a?.label)) && Array.isArray(s.allowedActions) && s.allowedActions.every(a => a === 'ticket.transfer');
+  return !!s && isTicketId(s.target) && id(s.identity?.accountId) && id(s.identity?.customerId) && id(s.identity?.sessionId) && version(s.version) && Number.isFinite(s.expiresAt) && t?.id === s.target && t?.version === s.version && text(s.data.account?.name) && text(t.title,1024) && text(t.status,64) && validAssignees(t) && Array.isArray(s.allowedActions) && s.allowedActions.every(a => a === 'ticket.transfer');
 }
 export function checkFields(fields,snapshot) {
   return !!fields && Object.keys(fields).length === 2 && snapshot?.allowedActions?.includes('ticket.transfer') && id(fields.assigneeId) && snapshot.data.ticket.availableAssignees.some(a => a.value === fields.assigneeId) && typeof fields.reason === 'string' && fields.reason.length <= 500 && fields.reason.trim().length > 0;

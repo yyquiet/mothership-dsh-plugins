@@ -55,6 +55,52 @@ test('load = service session then ticket, bounded snapshot, token absent from re
   assert(checkFields(confirmation.fields,snapshot)); assert(!checkFields({assigneeId:'alice',reason:'a'},snapshot)); assert(!checkFields({assigneeId:'bob',reason:' '},snapshot)); assert(!checkFields({assigneeId:'bob',reason:'a',target:'TKT-1002'},snapshot));
   for(const req of f.requests) { assert.equal(req.init.credentials,'include'); assert.equal(req.init.cache,'no-store'); assert.equal(req.init.redirect,'error'); assert.equal(req.init.referrerPolicy,'no-referrer'); assert(!req.init.headers.Cookie); assert(!req.init.headers.Authorization); }
 });
+test('same-name recipients keep distinct IDs through selection, frozen confirmation and transfer',async()=>{
+  const f=fixture(), data=detail();
+  data.ticket.availableAssignees.push({id:'other',name:' Bob '},{id:'literal',name:'[bob] Bob'});
+  f.setTicket(()=>json(data));
+  const snapshot=await f.controller.load({source});
+  assert.equal(snapshot.data.ticket.currentAssignee,'Alice');
+  assert.deepEqual(snapshot.data.ticket.availableAssignees,[
+    {value:'bob',label:'[bob] Bob'}, {value:'other',label:'[other] Bob'}, {value:'literal',label:'[literal] [bob] Bob'},
+  ]);
+  for(const native of [false,true]) {
+    const action=createDefinition(f.controller,{},null,native).actions[ACTION];
+    for(const assigneeId of ['bob','other']) {
+      const fields={...confirmation.fields,assigneeId};
+      assert(action.validate(fields,snapshot));
+      assert(action.describe({...confirmation,fields},snapshot).lines.includes(`接手人：[${assigneeId}] Bob`));
+    }
+    assert(!action.validate({...confirmation.fields,assigneeId:'[bob] Bob'},snapshot));
+  }
+  assert.equal((await f.controller.submit(confirmation)).status,'success');
+  assert.equal(JSON.parse(f.requests.at(-1).init.body).assigneeId,'bob');
+});
+
+test('current and next assignees remain distinct at the maximum name and ID lengths',async()=>{
+  const f=fixture(), data=detail(), name='甲'.repeat(256), prefix='a'.repeat(127);
+  const current={id:prefix+'1',name}, next={id:prefix+'2',name};
+  data.ticket.currentAssignee=current;
+  data.ticket.availableAssignees=[current,next];
+  f.setTicket(()=>json(data));
+  const def=createDefinition(f.controller,{}), snapshot=await def.load({source});
+  const fields={...confirmation.fields,assigneeId:next.id};
+  assert(!checkFields({...fields,assigneeId:current.id},snapshot));
+  const {lines}=def.actions[ACTION].describe({...confirmation,fields},snapshot);
+  assert(lines.includes(`当前处理人：[${current.id}] ${name}`));
+  assert(lines.includes(`接手人：[${next.id}] ${name}`));
+  const ticket=snapshot.data.ticket, [option]=ticket.availableAssignees;
+  for(const options of [[option,{...option,label:'Other'}],[{value:'a',label:'Same'},{value:'b',label:'Same'}],
+    [{...option,label:`[wrong] ${name}`}],[{...option,label:option.label+'甲'}]]) {
+    ticket.availableAssignees=options;
+    assert.equal(def.validateSnapshot(snapshot),false);
+  }
+  for(const invalid of [{...next,name:'   '},{...next,name:name+'甲'},{...next,id:next.id+'3'},current]) {
+    data.ticket.availableAssignees=[current,invalid];
+    await assert.rejects(def.load({source}),{code:'INVALID_RESPONSE'});
+  }
+});
+
 test('first login, expiry, explicit logout, ticket-only denial and offline recovery stay distinct',async()=>{
   const f=fixture(), other={...source,id:'call-b'};
   const load=()=>f.controller.load({source});
