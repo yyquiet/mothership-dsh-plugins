@@ -15,6 +15,12 @@ import { dashboardSkill, model } from './model.mjs';
 import { checkChartDownload, checkScrollableTable, exerciseCharts, checkDenseLines } from './charts.mjs';
 import { checkControls } from './controls.mjs';
 import { checkActions } from './actions.mjs';
+import { checkChartEdges } from './chart-edges.mjs';
+import { checkPrototype } from './prototype.mjs';
+import { checkImageCard } from './image-card.mjs';
+import { checkTranscript } from './transcript.mjs';
+import { workbenchUrl } from './streams.mjs';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 const dev = process.argv.includes('--dev');
 const narrow = process.env.BUI_NARROW === '1';
@@ -128,15 +134,8 @@ async function boot(names) {
   writeJSON(join(profile,'package.json'),manifest);
   child = spawn(dsh,['web','--patch',overlay,'--host','127.0.0.1','--port',new URL(app).port,'--no-open',
     '--public-url',app,'--tls-cert',cert,'--tls-key',key,'--trusted-host',new URL(app).host],{cwd:work,env});
-  child.stderr.on('data',data=>process.stderr.write(String(data).replace(/https?:\/\/\S+/g,'[local URL]')));
-  const url = await new Promise((accept,reject)=>{
-    const timeout = setTimeout(()=>reject(Error('DSH did not start')),30000);
-    child.stdout.on('data',data=>{
-      const line = String(data).match(/dsh web: (https:\/\/workbench\.bui\.test:\d+\S*)/);
-      if (line && new URL(line[1]).origin === app) { clearTimeout(timeout); accept(line[1]); }
-    });
-    child.once('exit',code=>{ clearTimeout(timeout); reject(Error(`DSH exited: ${code}`)); });
-  });
+  createInterface({input:child.stderr}).on('line',line=>console.error(line.replace(/https?:\/\/\S+/g,'[local URL]')));
+  const url = await workbenchUrl(child, app);
   page = await browser.newPage();
   page.setDefaultTimeout(12000);
   page.on('pageerror',error=>errors.push(error.message));
@@ -503,6 +502,13 @@ async function exercise() {
   console.log('Charts: PNG pixels, baseline, 80 categories, legend filters and sorting across positions OK');
   await chat('demo-dense');
   await checkDenseLines(page, narrow);
+  await chat('demo-nested');
+  const nested = page.locator('.bui-turn').filter({hasText:'demo-nested'}).locator('[data-business-assistant]:not([data-streaming])');
+  const item = nested.locator('ol[start="10"] li');
+  await item.locator('[data-business-card=openui]').filter({hasText:'嵌套卡片'}).waitFor();
+  await item.locator('strong').filter({hasText:'继续操作'}).waitFor();
+  assert.deepEqual(await nested.locator('a[href="https://example.org/ref"]').allTextContents(),['前文','后文']);
+  assert.doesNotMatch(await nested.innerText(), /root =/);
   await chat('demo-files');
   const delivery = page.locator('.bui-turn').filter({hasText:'demo-files'});
   const deliveryReply = delivery.locator('.bui-reply');
@@ -530,7 +536,14 @@ async function exercise() {
   await processList.getByRole('list').waitFor({state:'hidden'});
   if (process.env.BUI_SHOTS) await delivery.screenshot({path:join(process.env.BUI_SHOTS,'delivery.png')});
   await delivered.getByRole('button',{name:/summary\.xlsx.*打开文件/}).click();
-  await page.locator('[data-excel-preview]').waitFor();
+  // FortuneSheet draws on a canvas. Select A2 and A3 and verify the native formula bar;
+  // an empty grid with NaN row heights still mounts the preview container.
+  const excel = page.locator('[data-excel-preview]');
+  const sheet = excel.locator('.fortune-sheet-container');
+  for (const [y, text] of [[51,'已完成'],[72,'待复核']]) {
+    await sheet.click({position:{x:75,y}});
+    await excel.getByText(text,{exact:true}).first().waitFor();
+  }
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'original.png')});
   await page.locator('[data-sidebar-right-panel] [data-dockkit-tab-close]:visible').click();
   await page.locator('[data-excel-preview]').waitFor({state:'detached'});
@@ -652,7 +665,12 @@ try {
   base = readJSON(join(profile,'package.json'));
   const ws = join(work,'deepseek-harness/default-workspace');
   mkdirSync(ws,{recursive:true});
-  writeFileSync(join(ws,'summary.xlsx'),buildTableXlsx(['项目','件数'],[['已完成',12],['待复核',3]]));
+  const legacy = unzipSync(buildTableXlsx(['项目','件数'],[['已完成',12],['待复核',3]]));
+  const sheetPath = 'xl/worksheets/sheet1.xml';
+  const sheetXml = strFromU8(legacy[sheetPath]).replace(/<sheetFormatPr\b[^>]*\/>/, '');
+  assert.doesNotMatch(sheetXml, /defaultRowHeight/);
+  legacy[sheetPath] = strToU8(sheetXml);
+  writeFileSync(join(ws,'summary.xlsx'),zipSync(legacy));
   writeFileSync(join(ws,'report.txt'),'已完成 12 件，待复核 3 件。\n');
   const chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
     '--no-proxy-server','--host-resolver-rules=MAP workbench.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
@@ -663,6 +681,10 @@ try {
   else {
     await checkControls(browser);
     await checkActions(browser);
+    await checkChartEdges(browser);
+    await checkPrototype(browser);
+    await checkImageCard(browser);
+    await checkTranscript(browser);
     await exercise();
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated Business UI acceptance');

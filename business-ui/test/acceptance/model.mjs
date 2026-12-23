@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
+import { readMessage } from './streams.mjs';
 
 // Local model transport only. DSH owns the real tool execution, history and UI.
 let failedOnce = false;
@@ -10,12 +11,9 @@ export const model = createServer(async (req, res) => {
     return res.writeHead(404).end();
   }
   try {
-    let raw = '';
-    for await (const part of req) {
-      if (raw.length + part.length > 2_000_000) return res.writeHead(413).end();
-      raw += part;
-    }
-    const {messages, model, tools = [], stream, system} = JSON.parse(raw);
+    const body = await readMessage(req);
+    if (body === undefined) return res.writeHead(413).end();
+    const {messages, model, tools = [], stream, system} = body;
     // Resumed sessions can append system-prompt and catalog deltas after user input.
     const last = messages.findLast(({role, content}) => role !== 'system' && (!Array.isArray(content) ||
       content.some(block => block.type === 'text' || block.type === 'tool_result')))?.content;
@@ -59,6 +57,9 @@ export const model = createServer(async (req, res) => {
         '| 工单 | 状态 |', '|---|---|', '| https://example.org/abc | ~~作废~~ |', '',
         '| 计划人数 | 目录 |', '|---|---|', '| 3~5 人，6~8 人 | /home/team@example.org/files |',
       ].join('\n')));
+    } else if (prompt.includes('demo-nested') && names.length) {
+      content.push(text(['[前文][ref]', '', '10. 步骤', '    ```openui', '    root = Text("嵌套卡片")',
+        '    ```', '    **继续操作**', '', '> [ref]: https://example.org/ref', '', '[后文][ref]'].join('\n')));
     } else if (prompt.includes('demo-dense') && names.length) {
       const counts = Array.from({length:40}, (_, i) => i + 1);
       const categories = counts.map(i => 'D' + i);
