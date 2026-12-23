@@ -145,8 +145,19 @@ export const Modal: BusinessControls['Dialog'] = ({ label, className, children, 
   useLayoutEffect(() => {
     const dialog = ref.current!
     try { dialog.showModal() } catch { close.current(); return }
+    // A method="dialog" submission bypasses Radix. Ignore a queued cleanup
+    // event after StrictMode reopens the same node, and never notify on teardown.
+    function nativeClose() {
+      if (dialog.open) return
+      dialog.removeEventListener('close', nativeClose)
+      close.current()
+    }
+    dialog.addEventListener('close', nativeClose)
     dialog.querySelector<HTMLElement>('.bui-sheet-content > [role=listbox] > [aria-selected=true]')?.focus()
-    return () => dialog.close()
+    return () => {
+      dialog.removeEventListener('close', nativeClose)
+      dialog.close()
+    }
   }, [])
   return <Dialog.Root open modal={false} onOpenChange={open => { if (!open) onClose() }}>
     <Dialog.Content asChild aria-label={label} aria-describedby={undefined}

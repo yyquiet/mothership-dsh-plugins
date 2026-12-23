@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { FlowProps } from '../src/flow';
+import type { Node } from '../src/transcript';
 import { mount, ENTRY_ID, REGISTRY_SLOT } from '../src/host';
 import type { EngineAPI, ViewDefinition, ViewHandle } from '../src/contract';
 
 type Disposer = () => void;
 class RegistryFixture {
-  private declared = new Set(['shell.overlay','sidebar.right.pane.tab','tool.call.toolview']);
+  private declared = new Set(['shell.overlay','sidebar.right.pane.tab','tool.call.toolview','conversation.chat.flow','conversation.session.header.utilities']);
   private watchers = new Map<string, Set<{run:()=>Disposer; off?:Disposer}>>();
   private rows = new Map<string, any[]>();
   entries(name:string) { return this.rows.get(name) ?? []; }
@@ -54,4 +58,41 @@ test('chunk load failure still declares native registry; retiring during async l
   let stop=mount(ctx,()=>Promise.reject(new Error('chunk')));await flush();assert.equal(slots.entries('shell.overlay').length,1);stop();
   let resolve!: (value:{registerOpenUI:()=>null})=>void;
   stop=mount(ctx,()=>new Promise(r=>{resolve=r;}));stop();resolve({registerOpenUI:()=>{throw Error('retired');}});await flush();assert.equal(slots.entries('shell.overlay').length,0);
+});
+
+test('a mounted flow follows replacements of the host grouped conversation snapshot', async () => {
+  const slots = new RegistryFixture();
+  let key = 'first';
+  const snapshot = {
+    subscribe:() => () => {},
+    getSnapshot() {
+      const members = [{kind:'node' as const, key}];
+      return {views:{grouped: () => ({groupSource: () => observer({members})})}};
+    },
+  };
+  const stop = mount({
+    slots, sessions:{binding:id => id}, uiConversation:{binding:() => ({snapshot})},
+    sidebarRightTabs:{register:() => () => {}},
+    sidebarRight:{mounted:observer('a'),openTabs:observer([]),openTab(){},close(){},active:() => undefined,isExpanded:() => false},
+    effect:run => run(),
+  }, async () => ({registerOpenUI:() => null}), () => null);
+  try {
+    await flush();
+    const {component:Flow, options} = slots.entries('conversation.chat.flow')[0];
+    const injected = options.inject('a');
+    const node = (id: string): Node => ({key:id, kind:'user', location:{}, anchorSeq:1, visibility:'visible',
+      data:{content:[{type:'text', text:id === 'first' ? '旧消息' : '新消息'}]}});
+    const props: FlowProps = {
+      sessionId:'a', entries:[{kind:'group',key:'group'}], pendingInputs:[],
+      useChat:select => select({nodes:{get:node, source:id => observer(node(id))}}),
+      useSession:select => select({running:false}), useSessionStatus:select => select(new Map()),
+      openFile(){}, loadImage:async () => '', renderFactorySlot:(_, {content}) => content.text,
+    };
+    const render = () => renderToStaticMarkup(<Flow {...props} {...injected}/>);
+    assert.match(render(), /旧消息/);
+    key = 'second';
+    const next = render();
+    assert.match(next, /新消息/);
+    assert.doesNotMatch(next, /旧消息/);
+  } finally { stop(); }
 });

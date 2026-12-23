@@ -33,21 +33,13 @@ export interface Node {
   };
 }
 export interface Nodes { get(key: string): Node | undefined; source(key: string): Observable<Node | undefined> }
-export interface Segment { id: string; turn?: number; keys: string[] }
+export interface Segment { id: string; turn?: number; keys: string[]; outcome?: 'stopped' | 'ended' }
 
-/** Never enumerate nodes.values(): that would include hidden and out-of-window records. */
-export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes): Segment[] {
-  const result: Segment[] = [];
-  const seen = new Set<string>();
+/** The window owns the keys, even before their nodes have loaded or become visible. */
+function candidateKeys(entries: readonly Entry[], groups: Groups | undefined) {
+  const keys = new Set<string>();
   function add({key, groupPart}: Entry) {
-    if ((groupPart && groupPart !== 'response') || seen.has(key)) return;
-    const node = store.get(key);
-    if (!node || node.visibility !== 'visible') return;
-    seen.add(key);
-    const turn = node.location.turn?.turn;
-    const last = result.at(-1);
-    if (turn !== undefined && last?.turn === turn) last.keys.push(key);
-    else result.push({id: key, turn, keys: [key]});
+    if (!groupPart || groupPart === 'response') keys.add(key);
   }
   for (const entry of entries) {
     if (entry.kind === 'node') add(entry);
@@ -56,7 +48,68 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
       for (const member of groups.groupSource(entry.key).getSnapshot()?.members ?? []) add(member);
     }
   }
+  return keys;
+}
+
+function outcomeRole(node: Node) {
+  if (node.kind === 'turn-tail' || node.kind === 'turn-error') return node.kind;
+  if (node.kind === 'assistant-step' && (node.data.status === 'interrupted' || node.data.status === 'aborted')) return 'stopped';
+}
+
+export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes): Segment[] {
+  const result: Segment[] = [];
+  const outcomes = new Map<number, {owner: Segment; tail?: boolean; detailed?: boolean; stopped?: boolean}>();
+  for (const key of candidateKeys(entries, groups)) {
+    const node = store.get(key);
+    if (node?.visibility !== 'visible') continue;
+    const turn = node.location.turn?.turn;
+    const last = result.at(-1);
+    if (turn !== undefined && last?.turn === turn) last.keys.push(key);
+    else result.push({id: key, turn, keys: [key]});
+    const segment = result.at(-1)!;
+    const role = outcomeRole(node);
+    if (turn === undefined) {
+      if (role === 'stopped') segment.outcome = 'stopped';
+      continue;
+    }
+    // A standalone event can split a turn. Prefer its tail, or the last visible segment.
+    let outcome = outcomes.get(turn);
+    if (!outcome) outcomes.set(turn, outcome = {owner:segment});
+    if (!outcome.tail) outcome.owner = segment;
+    if (role === 'turn-tail') outcome.tail = true;
+    if (role === 'turn-error') outcome.detailed = true;
+    if (role === 'stopped') outcome.stopped = true;
+  }
+  for (const {owner, detailed, stopped} of outcomes.values()) {
+    if (!detailed) owner.outcome = stopped ? 'stopped' : 'ended';
+  }
   return result;
+}
+
+// Filter at the individual source, before combine scans the whole window.
+export function select<T, U>(source: Observable<T>, pick: (value: T) => U): Observable<U> {
+  const getSnapshot = () => pick(source.getSnapshot());
+  return {
+    getSnapshot,
+    subscribe(notify) {
+      let last = getSnapshot();
+      return source.subscribe(() => {
+        const next = getSnapshot();
+        if (next === last) return;
+        last = next;
+        notify();
+      });
+    },
+  };
+}
+
+export function placements(entries: readonly Entry[], groups: Groups | undefined, store: Nodes) {
+  // Text deltas stay local; only visibility, grouping and outcome ownership affect siblings.
+  return combine(Array.from(candidateKeys(entries, groups), key => select(store.source(key), node => {
+    if (node?.visibility !== 'visible') return null;
+    const turn = node.location.turn?.turn, role = outcomeRole(node);
+    return role ? `${turn}:${role}` : turn;
+  })));
 }
 
 /** Combine stable keyed sources without making a fresh snapshot on every React read. */

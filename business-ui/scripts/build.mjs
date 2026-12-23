@@ -31,5 +31,5 @@ if (extension !== null) {
   await writeFile(new URL('../client.openui.js', import.meta.url), wrap(extension, { chunk: 'client.openui.js' }));
 }
 const load = coreOnly ? `()=>Promise.reject(new Error('M0 core-only build'))` : `()=>require.async('./client.openui.js')`;
-await writeFile(new URL('../client.js', import.meta.url), wrap(main, {finish: `const core=module.exports;return {name:core.name,inject:core.inject,apply(ctx){ctx.effect(()=>core.mount(ctx,${load},require('@deepseek-ai/dsh-client-ui-primitives').MarkdownText),'Business UI engine')}};`}));
+await writeFile(new URL('../client.js', import.meta.url), wrap(main, {finish: `const core=module.exports;return {name:core.name,inject:core.inject,apply(ctx){ctx.effect(()=>{const primitives=require('@deepseek-ai/dsh-client-ui-primitives');return core.mount(ctx,${load},primitives.MarkdownText,primitives)},'Business UI engine')}};`}));
 console.log(coreOnly ? 'Generated M0 core-only client (no OpenUI); not a release build.' : 'Generated client.js, client.openui.js and THIRD_PARTY_NOTICES.txt.');

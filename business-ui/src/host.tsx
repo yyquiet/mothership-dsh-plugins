@@ -8,6 +8,7 @@ import type { BusinessControls, EngineAPI, ViewDefinition, ViewHandle } from './
 import { Contents } from './contents';
 import { installSpreadsheetPreview } from './spreadsheet-preview';
 import { Boundary, Transcript } from './flow';
+import { MarkdownHostContext, type MarkdownHost } from './markdown';
 import type { FlowProps } from './flow';
 import type { Groups } from './transcript';
 
@@ -76,7 +77,10 @@ function rememberViewport() {
 }
 
 /** No plugin runtime imports: the registration capability is carried by the real slot entry. */
-export function mount(ctx: Host, loadExtension: () => Promise<Extension>, MarkdownText?: React.ComponentType<any>): () => void {
+export function mount(ctx: Host, loadExtension: () => Promise<Extension>, MarkdownText?: React.ComponentType<any>, primitives?: Partial<MarkdownHost>): () => void {
+  const { MarkdownDelegateProvider, useMarkdownDelegate, FenceCodeBlock, FenceMathBlock } = primitives ?? {};
+  const markdownHost = MarkdownDelegateProvider && useMarkdownDelegate && FenceCodeBlock && FenceMathBlock
+    ? { MarkdownDelegateProvider, useMarkdownDelegate, FenceCodeBlock, FenceMathBlock } : undefined;
   let storage: StorageFace | undefined;
   try { storage = globalThis.sessionStorage; } catch { /* browser policy */ }
   const engine = new Engine(storage);
@@ -168,9 +172,15 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     for (const listener of listeners) listener();
     restore?.();
   }
-  function BusinessFlow({groupedChat, ...props}: FlowProps & {groupedChat(): Groups | undefined}) {
+  type BusinessFlowProps = FlowProps & {groupedChat(): Groups | undefined};
+  function BusinessTranscript({groupedChat, ...props}: BusinessFlowProps) {
+    return <MarkdownHostContext.Provider value={markdownHost}>
+      <Transcript {...props} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
+    </MarkdownHostContext.Provider>;
+  }
+  function BusinessFlow(props: BusinessFlowProps) {
     return <Boundary onError={() => queueMicrotask(() => setMode(false))}>
-      <Transcript {...props} key={props.sessionId} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
+      <BusinessTranscript key={props.sessionId} {...props}/>
     </Boundary>;
   }
   function Switch() {

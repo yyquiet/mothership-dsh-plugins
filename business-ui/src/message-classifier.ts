@@ -80,7 +80,7 @@ export function classifyNotice({ kind, data }: Node): { text: string; error?: bo
 export type TableData = { columns: string[]; rows: string[][] }
 type Field = { label: string; value: string; code: boolean }
 type Span = { start: number; end: number }
-export type Card = Span & ({ kind: 'openui'; code: string; closed: boolean; index: number } |
+export type Card = Span & ({ kind: 'openui'; code: string; closed: boolean; index: number; continuation?: string } |
   { kind: 'fields'; fields: Field[] } | { kind: 'table'; table: TableData })
 
 // Preserve links, formatting, ragged rows and large documents in the native renderer.
@@ -152,16 +152,28 @@ export function classifyMarkdown(text: string, enhance: boolean): Card[] {
       else if (current) closed.add(current)
     },
   } }] })
-  function collect(node: (typeof tree)['children'][number]) {
-    const start = node.position!.start.offset!, end = node.position!.end.offset!
+  type Block = (typeof tree)['children'][number]
+  function hasDefinition(node: Block): boolean {
+    return node.type === 'definition' || ((node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') &&
+      node.children.some(hasDefinition))
+  }
+  // Definitions have document scope even when they occur inside a quote or list.
+  // Only the host parses GFM footnotes. Keep potential definitions in its document
+  // regardless of container prefixes (quotes, list markers, or both).
+  const references = tree.children.some(hasDefinition) || (text.includes('[^') && text.includes(']:'))
+  function collect(node: Block, nested = false) {
     if (node.type === 'code' && node.lang?.toLowerCase() === 'openui') {
-      cards.push({ kind: 'openui', start, end, code: node.value, closed: closed.has(node), index: index++ })
+      const { start, end } = node.position!
+      const card: Card = { kind: 'openui', start: start.offset!, end: end.offset!, code: node.value, closed: closed.has(node), index: index++ }
+      // For an in-place fence, subsequent lines repeat quote prefixes and indent
+      // past any opening list markers (including multi-digit ordered markers).
+      if (nested || references) card.continuation = text.slice(card.start - start.column + 1, card.start).replace(/[^>\t ]/g, ' ')
+      cards.push(card)
     } else if (node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') {
-      for (const child of node.children) collect(child)
+      for (const child of node.children) collect(child, true)
     }
   }
-  // Splitting a reference definition from its consumers would break the host's links.
-  const enrich = enhance && !tree.children.some(node => node.type === 'definition') && !/^\s*\[\^/m.test(text)
+  const enrich = enhance && !references
   for (const node of tree.children) {
     if (enrich && (node.type === 'table' || node.type === 'list')) {
       const start = node.position!.start.offset!, end = node.position!.end.offset!

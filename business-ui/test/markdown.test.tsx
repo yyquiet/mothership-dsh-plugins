@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { BodyMarkdown } from '../src/markdown'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { RootContent } from 'mdast'
+import { BodyMarkdown, MarkdownHostContext, type MarkdownHost } from '../src/markdown'
 import { classifyMarkdown, publicMarkdown } from '../src/message-classifier'
 import { registerOpenUI } from '../src/openui'
 import { createAPI } from '../src/ui'
@@ -51,6 +53,90 @@ test('ordinary Markdown, code examples, math and raw HTML stay in the host docum
   const html = renderToStaticMarkup(<BodyMarkdown {...base} text={text} cards={classifyMarkdown(text, true)} />)
   assert.equal(html, renderToStaticMarkup(<Prose text={text} textInteractionSource={false} />))
   assert.equal(publicMarkdown(text), text)
+})
+
+// Parse exactly what crosses the host boundary. Only code nodes are delegated;
+// inspect the parser's own reference and list nodes rather than matching indentation.
+function delegatedMarkdown(text: string, streaming = false) {
+  const nodes: RootContent[] = []
+  const documents: string[] = []
+  const delegate = React.createContext<{ renderCode?: (info: { lang: string; code: string; streaming: boolean }) => React.ReactNode }>({})
+  const host: MarkdownHost = {
+    MarkdownDelegateProvider: ({ renderCode, children }) => <delegate.Provider value={{ renderCode }}>{children}</delegate.Provider>,
+    useMarkdownDelegate: () => React.useContext(delegate),
+    FenceCodeBlock: ({ code }) => <pre>{code}</pre>,
+    FenceMathBlock: ({ code }) => <i>{code}</i>,
+  }
+  function MarkdownText({ text }: { text: string }) {
+    const { renderCode } = React.useContext(delegate)
+    documents.push(text)
+    assert.doesNotMatch(text, /root =|```openui/)
+    function visit(node: RootContent): React.ReactNode {
+      nodes.push(node)
+      if ('children' in node) return node.children.map(visit)
+      if (node.type === 'code') return <React.Fragment key={node.position!.start.offset}>
+        {renderCode?.({ lang: node.lang ?? '', code: node.value, streaming })}
+      </React.Fragment>
+    }
+    return fromMarkdown(text).children.map(visit)
+  }
+  const html = renderToStaticMarkup(<MarkdownHostContext.Provider value={host}>
+    <BodyMarkdown {...base} streaming={streaming} text={text} cards={classifyMarkdown(text, !streaming)} MarkdownText={MarkdownText}
+      Fence={({ index, code }) => {
+        assert.equal(code, 'root = Text("literal")')
+        return <aside>卡片 {index}</aside>
+      }} />
+  </MarkdownHostContext.Provider>)
+  return { html, nodes, documents }
+}
+
+test('references across OpenUI use the original document including nested definitions and competing code blocks', () => {
+  const table = '| 区域 | 数量 |\n|---|---|\n| 东 | 10 |'
+  for (const prefix of ['', '> ', '- ', '> - ']) {
+    const text = ['[前文][r]', example, table, '```bui-card\nbui:0\n```', prefix + '[r]: https://example.org/ref', example, '![后文][r]'].join('\n\n')
+    const { html, nodes } = delegatedMarkdown(text)
+    assert.deepEqual(nodes.filter(node => node.type === 'linkReference' || node.type === 'imageReference').map(node => node.identifier), ['r', 'r'])
+    assert.match(html, /卡片 0.*<pre>bui:0<\/pre>.*卡片 1/s)
+    assert.equal(html.match(/<aside>/g)?.length, 2)
+    assert.equal(publicMarkdown(text), text.replaceAll(example, ''))
+    assert.deepEqual(classifyMarkdown(text.replaceAll(example, ''), true), [])
+  }
+})
+
+test('the host receives footnote references and nested definitions in one document across cards', () => {
+  for (const prefix of ['> ', '- ', '1. ', '> - ']) {
+    const text = ['说明[^a]', example, prefix + '[^a]: foot note'].join('\n\n')
+    const {html, documents} = delegatedMarkdown(text)
+    assert.match(html, /卡片 0/)
+    assert.equal(documents.length, 1)
+    assert.ok(documents[0].startsWith('说明[^a]') && documents[0].endsWith(prefix + '[^a]: foot note'))
+  }
+})
+
+test('nested OpenUI and the following strong paragraph stay in the same ordered list item', () => {
+  const fence = example.replaceAll('\n', '\r\n    ')
+  const text = `10. 步骤\r\n    ${fence}\r\n    **继续操作**\r\n11. 完成`
+  for (const streaming of [true, false]) {
+    const { html, nodes } = delegatedMarkdown(text, streaming)
+    const list = nodes.find(node => node.type === 'list')
+    assert.equal(list?.start, 10)
+    const item = list!.children[0].children
+    assert.deepEqual(item.map(node => node.type), ['paragraph', 'code', 'paragraph'])
+    assert.equal(item[2].type === 'paragraph' && item[2].children[0].type, 'strong')
+    assert.match(html, /卡片 0/)
+    assert.equal(publicMarkdown(text), text.replace(fence, ''))
+  }
+})
+
+test('a fence opening on a nested marker and an incomplete quote never leak program text', () => {
+  const text = ['> 10. ```openui', '>     root = Text("literal")', '>     ```', '>     **下一步**', '', '> ```openui', '> root = Text("private")', '', '结束'].join('\n')
+  for (const streaming of [true, false]) {
+    const { html, nodes } = delegatedMarkdown(text, streaming)
+    assert.match(html, streaming ? /卡片 0.*正在生成/s : /卡片 0.*不完整/s)
+    assert.ok(nodes.some(node => node.type === 'strong'))
+    assert.ok(nodes.some(node => node.type === 'text' && node.value === '结束'))
+    assert.doesNotMatch(html + publicMarkdown(text), /root =|literal|private/)
+  }
 })
 
 test('mixed boundaries preserve order, CRLF, example text and distinct ordinals for identical payloads', () => {

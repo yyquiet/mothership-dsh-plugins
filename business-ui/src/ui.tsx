@@ -23,14 +23,27 @@ function useEngine(engine: Engine, instance: Instance | null) {
   const card = instance ?? unbound;
   useSyncExternalStore(card.subscribe, card.getRevision, card.getRevision);
 }
-function Button({ children, onClick, disabled, primary = false }: {children: ReactNode; onClick(): void; disabled?: boolean; primary?: boolean}) {
-  return <BaseButton type="button" className={`bui-button${primary ? ' bui-primary' : ''}`} disabled={disabled} onClick={onClick}>{children}</BaseButton>;
+type Expansion = Exclude<Position, 'inline'>;
+function Button({ children, onClick, disabled, primary = false, opens }: {children: ReactNode; onClick(): void; disabled?: boolean; primary?: boolean; opens?: Expansion}) {
+  return <BaseButton type="button" className={`bui-button${primary ? ' bui-primary' : ''}`} disabled={disabled} onClick={onClick} data-bui-open={opens}>{children}</BaseButton>;
 }
-class RenderBoundary extends Component<{ children: ReactNode; fallback?: ReactNode; onError?: () => void }, { failed: boolean }> {
+interface BoundaryProps { children: ReactNode; fallback?: ReactNode; retry?: () => void; onError?: () => void; snapshot?: ViewProps['snapshot'] }
+class RenderBoundary extends Component<BoundaryProps, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   componentDidCatch() { this.props.onError?.(); }
-  render() { return this.state.failed ? <><p className="bui-status bui-error">此视图无法显示。请使用原内容或重新查询。</p>{this.props.fallback}</> : this.props.children; }
+  componentDidUpdate(previous: BoundaryProps, previousState: { failed: boolean }) {
+    // Retry a failed renderer on a fresh read, without remounting healthy views.
+    if (previousState.failed && previous.snapshot !== this.props.snapshot) this.setState({failed: false});
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <>
+      <p className="bui-status bui-error">此视图无法显示。请使用原内容或重新查询。</p>
+      {this.props.retry && <Button onClick={this.props.retry}>重新查询</Button>}
+      {this.props.fallback}
+    </>;
+  }
 }
 function ConfirmationPanel({ instance }: {instance: Instance}) {
   const pending = instance.pending;
@@ -75,11 +88,13 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
   const AccessPanel = instance.def.accessPanel;
   const showLoader = !instance.def.presentationOnly && !(isNative && instance.def.ownLoadControl);
   const accessError = instance.status === 'error' || instance.status === 'unauthorized';
+  const showOriginal = !instance.def.presentationOnly && !instance.snapshot;
+  const needsRetry = !instance.def.presentationOnly && (instance.snapshot || (!AccessPanel && !showLoader)) && !instance.refreshing && instance.status !== 'submitting';
   return <>
     {instance.message && (!AccessPanel || !accessError || instance.failedAfterAction) && <p className={`bui-status${accessError ? ' bui-error' : ''}`} role="status">{instance.message}</p>}
     {(instance.snapshot?.identity || AccessPanel) && <div style={instance.snapshot?.identity ? {display:'flex', flexWrap:'wrap', alignItems:'center', justifyContent:'space-between', columnGap:12, marginBottom:8} : undefined}>
       {instance.snapshot?.identity && <p className="bui-status" style={{margin:0}}>当前业务账号：{instance.snapshot.identity.accountId}</p>}
-      {AccessPanel && instance.status !== 'loading' && instance.status !== 'submitting' && <RenderBoundary fallback={<Button onClick={props.refresh}>重新查询</Button>}>
+      {AccessPanel && instance.status !== 'loading' && instance.status !== 'submitting' && <RenderBoundary retry={props.refresh} snapshot={instance.snapshot}>
         <AccessPanel controls={controls} source={props.source} status={props.status} authorized={!!props.snapshot} refresh={props.refresh}/>
       </RenderBoundary>}
     </div>}
@@ -87,22 +102,28 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
     {instance.status === 'submitting' && <p className="bui-status" role="status">正在等待操作结果…</p>}
     {showLoader && !AccessPanel && !instance.snapshot && instance.status !== 'loading' && instance.status !== 'submitting' && <div className="bui-actions"><Button onClick={() => void instance.refresh()}>{instance.status === 'idle' ? '查询 / 建立当前授权' : '重新查询'}</Button></div>}
     {instance.hasUncertainOperation && instance.snapshot && <div className="bui-actions"><Button onClick={() => void instance.recover()} disabled={instance.refreshing || instance.status === 'submitting'}>核对原操作结果</Button></div>}
-    {(isNative || instance.snapshot) && <RenderBoundary key={`${instance.key}:${position}`} fallback={fallback} onError={() => instance.cancel()}>
+    {(isNative || instance.snapshot) && <RenderBoundary key={`${instance.key}:${position}`} snapshot={instance.snapshot} onError={() => instance.cancel()}
+      retry={needsRetry ? props.refresh : undefined} fallback={showOriginal ? undefined : fallback}>
       <Suspense fallback={<p className="bui-status">正在准备视图…</p>}><Renderer {...props}/></Suspense>
     </RenderBoundary>}
-    {!instance.def.presentationOnly && !instance.snapshot && fallback && <div>{fallback}</div>}
+    {showOriginal && fallback && <div>{fallback}</div>}
     <ConfirmationPanel instance={instance}/>
   </>;
 }
-function Surface({ instance, position, fallback, containerRef }: {instance: Instance; position: Position; fallback?: ReactNode; containerRef?: React.Ref<HTMLDivElement>}) {
+function Surface({ instance, position, fallback, containerRef, trigger }: {instance: Instance; position: Position; fallback?: ReactNode; containerRef?: React.Ref<HTMLDivElement>; trigger?: React.RefObject<Expansion>}) {
   const engine = instance.engine;
   const [openError, setOpenError] = useState(false);
   const phone = useCompactNavigation();
-  const open = (where: 'sidebar' | 'fullscreen') => { setOpenError(!engine.expand(instance, where)); };
+  function expandButton(where: Expansion, label: string) {
+    return <Button opens={where} onClick={() => {
+      if (trigger) trigger.current = where;
+      setOpenError(!engine.expand(instance, where));
+    }}>{label}</Button>;
+  }
   return <div className="bui-card" data-business-ui-position={position} data-view-id={instance.def.viewId} ref={containerRef} tabIndex={-1}>
     <header className="bui-head"><span className="bui-title">{instance.def.title}</span><div className="bui-actions">
-      {position === 'inline' && <Button onClick={() => open(phone ? 'fullscreen' : 'sidebar')}>{phone ? '查看详情' : '在右侧栏打开'}</Button>}
-      {(position === 'sidebar' || (position === 'inline' && !phone)) && <Button onClick={() => open('fullscreen')}>全屏</Button>}
+      {position === 'inline' && (phone ? expandButton('fullscreen', '查看详情') : expandButton('sidebar', '在右侧栏打开'))}
+      {(position === 'sidebar' || (position === 'inline' && !phone)) && expandButton('fullscreen', '全屏')}
       {position !== 'inline' && <Button onClick={() => engine.back(instance)}>{phone ? '返回' : position === 'fullscreen' ? '退出全屏' : '收起'}</Button>}
     </div></header>
     <div className="bui-body">{openError && <p className="bui-status bui-error" role="status">无法展开，仍可在原位置使用。</p>}<ViewBody instance={instance} position={position} fallback={fallback}/></div>
@@ -118,7 +139,8 @@ function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engi
   const token = useRef(Symbol('business-ui-inline'));
   const viewport = React.useContext(TranscriptLifetime);
   const location = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLElement | null>(null);
+  // Expansion replaces the inline buttons with a placeholder. Remember the action, not a detached node.
+  const trigger = useRef<Expansion>('sidebar');
   let sourceKey = '';
   try { sourceKey = keyOfSource(source); } catch { /* invalid source falls back */ }
   useLayoutEffect(() => {
@@ -129,7 +151,7 @@ function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engi
       const el = location.current;
       if (!el?.isConnected) { focusConversation(); return; }
       el.scrollIntoView({ block: 'nearest' });
-      (trigger.current?.isConnected ? trigger.current : el.querySelector<HTMLElement>('button') ?? el).focus({ preventScroll: true });
+      (el.querySelector<HTMLElement>(`[data-bui-open="${trigger.current}"]`) ?? el.querySelector<HTMLElement>('[data-bui-open]') ?? el).focus({ preventScroll: true });
     }), viewport);
     // Reacquire only on a new binding, never because the previous binding was revoked.
   }, [engine, reg, sourceKey, engine.session, viewport]);
@@ -148,7 +170,7 @@ function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engi
       {instance.position !== 'inline' && <Button onClick={() => engine.closeExpanded(true)}>返回原卡片</Button>}
     </header>{instance.message && <div className="bui-body" role="status">{instance.message}</div>}
   </div>;
-  return <div onFocusCapture={event => { if (event.target instanceof HTMLElement) trigger.current = event.target; }}><Surface instance={instance} position="inline" fallback={fallback} containerRef={location}/></div>;
+  return <Surface instance={instance} position="inline" fallback={fallback} containerRef={location} trigger={trigger}/>;
 }
 export function createAPI(engine: Engine, contents: Contents): EngineAPI {
   const controls = engine.host?.controls ?? baseControls;

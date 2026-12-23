@@ -25,7 +25,7 @@ function fixture(files: FileRecord[] = []) {
     groups={{groupSource: () => observe({members})}} contents={contents} MarkdownText={({text}) => <p>{text}</p>}
     openFile={()=>{}} loadImage={async()=>''} renderFactorySlot={(_, {content, facts}) => <>
       {content.attachments.map(item => (item as {file?:{name:string}}).file?.name ?? '图片预览')}
-      {content.text}{content.referenceLabels}{facts.skillNames}
+      {content.text}{content.referenceLabels}{(content.text !== '' || content.extraBlocks.length > 0) && facts.skillNames}
     </>}/>);
   return {turn, add, contents, render};
 }
@@ -185,6 +185,46 @@ test('steering stays below running state after a synthetic length notice', () =>
   assert.match(html,/done.*长度上限.*opening.*正在回复.*follow-up/);
 });
 
+test('stopped replies have one outcome even before any public text and without a tail', () => {
+  const {add, turn, render} = fixture();
+  const step = add('a', 'assistant-step', 1, {status:'interrupted', blocks:[{kind:'reasoning', text:'private'}]});
+  add('tail', 'turn-tail', 2, {});
+  const entries = [ref('a'), ref('tail')];
+  for (const [kind, label] of [['aborted', '已停止'], ['interrupted', '已中断']]) {
+    turn.end = {data:{reason:{kind}}};
+    const html = render(entries);
+    assert.deepEqual(html.match(/已停止|已中断/g), [label]);
+    assert.doesNotMatch(html, /private|data-business-assistant|复制/);
+  }
+  turn.end = undefined;
+  step.data = {status:'aborted', blocks:[]};
+  assert.deepEqual(render([ref('a')]).match(/已停止|已中断/g), ['已停止']);
+  step.data = {...answer('部分正文'), status:'interrupted'};
+  turn.end = {data:{reason:{kind:'aborted'}}};
+  const partial = render(entries);
+  assert.match(partial, /部分正文.*已停止/s);
+  assert.equal(partial.match(/bui-notice/g)?.length, 1);
+  add('error', 'turn-error', 2, {code:'INTERRUPTED'});
+  const detailed = render([ref('a'), ref('error'), ref('tail')]);
+  assert.match(detailed, /会话进程退出，回复已中断/);
+  assert.equal(detailed.match(/bui-notice/g)?.length, 1);
+});
+
+test('a split turn reports its outcome once at the tail unless another segment has the detailed error', () => {
+  const {add, turn, render} = fixture();
+  add('step','assistant-step',1,{...answer('部分正文'),status:'interrupted'});
+  add('gap','assistant-step',2,answer('独立事件')).location = {};
+  add('tail','turn-tail',3,{});
+  const entries = ['step','gap','tail'].map(ref);
+  assert.match(render(entries), /独立事件.*已停止/s);
+  turn.end = {data:{reason:{kind:'interrupted'}}};
+  const html = render(entries);
+  assert.match(html, /独立事件.*已中断/s);
+  assert.deepEqual(html.match(/已停止|已中断/g), ['已中断']);
+  add('error','turn-error',1,{code:'INTERRUPTED'});
+  assert.deepEqual(render([ref('error'),...entries]).match(/已停止|已中断/g), ['已中断']);
+});
+
 test('tool-only turns hide nested activity but keep the actual outcome', () => {
   const {add,turn,render} = fixture();
   const child = {phase:'start',callId:'nested',name:'child'};
@@ -199,6 +239,16 @@ test('tool-only turns hide nested activity but keep the actual outcome', () => {
     turn.end = {data:{reason:{kind}}};
     assert.ok(render(entries).includes(message));
   }
+});
+
+test('image-only user messages retain skills when the host skips the text bubble', () => {
+  const {add, render} = fixture();
+  const image = {type:'image', attachment:{name:'photo.png'}};
+  add('user', 'user', 1, {content:[image, image], skillNames:['核对照片']});
+  const html = render([ref('user')]);
+  assert.match(html, /正在加载图片.*正在加载图片.*核对照片/s);
+  assert.equal(html.match(/核对照片/g)?.length, 1);
+  assert.doesNotMatch(html, /复制/);
 });
 
 test('user uploads retain file runs and separate galleries, with one bubble and references', () => {

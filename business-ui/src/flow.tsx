@@ -12,7 +12,7 @@ import { TranscriptLifetime } from './ui';
 import type { CardProps, ContentDefinition, ContentInput } from './contract';
 import { resolveContent } from './contents';
 import type { Contents } from './contents';
-import { combine, project } from './transcript';
+import { combine, placements, project, select } from './transcript';
 import type { Call, Entry, Groups, Node, Nodes, Pending, Segment } from './transcript';
 
 interface Actions {
@@ -73,9 +73,10 @@ function User({message, actions, pending}: {message: Pending; actions: Actions; 
       const referenceLabels = last ? message.referenceLabels : undefined;
       return <React.Fragment key={index}>{actions.renderFactorySlot('conversation.chat.user.content', {
         content: {text:last ? text : '', attachments:items, extraBlocks:[], referenceLabels},
-        loadImage: actions.loadImage, facts: {sessionLabels:referenceLabels, skillNames:last ? message.skillNames : undefined}, interactive: !pending,
+        loadImage: actions.loadImage, facts: {sessionLabels:referenceLabels, skillNames:last && text ? message.skillNames : undefined}, interactive: !pending,
       })}</React.Fragment>;
     })}
+    {!text && !!message.skillNames?.length && <small>技能：{message.skillNames.join('、')}</small>}
     {pending ? <small>正在发送</small> : text.trim() && <Copy text={() => text}/>}
   </div>;
 }
@@ -117,7 +118,6 @@ const MessageCard = memo(function MessageCard({node, ctx}: {node: Node; ctx: Con
           </Boundary>
         </div>;
       })}
-      {status === 'interrupted' && <NoticePill>已停止</NoticePill>}
     </div>
     {copyable && <Copy text={copyable}/>}
   </article>;
@@ -227,8 +227,9 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     deliver(node.anchorSeq);
     let content: ReactNode;
     if (human) content = <User message={data} actions={ctx}/>;
-    else if (kind === 'assistant-step') content = <MessageCard node={node} ctx={ctx}/>;
-    else if (kind === 'tool-call') {
+    else if (kind === 'assistant-step') {
+      content = <MessageCard node={node} ctx={ctx}/>;
+    } else if (kind === 'tool-call') {
       const block = data.root;
       if (!block) continue;
       const step = stepOf(block, turn?.status === 'closed');
@@ -263,8 +264,9 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   }
   const Layout = !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0].layout : undefined;
   if (!Layout) flushReply();
+  // Emit one outcome even when the assistant had no public blocks to render.
   const reason = turn?.end?.data.reason.kind;
-  const outcome = reason === 'aborted' ? '已停止' : reason === 'interrupted' ? '已中断' : reason === 'error' ? '执行失败' : null;
+  const outcome = reason === 'interrupted' ? '已中断' : reason === 'error' ? '执行失败' : reason === 'aborted' || segment.outcome === 'stopped' ? '已停止' : null;
   return <section data-business-turn={segment.turn ?? 'notice'} className="bui-turn" data-chat-turn={segment.turn}
     data-chat-anchor-key={anchor} data-chat-node-key={anchor} data-chat-paging-anchor={anchor ? '' : undefined}>
     {head}
@@ -272,9 +274,10 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     {Layout ? <Boundary key={matches[0].id} fallback={body}>
       <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
     </Boundary> : replies}
-    {outcome && !nodes.some(n => n.kind === 'turn-error' || n.data.status === 'interrupted') && <NoticePill error={reason === 'error'}>{outcome}</NoticePill>}
+    {segment.outcome && outcome && <NoticePill error={reason === 'error'}>{outcome}</NoticePill>}
   </section>;
 }, (prev, next) => prev.ctx === next.ctx && prev.segment.turn === next.segment.turn &&
+  prev.segment.outcome === next.segment.outcome &&
   prev.segment.keys.length === next.segment.keys.length && prev.segment.keys.every((key,i) => key === next.segment.keys[i]));
 
 export function Transcript(props: FlowProps & Services) {
@@ -287,11 +290,12 @@ export function Transcript(props: FlowProps & Services) {
     [contents, groups, MarkdownText, Fence, TableCard, store, definitions, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot]);
   const membership = useMemo(() => combine(entries.flatMap(e => {
     if (e.kind !== 'group' || !groups) return [];
-    const source = groups.groupSource(e.key);
-    return [{subscribe: source.subscribe, getSnapshot: () => source.getSnapshot()?.members}];
+    return [select(groups.groupSource(e.key), group => group?.members)];
   })), [entries, groups]);
   const members = useSyncExternalStore(membership.subscribe, membership.getSnapshot, membership.getSnapshot);
-  const segments = useMemo(() => project(entries, groups, store), [entries, groups, store, members]);
+  const placement = useMemo(() => placements(entries, groups, store), [entries, groups, store, members]);
+  const turns = useSyncExternalStore(placement.subscribe, placement.getSnapshot, placement.getSnapshot);
+  const segments = useMemo(() => project(entries, groups, store), [entries, groups, store, members, turns]);
   const lifetime = React.useRef(false);
   React.useLayoutEffect(() => {
     lifetime.current = true;

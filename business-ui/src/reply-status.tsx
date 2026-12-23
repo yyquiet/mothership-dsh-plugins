@@ -18,22 +18,27 @@ export function statusMessage({ waiting, stage }: { waiting: boolean; stage: Wai
   return '正在回复…'
 }
 
+function runningClock(since?: number) {
+  const now = Date.now()
+  return { start: since && since > 0 && since <= now ? since : now, now }
+}
+
 export function ReplyStatus({ waiting, since }: {
   waiting: boolean
   since?: number
 }) {
-  const [mountedAt] = useState(Date.now)
-  const start = since && since > 0 && since <= mountedAt ? since : mountedAt
-  const [now, setNow] = useState(Date.now)
-  const stage = waiting ? 'normal' : waitStageFor(now - start)
+  const [clock, setClock] = useState(() => waiting ? null : runningClock(since))
+  // Waiting for user input ends the current running interval, including any slow stage.
+  if (waiting !== (clock === null)) setClock(waiting ? null : runningClock())
+  const stage = clock ? waitStageFor(clock.now - clock.start) : 'normal'
 
   useEffect(() => {
-    if (waiting || stage === 'long') return
+    if (!clock || stage === 'long') return
     const threshold = stage === 'normal' ? SLOW_WAIT_MS : LONG_WAIT_MS
-    const delay = Math.max(0, start + threshold - Date.now())
-    const timer = setTimeout(() => setNow(Date.now()), delay)
+    const delay = Math.max(0, clock.start + threshold - Date.now())
+    const timer = setTimeout(() => setClock(runningClock(clock.start)), delay)
     return () => clearTimeout(timer)
-  }, [waiting, stage, start, now])
+  }, [clock, stage])
 
   const text = statusMessage({ waiting, stage })
 

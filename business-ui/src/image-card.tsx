@@ -4,15 +4,17 @@ import React, { useEffect, useRef, useState } from 'react'
 
 type LoadImage = (attachment: unknown) => Promise<string>
 
-function useLoadedUrl(attachment: unknown, load: LoadImage) {
+type LoadedImage = { loading: boolean; url?: string; fail: () => void }
+function useLoadedUrl(attachment: unknown, load: LoadImage, enabled = true): LoadedImage {
   const [result, setResult] = useState<{ attachment: unknown; url?: string }>()
   useEffect(() => {
+    if (!enabled) { setResult(undefined); return }
     let active = true
     load(attachment).then(url => {
       if (active) setResult({ attachment, url })
     }, () => { if (active) setResult({ attachment }) })
     return () => { active = false }
-  }, [attachment, load])
+  }, [attachment, load, enabled])
   const loading = result?.attachment !== attachment
   const url = loading ? undefined : result?.url
   return { loading, url, fail: () => setResult({ attachment }) }
@@ -37,11 +39,7 @@ function Thumb({ attachment, load, number, onOpen }: {
   </Button>
 }
 
-function LightboxImage({ attachment, load, number, onResolved }: {
-  attachment: unknown; load: LoadImage; number: number; onResolved: (url?: string) => void
-}) {
-  const { loading, url, fail } = useLoadedUrl(attachment, load)
-  useEffect(() => { onResolved(url) }, [url, onResolved])
+function LightboxImage({ loading, url, fail, number }: LoadedImage & { number: number }) {
   const alt = `会话图片 ${number}`
   if (loading) return <span className="bui-viewer-status" role="status">正在加载图片…</span>
   if (!url) return <span className="bui-viewer-status" role="status">{alt} 无法加载</span>
@@ -51,7 +49,6 @@ function LightboxImage({ attachment, load, number, onResolved }: {
 export function ImageCard({ attachments, load }: { attachments: unknown[]; load: LoadImage }) {
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [selection, setSelection] = useState<{ index: number; attachment: unknown }>()
-  const [resolvedUrl, setResolvedUrl] = useState<string>()
   const [scale, setScale] = useState(1)
   const [point, setPoint] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
@@ -59,11 +56,11 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
   const count = attachments.length
   const index = selection?.index ?? 0
   const active = !!selection && attachments[index] === selection.attachment
+  const preview = useLoadedUrl(selection?.attachment, load, active)
   const cols = count === 4 ? 2 : Math.min(count, 3)
 
   function close() {
     setSelection(undefined)
-    setResolvedUrl(undefined)
     setDragging(false)
     drag.current = null
   }
@@ -82,7 +79,6 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
   function select(i: number) {
     const next = (i + count) % count
     setSelection({ index: next, attachment: attachments[next] })
-    setResolvedUrl(undefined)
     setScale(1)
     setPoint({ x: 0, y: 0 })
     drag.current = null
@@ -134,7 +130,7 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
           onPointerUp={() => { drag.current = null; setDragging(false) }}
           onLostPointerCapture={() => { drag.current = null; setDragging(false) }}>
           <span className="bui-viewer-canvas" style={{ transform: `translate(${point.x}px, ${point.y}px) scale(${scale})` }}>
-            <LightboxImage attachment={selection.attachment} number={index + 1} load={load} onResolved={setResolvedUrl} />
+            <LightboxImage {...preview} number={index + 1} />
           </span>
         </div>
         <div className="bui-viewer-controls" role="toolbar" aria-label="图片预览控制">
@@ -155,9 +151,9 @@ export function ImageCard({ attachments, load }: { attachments: unknown[]; load:
           <Button type="button" aria-label="放大" title="放大 (+)" disabled={scale >= 4} onClick={() => zoom(scale + 0.5)}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14M7 5v4M5 7h4"/></svg>
           </Button>
-          {resolvedUrl && <>
+          {preview.url && <>
             <span className="bui-viewer-divider" aria-hidden="true" />
-            <a className="bui-viewer-download" href={resolvedUrl} download={`image-${index + 1}`} referrerPolicy="no-referrer" aria-label="下载原图" title="下载原图">
+            <a className="bui-viewer-download" href={preview.url} download={`image-${index + 1}`} referrerPolicy="no-referrer" aria-label="下载原图" title="下载原图">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M8 2.5v7.5m0 0-3-3m3 3 3-3M2.5 11.5v1a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1"/>
               </svg>

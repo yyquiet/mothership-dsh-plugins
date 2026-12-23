@@ -1,29 +1,30 @@
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react'
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 
 // Container queries control density. Only the space available to a top-layer
 // overlay and the input device determine whether to use phone navigation.
 const compactViewport = '(width < 768px), (height < 480px) and (width < 960px)'
+const coarsePointer = '(pointer: coarse)'
 const listeners = new Set<() => void>()
-let phone = false
+let compact = false
+let touchInput = false
 let compactNavigation = false
 let stop: (() => void) | undefined
 
 function observe() {
   const small = window.matchMedia(compactViewport)
-  const coarse = window.matchMedia('(pointer: coarse)')
+  const coarse = window.matchMedia(coarsePointer)
   const touch = window.matchMedia('(any-pointer: coarse)')
   const fine = window.matchMedia('(any-pointer: fine), (hover: hover)')
   let recent: 'touch' | 'pointer' | undefined
   function update() {
     const hybrid = (touch.matches || coarse.matches) && fine.matches
-    const useTouch = hybrid && recent ? recent === 'touch' : coarse.matches
-    const next = small.matches && useTouch
+    touchInput = hybrid && recent ? recent === 'touch' : coarse.matches
     // Never replace a navigation button between pointerdown and click.
     // Hybrid devices use the primary pointer for the persistent toolbar.
-    const compact = small.matches && coarse.matches
-    if (phone === next && compactNavigation === compact) return
-    phone = next
-    compactNavigation = compact
+    const navigation = small.matches && coarse.matches
+    if (compact === small.matches && compactNavigation === navigation) return
+    compact = small.matches
+    compactNavigation = navigation
     listeners.forEach(listener => listener())
   }
   function pointer(event: PointerEvent) {
@@ -53,7 +54,7 @@ function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
-    if (!listeners.size) { stop?.(); stop = undefined; phone = compactNavigation = false }
+    if (!listeners.size) { stop?.(); stop = undefined; compact = touchInput = compactNavigation = false }
   }
 }
 
@@ -66,14 +67,18 @@ export function useCompactNavigation() {
   return useSyncExternalStore(subscribe, () => compactNavigation, () => false)
 }
 
+// A dialog keeps the opening input mode, even across a wide viewport where
+// both modes look alike. Only viewport changes can move the open panel.
 export function usePhone() {
-  return useSyncExternalStore(subscribe, () => phone, () => false)
+  const [touchAtOpen] = useState(() => stop ? touchInput : typeof window !== 'undefined' && window.matchMedia(coarsePointer).matches)
+  const small = useSyncExternalStore(subscribe, () => compact, () => false)
+  return small && touchAtOpen
 }
 
 // Decide at activation, including the first tap on a hybrid device. A sheet
 // already in use must not remount when the keyboard or pointer changes.
 export function sheetAtOpen() {
-  return phone
+  return compact && touchInput
 }
 
 export function useVisibleViewport(ref: RefObject<HTMLDialogElement | null>) {

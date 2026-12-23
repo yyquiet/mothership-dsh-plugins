@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+export async function checkTranscript(browser) {
+  // Playwright's clock affects the entire context. Keep it off the DSH pages.
+  const page = await browser.browser().newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    const url = 'https://transcript.bui.test/';
+    await page.route('**/*', route => route.request().url() === url
+      ? route.fulfill({contentType:'text/html', body:'<main></main>'}) : route.abort());
+    await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
+    await page.goto(url);
+    await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+    const {outputFiles} = await build({
+      bundle:true, write:false, platform:'browser', jsx:'automatic', minify:true,
+      stdin:{loader:'tsx', resolveDir:fileURLToPath(new URL('../../src/',import.meta.url)), contents:`
+        import { useSyncExternalStore } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { Contents } from './contents';
+        import { Transcript } from './flow';
+
+        function cell(value) {
+          const listeners = new Set();
+          let reads = 0;
+          return {
+            get reads() { return reads; },
+            getSnapshot:() => { reads++; return value; },
+            subscribe:fn => { listeners.add(fn); return () => listeners.delete(fn); },
+            set(next) { value = next; for (const fn of listeners) fn(); },
+          };
+        }
+        const files = cell(undefined);
+        const turns = [1,2].map(turn => ({turn,status:'open',data:{source:() => files}}));
+        const entries = ['history','group','late','last'].map(key => ({key, kind:key==='group'?'group':'node'}));
+        const members = cell({members:[{kind:'node', key:'hidden', groupPart:'response'}]});
+        const interaction = cell(new Map([['demo', {pendingInteraction:true}]]));
+        const cells = new Map(['history','hidden','late','last'].map(key => [key, cell(undefined)]));
+        const history = cells.get('history');
+        const nodes = {source:key => cells.get(key), get:key => cells.get(key).getSnapshot()};
+        function update(key, text, turn, visibility='visible') {
+          cells.get(key).set(text === null ? undefined : {
+            key, kind:'assistant-step', visibility, anchorSeq:1, location:{turn:turns[turn - 1]},
+            data:{status:'running',blocks:[{kind:'text',text}]},
+          });
+        }
+        update('history','历史正文',1);
+        update('hidden','非公开',2,'hidden');
+        update('last','末尾',2);
+        window.feed = {update, history, members, interaction};
+        createRoot(document.querySelector('main')).render(<Transcript entries={entries} pendingInputs={[]}
+          sessionId="demo" contents={new Contents()} groups={{groupSource:()=>members}}
+          useChat={select => select({nodes})} useSession={select => select({running:true})}
+          useSessionStatus={select => select(useSyncExternalStore(interaction.subscribe,interaction.getSnapshot))}
+          MarkdownText={({text}) => <p>{text}</p>} />);
+      `},
+    });
+    await page.addScriptTag({content:outputFiles[0].text});
+    const sections = page.locator('[data-business-turn]');
+    const status = page.getByRole('status');
+    await status.getByText('请在输入区处理请求').waitFor();
+    assert.deepEqual(await sections.allTextContents(), ['历史正文','末尾']);
+    await page.evaluate(() => {
+      window.feed.update('hidden','已公开',2);
+      window.feed.update('late','新到达',2);
+    });
+    await page.getByText('新到达').waitFor();
+    assert.deepEqual(await sections.allTextContents(), ['历史正文','已公开新到达末尾']);
+    const reads = await page.evaluate(() => window.feed.history.reads);
+    await page.evaluate(() => window.feed.update('late','继续生成',2));
+    await page.getByText('继续生成').waitFor();
+    assert.equal(await page.evaluate(() => window.feed.history.reads), reads, 'streaming re-read unrelated history');
+    await page.evaluate(() => window.feed.update('late','独立事件',undefined));
+    await page.getByText('独立事件').waitFor();
+    assert.deepEqual(await sections.allTextContents(), ['历史正文','已公开','独立事件','末尾']);
+    await page.evaluate(() => window.feed.update('late','保密',2,'hidden'));
+    await page.getByText('独立事件').waitFor({state:'detached'});
+    assert.deepEqual(await sections.allTextContents(), ['历史正文','已公开末尾']);
+    await page.evaluate(() => window.feed.update('hidden','移至首轮',1));
+    await page.getByText('移至首轮').waitFor();
+    assert.deepEqual(await sections.allTextContents(), ['历史正文移至首轮','末尾']);
+    await page.evaluate(() => window.feed.members.set({members:[]}));
+    await page.getByText('移至首轮').waitFor({state:'detached'});
+    await page.evaluate(() => window.feed.update('last',null));
+    await page.getByText('末尾').waitFor({state:'detached'});
+    assert.deepEqual(await sections.allTextContents(), ['历史正文']);
+
+    await page.clock.fastForward(65_000);
+    await page.evaluate(() => window.feed.interaction.set(new Map()));
+    await status.getByText('正在回复…').waitFor();
+    await page.clock.fastForward(14_999);
+    assert.equal(await status.textContent(), '正在回复…');
+    await page.clock.fastForward(1);
+    await status.getByText('响应较慢，仍在处理中…').waitFor();
+    await page.evaluate(() => window.feed.interaction.set(new Map([['demo',{pendingInteraction:true}]])));
+    await status.getByText('请在输入区处理请求').waitFor();
+    await page.clock.fastForward(65_000);
+    await page.evaluate(() => window.feed.interaction.set(new Map()));
+    await status.getByText('正在回复…').waitFor();
+    await page.clock.fastForward(60_000);
+    await status.getByText('已等待较长时间，仍在处理中…').waitFor();
+    console.log('Transcript: keyed visibility, turn regrouping, streaming isolation and response timing OK');
+  } finally { await page.close(); }
+}
