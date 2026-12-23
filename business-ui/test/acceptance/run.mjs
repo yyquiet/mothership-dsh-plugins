@@ -102,6 +102,10 @@ function pack() {
   mkdirSync(installed,{recursive:true});
   run('tar',['-xzf',archive,'--strip-components=1','-C',installed]);
   assert.equal(readJSON(join(installed,'package.json')).name,engine);
+  const notices = readFileSync(join(installed,'THIRD_PARTY_NOTICES.txt'),'utf8');
+  for (const pkg of ['fflate', 'micromark', 'mdast-util-from-markdown', '@radix-ui/react-primitive']) {
+    assert.ok(notices.includes('\n' + pkg + '@'), `Missing bundled license for ${pkg}`);
+  }
   base.dependencies[engine] = `file:${archive}`;
   const digest = hash(archive);
   console.log('archive OK:',engine,digest);

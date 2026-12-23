@@ -59,12 +59,12 @@
 ```sh
 npm ci --ignore-scripts
 npm run typecheck
-npm test
 npm run build
+npm test
 npm pack --dry-run
 ```
 
-`npm test` 使用 Node 测试运行器和 tsx，检查实例、来源隔离、确认、恢复、低代码校验、注册释放以及渲染器。构建使用 esbuild 将核心和 OpenUI 分块分别封装为 DSH 原生 classic module；React、React DOM 和 Markdown 组件由宿主提供；围栏边界按打包进客户端的 CommonMark 与数学语法解析。`npm run build -- --core-only` 仅用于调试核心模块，不是完整发布制品。在仓库中按[引擎验收](docs/acceptance.md)准备真实 DSH Web 和 Chrome 环境，再依次运行桌面与窄屏测试（共用回环端口 `18632`）：
+`npm test` 使用 Node 测试运行器和 tsx，检查实例、来源隔离、确认、恢复、低代码校验、注册释放和渲染器，并比对隔离构建与当前客户端和许可清单。修改源码后先完整构建，再运行测试。构建使用 esbuild 将核心和 OpenUI 分块分别封装为 DSH 原生 classic module；React、React DOM 和 Markdown 组件由宿主提供；围栏边界按打包进客户端的 CommonMark 与数学语法解析。`npm run build -- --core-only` 仅用于调试核心模块，不是完整发布制品。在仓库中按[引擎验收](docs/acceptance.md)准备真实 DSH Web 和 Chrome 环境，再依次运行桌面与窄屏测试（共用回环端口 `18632`）：
 
 ```sh
 node test/acceptance/run.mjs
@@ -97,7 +97,7 @@ npm run dev:linked -- --workbench "$WORKBENCH"
 
 ## 分发
 
-使用 `npm run build` 生成 `client.js`、`client.openui.js`，运行 `npm pack --dry-run` 核对文件后执行 `npm pack`。安装包包含 `package.json`、`index.js`、`cordis.patch.yml`、`skills/openui-views/` 下的技能与许可、`docs/openui.md` 组件契约、两个运行客户端文件、源码、构建和联调脚本、README、联调指南、接入契约、视觉规范、组件目录、本地原型及 [组件依赖许可](THIRD_PARTY_NOTICES.txt)。原型仅供开发对照，不由客户端加载。单元测试和隔离工作台需在仓库中运行。请勿提交 `node_modules`、业务凭据、会话数据、日志、测试产物或临时 `.tgz`。
+使用 `npm run build` 生成 `client.js`、`client.openui.js` 和 `THIRD_PARTY_NOTICES.txt`。完整构建从主入口、OpenUI 分块和表格 Worker 的 esbuild 输入收集依赖许可，包含优化时可能移除的模块。缺少许可原文会中止构建。运行 `npm pack --dry-run` 核对文件后执行 `npm pack`。安装包包含 `package.json`、`index.js`、`cordis.patch.yml`、`skills/openui-views/` 下的技能与许可、`docs/openui.md` 组件契约、两个运行客户端文件、源码、构建和联调脚本、README、联调指南、接入契约、视觉规范、组件目录、本地原型及 [组件依赖许可](THIRD_PARTY_NOTICES.txt)。原型仅供开发对照，不由客户端加载。单元测试和隔离工作台需在仓库中运行。请勿提交 `node_modules`、业务凭据、会话数据、日志、测试产物或临时 `.tgz`。
 
 ## 更多文档
 

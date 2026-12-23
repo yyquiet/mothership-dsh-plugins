@@ -1,18 +1,21 @@
 import { build } from 'esbuild';
+import { thirdPartyNotices } from './notices.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const coreOnly = process.argv.includes('--core-only');
+const metafiles = [];
 const bundle = async (entry, options = {}) => {
   const result = await build({
     absWorkingDir: root, entryPoints: [entry], bundle: true, write: false,
     format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic',
     external: ['react', 'react-dom', 'react-dom/*', 'react/jsx-runtime', 'zod', 'zod/*'],
-    minify: true, legalComments: 'inline', ...options,
+    minify: true, metafile: true, legalComments: 'inline', ...options,
   });
   if (result.outputFiles.length !== 1) throw new Error('Expected one self-contained classic script');
+  metafiles.push(result.metafile);
   // Remove whitespace-only lines in the scroll-lock CSS bundled by Radix.
   return result.outputFiles[0].text.replace(/^[ \t]+$/gm, '');
 };
@@ -22,7 +25,11 @@ const main = await bundle('src/host.tsx', { define: {
   __BUI_SPREADSHEET_WORKER__: JSON.stringify(spreadsheetWorker),
 } });
 const extension = coreOnly ? null : await bundle('src/openui.tsx');
-if (extension !== null) await writeFile(new URL('../client.openui.js', import.meta.url), wrap(extension, { chunk: 'client.openui.js' }));
+if (extension !== null) {
+  const notices = await thirdPartyNotices(root, metafiles);
+  await writeFile(new URL('../THIRD_PARTY_NOTICES.txt', import.meta.url), notices);
+  await writeFile(new URL('../client.openui.js', import.meta.url), wrap(extension, { chunk: 'client.openui.js' }));
+}
 const load = coreOnly ? `()=>Promise.reject(new Error('M0 core-only build'))` : `()=>require.async('./client.openui.js')`;
 await writeFile(new URL('../client.js', import.meta.url), wrap(main, {finish: `const core=module.exports;return {name:core.name,inject:core.inject,apply(ctx){ctx.effect(()=>core.mount(ctx,${load},require('@deepseek-ai/dsh-client-ui-primitives').MarkdownText),'Business UI engine')}};`}));
-console.log(coreOnly ? 'Generated M0 core-only client (no OpenUI); not a release build.' : 'Generated client.js and client.openui.js.');
+console.log(coreOnly ? 'Generated M0 core-only client (no OpenUI); not a release build.' : 'Generated client.js, client.openui.js and THIRD_PARTY_NOTICES.txt.');
