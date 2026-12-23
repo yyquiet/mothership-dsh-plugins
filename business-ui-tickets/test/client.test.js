@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const script = readFileSync(new URL('../client.js',import.meta.url),'utf8');
-function harness({version='2.0',supportsAccessPanel=true,acceptView=true,acceptContent=true,initiallyAvailable=true,responses=[]}={}) {
+function harness({version='2.0',controls={version:'1.0',Button:'button'},supportsAccessPanel=true,acceptView=true,acceptContent=true,initiallyAvailable=true,responses=[]}={}) {
   let module, definition, registered, disposed=0, effects, waiting, release;
   const listeners=new Set(), released=[], requests=[], invalidations=[];
   let hooks=[], cursor=0, layouts=[], observeStore;
@@ -30,7 +30,7 @@ function harness({version='2.0',supportsAccessPanel=true,acceptView=true,acceptC
   const plugin = module.factory(request=>{
     assert.equal(request,'react'); return react;
   });
-  const api={version,supportsAccessPanel,
+  const api={version,controls,supportsAccessPanel,
     registerView(value){
       definition=value;
       if(!acceptView)return null;
@@ -182,7 +182,7 @@ test('late registry declaration, engine withdrawal and reappearance do not dupli
   f.stop(); assert.equal(f.disposed,2); assert.equal(f.registered,undefined); assert.equal(f.listeners.size,0);
 });
 test('incompatible engine or rejected definition never takes over tool content',()=>{
-  for(const f of [harness({version:'1.0'}),harness({supportsAccessPanel:false}),harness({acceptView:false})]) {
+  for(const f of [harness({version:'1.0'}),harness({controls:null}),harness({supportsAccessPanel:false}),harness({acceptView:false})]) {
     assert.equal(f.registered,undefined); assert.equal(f.listeners.size,0); f.stop();
   }
 });
@@ -215,9 +215,10 @@ test('source loss and stable-call replacement release before a new Card; unmount
 test('native confirmation allows editing draft to cancel old confirmation',()=>{
   const f=harness(), edits=[];
   const snapshot={allowedActions:['ticket.transfer'],data:{account:{name:'Alice',id:'alice',customerId:'customer-a'},ticket:{title:'Fixture',status:'open',version:1,currentAssignee:'Alice',availableAssignees:[{value:'bob',label:'Bob'}]}}};
-  const tree=f.native({snapshot,draft:{assigneeId:'bob',reason:'Before'},status:'confirming',setField:(...args)=>edits.push(args),requestAction:()=>assert.fail('must not submit')});
+  const tree=f.native({controls:{Button:'button',Label:'label',Textarea:'textarea',Select:'choice'},snapshot,draft:{assigneeId:'bob',reason:'Before'},status:'confirming',setField:(...args)=>edits.push(args),requestAction:()=>assert.fail('must not submit')});
   assert.equal(find(tree,'fieldset').props.disabled,false);
   assert.equal(find(tree,'button').props.disabled,true);
+  assert.equal(find(tree,'choice').props.value,'bob');
   find(tree,'textarea').props.onChange({target:{value:'After'}});
   assert.deepEqual(edits,[['reason','After']]); f.stop();
 });

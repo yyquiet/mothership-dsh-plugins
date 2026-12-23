@@ -206,7 +206,8 @@ export function createDefinition(controller, configuration, component, native = 
     ...(native ? { component } : { configuration }),
     autoLoad:false,
     validateSource, load:controller.load, validateSnapshot:checkSnapshot,
-    readablePaths:['account.name','account.id','account.customerId','ticket.id','ticket.title','ticket.status','ticket.version','ticket.currentAssignee','ticket.availableAssignees'],
+    readablePaths:['account.name','account.id','account.customerId','ticket.id','ticket.title','ticket.status','ticket.version','ticket.currentAssignee','ticket.availableAssignees',
+      'ticket.site','ticket.priority','ticket.area','ticket.asset','ticket.reporter','ticket.reported','ticket.deadline','ticket.note'],
     actions:{ [ACTION]:{ fields:['assigneeId','reason'], validate:checkFields, describe, submit:controller.submit, recover:controller.recover } },
   };
 }

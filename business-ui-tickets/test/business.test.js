@@ -245,3 +245,23 @@ test('OpenUI and native definitions share exact loaders, actions and validation'
   const frozen=openui.actions[ACTION].describe(confirmation,snapshot); assert(frozen.lines.includes('当前处理人：Alice')); assert(frozen.lines.includes('接手人：Bob')); assert(frozen.lines.includes('转派原因：handover'));
   assert(!JSON.stringify(frozen).includes('csrf-a'));
 });
+
+test('maintenance examples require matching service, tenant, ticket number and seeded title', async()=>{
+  const query = async (origin, customerId='customer-a', title='Sample equipment inspection', id='TKT-1001')=>{
+    const value=detail();
+    value.account.customerId=customerId;
+    Object.assign(value.ticket,{title,id});
+    return (await createService(origin,async()=>json(value)).ticket(id)).ticket;
+  };
+  const local='http://tickets.dev.localhost:8788';
+  const sample=await query(local);
+  assert.equal(sample.example.asset,'CNC-A03');
+  assert.equal(sample.currentAssignee.name,'陈佳宁');
+  assert.equal(sample.currentAssignee.id,'alice');
+  assert.equal(sample.availableAssignees[1].id,'bob');
+  for(const other of [await query('https://tickets.example.com'),await query(local,'customer-b'),
+    await query(local,'customer-a','Actual work order'),await query(local,undefined,undefined,'TKT-1002')]) {
+    assert.equal(other.example,undefined);
+    assert.equal(other.currentAssignee.name,'Alice');
+  }
+});

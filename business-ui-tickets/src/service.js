@@ -1,3 +1,4 @@
+import { maintenanceCase, demoName } from './maintenance.js';
 import { isTicketId } from './reference.js';
 
 const MAX_BODY = 256 * 1024;
@@ -124,7 +125,14 @@ export function createService(origin, fetcher = globalThis.fetch.bind(globalThis
       const value = await call(pathFor(ticketId), signal);
       if (!id(value?.sessionId)) fail();
       const user = account(value?.account);
-      return { account: user, identity: identityOf(user), sessionId: value.sessionId, ticket: ticket(value.ticket, ticketId) };
+      const detail = ticket(value.ticket, ticketId);
+      const example = maintenanceCase(base, ticketId, user.customerId, detail.title);
+      if (example) {
+        detail.example = example;
+        user.name = demoName(user);
+        for (const person of [detail.currentAssignee, ...detail.availableAssignees]) person.name = demoName(person);
+      }
+      return { account: user, identity: identityOf(user), sessionId: value.sessionId, ticket: detail };
     },
     async transfer(confirmation, csrfToken, signal) {
       const { identity, target, version: expectedVersion, fields, idempotencyKey } = confirmation;
@@ -154,7 +162,10 @@ export function snapshotOf(value, startedAt) {
   const t = value.ticket;
   return {
     data: { account: { name: value.account.name, id: value.account.id, customerId: value.account.customerId }, ticket: {
-      id: t.id, title: t.title, status: t.status, version: t.version, currentAssignee: t.currentAssignee.name,
+      id: t.id, title: t.example?.title ?? t.title, status: t.status, version: t.version, currentAssignee: t.currentAssignee.name,
+      site: t.example?.site ?? '', priority: t.example?.priority ?? '', area: t.example?.area ?? '',
+      asset: t.example?.asset ?? '', reporter: t.example?.reporter ?? '', reported: t.example?.reported ?? '',
+      deadline: t.example?.deadline ?? '', note: t.example?.note ?? '',
       availableAssignees: t.availableAssignees.filter(a => a.id !== t.currentAssignee.id).map(a => ({ value: a.id, label: a.name })),
     } },
     identity: { ...value.identity, sessionId: value.sessionId }, target: t.id, version: t.version,

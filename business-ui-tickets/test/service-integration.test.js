@@ -36,13 +36,13 @@ test('real service roundtrip: lost write response, original-key recovery, requer
   const controller=createController(service,{invalidate:()=>errCount++});
   await assert.rejects(controller.load({source}),e=>e.code==='UNAUTHENTICATED');
   await login('alice');
-  const before=await controller.load({source}); assert.equal(before.data.ticket.currentAssignee,'Alice');
+  const before=await controller.load({source}); assert.equal(before.data.ticket.currentAssignee,'陈佳宁');
   const fields={assigneeId:'bob',reason:'Authorized integration fixture'}; assert(checkFields(fields,before));
   const confirmation={source,identity:before.identity,target:before.target,version:before.version,actionId:ACTION,fields,idempotencyKey:randomUUID()};
   lost=true;
   assert.equal((await controller.submit(confirmation)).status,'unknown');
   assert.equal((await controller.recover({...confirmation})).status,'success');
-  const after=await controller.load({source}); assert.equal(after.data.ticket.currentAssignee,'Bob'); assert.equal(after.version,before.version+1); assert.equal(writes,1);
+  const after=await controller.load({source}); assert.equal(after.data.ticket.currentAssignee,'周明远'); assert.equal(after.version,before.version+1); assert.equal(writes,1);
   // A service-side login replacement bypassing the UI is still caught before an old confirmation can issue a write.
   await login('bob'); assert.equal((await controller.submit({...confirmation,version:after.version})).status,'unauthorized'); assert.equal(writes,1);
   const readonly=await controller.load({source}); assert.deepEqual(readonly.allowedActions,[]);

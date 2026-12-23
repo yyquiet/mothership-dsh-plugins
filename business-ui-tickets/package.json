@@ -1,12 +1,12 @@
 {
   "name": "@local/business-ui-tickets",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Read-only ticket reference tool and authorized Business UI ticket transfer card",
   "private": true,
   "type": "module",
   "engines": { "dsh": "0.2.2-rc.5", "node": ">=22" },
   "exports": { ".": "./src/host.js", "./client": "./client.js", "./package.json": "./package.json" },
-  "files": ["client.js", "src", "scripts/build.mjs", "test", "cordis.patch.yml", "README.md", "package-lock.json"],
+  "files": ["client.js", "src", "scripts/build.mjs", "test", "docs/recording.md", "cordis.patch.yml", "README.md", "package-lock.json"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-layout"] }
