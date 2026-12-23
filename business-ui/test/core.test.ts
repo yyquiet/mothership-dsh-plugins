@@ -1,3 +1,4 @@
+/// <reference lib="es2024.promise" />
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine } from '../src/core';
@@ -15,6 +16,14 @@ class MemoryStorage {
 const source = (id = 'one', sessionId = 'session-a'): Source => ({kind:'reference',id,context:{sessionId},reference:{id:'object'},writable:true});
 const data = (now: number, version = 1): Snapshot => ({data:{current:'A', choices:[{value:'B', label:'B'}]}, identity:{accountId:'u',customerId:'c'},target:'object',version,expiresAt:now+60000,allowedActions:['change']});
 const next = () => new Promise<void>(r => setTimeout(r,0));
+async function loaded(...instances: NonNullable<ReturnType<Engine['acquire']>>[]) {
+  await Promise.all(instances.map(inst => {
+    if (!inst.refreshing) return;
+    const {promise, resolve} = Promise.withResolvers<void>();
+    const stop = inst.subscribe(() => { if (!inst.refreshing) { stop(); resolve(); } });
+    return promise;
+  }));
+}
 function setup(storage = new MemoryStorage()) {
   let clock = 100000;
   let version = 1;
@@ -35,7 +44,7 @@ function setup(storage = new MemoryStorage()) {
   return {engine,storage,def,advance(ms:number){clock+=ms;}, updateVersion(){version++;},get loads(){return loads;},get submissions(){return submissions;},get recovered(){return recovered;},get request(){return request;},set result(value:ActionResult){result=value;}};
 }
 test('a lost binding retires sidebar confirmation, but switching the entire viewport or remounting does not discard drafts',async()=>{
-  const s = setup(); const {reg,inst} = initialize(s); await next();
+  const s = setup(); const {reg,inst} = initialize(s); await loaded(inst);
   const viewport = {current:true};
   const attach = () => inst.attachInline(Symbol(),()=>{},viewport);
   const detach = attach();
@@ -64,20 +73,20 @@ function initialize(s: ReturnType<typeof setup>, id='one') {
 function edit(inst: NonNullable<ReturnType<Engine['acquire']>>, reason='why') {inst.setField('name','B');inst.setField('reason',reason);inst.requestAction('change');assert.ok(inst.pending);return inst.pending;}
 
 test('duplicate registration, renderer mismatch, source mismatch, and unbound sources fail closed', async()=>{
-  const s=setup();const {reg,inst}=initialize(s);await next();
+  const s=setup();const {reg,inst}=initialize(s);await loaded(inst);
   assert.equal(s.engine.register(s.def),null);
   assert.equal(s.engine.register({...s.def,viewId:'wrong',renderer:{id:'missing',version:'1.0'}}),null);
   assert.equal(s.engine.acquire(reg,source('other','session-b')),null);
   assert.equal(s.engine.acquire(reg,{...source(),kind:'invalid'}),null);
   assert.equal(s.engine.acquire(reg,source()),inst);assert.equal(s.loads,1);
-  const readOnly=s.engine.acquire(reg,{...source('readonly'),writable:false})!;await next();
+  const readOnly=s.engine.acquire(reg,{...source('readonly'),writable:false})!;await loaded(readOnly);
   readOnly.setField('name','B');readOnly.requestAction('change');assert.equal(readOnly.pending,null);assert.deepEqual(readOnly.draft,{});
   s.engine.remove(reg);assert.equal(inst.active,false);assert.equal(s.engine.acquire(reg,source()),null);
   assert.ok(s.engine.register(s.def));
 });
 
 test('instances isolate sources and positions retain state without repeated loads',async()=>{
-  const s=setup();const {reg,inst}=initialize(s);const other=s.engine.acquire(reg,source('two'))!;await next();
+  const s=setup();const {reg,inst}=initialize(s);const other=s.engine.acquire(reg,source('two'))!;await loaded(inst,other);
   inst.setState({page:3,filter:'x'});const pending=edit(inst);
   s.engine.host={openSidebar:()=>true,closeSidebar:()=>{}};
   assert.equal(s.engine.expand(inst,'sidebar'),true);assert.equal(inst.position,'sidebar');
@@ -90,7 +99,7 @@ test('instances isolate sources and positions retain state without repeated load
 });
 
 test('a successful host preview releases fullscreen without reloading, restoring focus or reopening the sidebar', async () => {
-  const s = setup(); const {inst} = initialize(s); await next();
+  const s = setup(); const {inst} = initialize(s); await loaded(inst);
   const state = {query:'尺寸', page:2, selected:130};
   inst.setState(state);
   const snapshot = inst.snapshot;
@@ -116,7 +125,7 @@ test('a successful host preview releases fullscreen without reloading, restoring
 
 test('a stale host preview cannot open over a new view or collapse its replacement', async () => {
   const s = setup(); const {reg, inst} = initialize(s);
-  const other = s.engine.acquire(reg, source('two'))!; await next();
+  const other = s.engine.acquire(reg, source('two'))!; await loaded(inst,other);
   const bind = () => s.engine.bindHostHandoff(inst, () => inst.active && inst.position === 'fullscreen');
   s.engine.expand(inst, 'fullscreen');
   const old = bind();
@@ -139,7 +148,7 @@ test('filter refresh and subsequent access loss update only the bound card', asy
   };
   const {reg, inst} = initialize(s);
   const other = s.engine.acquire(reg, source('two'))!;
-  await next();
+  await loaded(inst,other);
   const globalRevision = s.engine.getRevision(), otherRevision = other.getRevision();
   const updates: string[] = [];
   const unsubscribe = inst.subscribe(() => updates.push(`${inst.status}:${inst.snapshot?.version}`));
@@ -158,7 +167,7 @@ test('filter refresh and subsequent access loss update only the bound card', asy
 });
 
 test('frozen confirmation, edit invalidation, version invalidation, and duplicate submit',async()=>{
-  const s=setup();const {inst}=initialize(s);await next();
+  const s=setup();const {inst}=initialize(s);await loaded(inst);
   const first=edit(inst);inst.setField('reason','new');await inst.confirm(first);assert.equal(s.submissions,0);
   const second=edit(inst,'new');s.updateVersion();await inst.refresh();await inst.confirm(second);assert.equal(s.submissions,0);
   inst.setField('forbidden','ignored');assert.equal(inst.draft.forbidden,undefined);
@@ -167,13 +176,81 @@ test('frozen confirmation, edit invalidation, version invalidation, and duplicat
 });
 
 test('uncertain result persists only receipt key and scope; new engine only queries original receipt',async()=>{
-  const s=setup();const {inst}=initialize(s);await next();s.result={status:'unknown'};await inst.confirm(edit(inst,'private draft'));
+  const s=setup();const {inst}=initialize(s);await loaded(inst);s.result={status:'unknown'};await inst.confirm(edit(inst,'private draft'));
   assert.equal(inst.status,'unknown');assert.equal(inst.snapshot,null);assert.equal(s.submissions,1);assert.equal(s.storage.length,1);
   const value=s.storage.getItem(s.storage.key(0)!)!;assert.ok(!value.includes('private draft'));assert.ok(!value.includes('target'));assert.ok(value.includes('test-key'));
   s.engine.dispose();assert.equal(s.storage.length,1);assert.equal(inst.active,false);
-  const restored=setup(s.storage);const restoredInst=initialize(restored).inst;await next();assert.equal(restoredInst.status,'unknown');
+  const restored=setup(s.storage);const restoredInst=initialize(restored).inst;await loaded(restoredInst);assert.equal(restoredInst.status,'unknown');
   restoredInst.requestAction('change');assert.equal(restoredInst.pending,null);
   await restoredInst.recover();assert.equal(restored.recovered,1);assert.equal(restored.submissions,0);assert.equal(s.storage.length,0);
+});
+
+test('reused source coordinates isolate receipts across targets, not versions', async () => {
+  const first = setup();
+  first.def.load = async () => ({ ...data(100000), target: 'private-order-A' });
+  first.result = { status: 'unknown' };
+  const { inst } = initialize(first);
+  await loaded(inst);
+  await inst.confirm(edit(inst));
+  first.engine.dispose();
+  const key = first.storage.key(0)!;
+  assert.doesNotMatch(key + first.storage.getItem(key), /private-order-A/);
+
+  const second = setup(first.storage);
+  let target = 'private-order-B';
+  second.def.load = async () => ({ ...data(100000, 2), target });
+  const restored = initialize(second).inst;
+  await loaded(restored);
+  await restored.recover();
+  assert.equal(second.recovered, 0);
+  assert.equal(restored.writable, true);
+  await restored.confirm(edit(restored));
+  assert.equal(second.submissions, 1);
+  assert.equal(first.storage.length, 1);
+  target = 'private-order-A';
+  await restored.refresh();
+  assert.equal(restored.status, 'unknown');
+  await restored.recover();
+  assert.equal(second.recovered, 1);
+  assert.equal(first.storage.length, 0);
+});
+
+test('a receipt predating target binding can neither be replayed nor looked up on a guessed target', async () => {
+  const s = setup();
+  const {inst} = initialize(s);
+  s.storage.setItem('business-ui.pending.v1:' + inst.key, JSON.stringify({ identity: data(100000).identity, actionId: 'change', idempotencyKey: 'old' }));
+  await loaded(inst);
+  assert.equal(inst.writable, false);
+  assert.match(inst.message, /业务系统核对/);
+  await inst.recover();
+  assert.equal(s.recovered, 0);
+  assert.equal(s.storage.length, 1);
+});
+
+test('a pending confirmation waits for background validation and is retired on version change', async () => {
+  const s = setup();
+  const same = Promise.withResolvers<Snapshot>();
+  const changed = Promise.withResolvers<Snapshot>();
+  const responses = [Promise.resolve(data(100000)), same.promise, changed.promise];
+  s.def.load = () => responses.shift()!;
+  const {inst} = initialize(s);
+  await loaded(inst);
+  const pending = edit(inst);
+  s.advance(45000); s.engine.tick();
+  assert.equal(inst.refreshing, true);
+  await inst.confirm(pending);
+  assert.equal(s.submissions, 0);
+  same.resolve(data(145000)); await loaded(inst);
+  assert.equal(inst.pending, pending);
+  s.advance(45000); s.engine.tick();
+  changed.resolve(data(190000, 2)); await loaded(inst);
+  assert.equal(inst.pending, null);
+  assert.match(inst.message, /重新核对/);
+  await inst.confirm(pending);
+  assert.equal(s.submissions, 0);
+  s.result = {status:'unknown'};
+  await inst.confirm(edit(inst));
+  assert.equal(s.request?.version, 2);
 });
 
 test('invalidation, context switch, and expiry clear data and ignore late requests',async()=>{
@@ -187,7 +264,7 @@ test('invalidation, context switch, and expiry clear data and ignore late reques
 test('resume hides details and blocks an earlier confirmation until freshly authorized', async () => {
   const s = setup();
   const {inst} = initialize(s);
-  await next();
+  await loaded(inst);
   const pending = edit(inst);
   s.engine.revalidate();
   assert.ok(inst.revalidating);
@@ -204,7 +281,7 @@ test('resume hides details and blocks an earlier confirmation until freshly auth
 test('temporary loss of access and session navigation preserve only the original operation key', async () => {
   const s = setup();
   const {reg, inst} = initialize(s);
-  await next();
+  await loaded(inst);
   s.result = {status:'unknown'};
   await inst.confirm(edit(inst));
   s.engine.invalidate(reg, true);
@@ -213,7 +290,7 @@ test('temporary loss of access and session navigation preserve only the original
   s.engine.setSession('session-b');
   s.engine.setSession('session-a');
   const restored = s.engine.acquire(reg, source())!;
-  await next();
+  await loaded(restored);
   assert.equal(restored.status, 'unknown');
   assert.equal(restored.writable, false);
   await restored.recover();
@@ -225,7 +302,7 @@ test('temporary loss of access and session navigation preserve only the original
 test('duplicate mounts hand off editing and focus without resurrecting a released source', async () => {
   const s = setup();
   const {reg, inst} = initialize(s);
-  await next();
+  await loaded(inst);
   const owner = Symbol(), another = Symbol();
   let focused = '';
   const detach = inst.attachInline(owner, () => { focused = 'owner'; });
@@ -252,14 +329,14 @@ test('offscreen instances expire without polling and access failure clears view 
   let denied = false;
   s.def.load = async () => { if (denied) throw Error('no access'); return data(100000); };
   const {inst} = initialize(s);
-  await next();
+  await loaded(inst);
   inst.setState({query:'sensitive'});
   denied = true;
   await inst.refresh();
   assert.deepEqual(inst.state,{});
   const t = setup();
   const offscreen = initialize(t).inst;
-  await next();
+  await loaded(offscreen);
   offscreen.setState({query:'sensitive'});
   offscreen.inViewport = false;
   t.advance(46000); t.engine.tick();
@@ -285,10 +362,10 @@ test('strict low-code binding, required and option validation, adapter removal a
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,fields:[{component:'Text',bind:'secret'}]}}),false);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,fields:[{component:'Script'} as never]}}),false);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,url:'https://invalid'} as never}),false);
-  const reg=s.engine.register(def)!;assert.ok(reg);const inst=s.engine.acquire(reg,source())!;await next();inst.setField('name','B');inst.requestAction('change');assert.equal(inst.pending,null);edit(inst);stop();assert.equal(inst.active,false);assert.equal(inst.pending,null);assert.equal(s.engine.register(def),null);
+  const reg=s.engine.register(def)!;assert.ok(reg);const inst=s.engine.acquire(reg,source())!;await loaded(inst);inst.setField('name','B');inst.requestAction('change');assert.equal(inst.pending,null);edit(inst);stop();assert.equal(inst.active,false);assert.equal(inst.pending,null);assert.equal(s.engine.register(def),null);
   const replacement=s.engine.register(s.def);assert.ok(replacement);assert.ok(s.engine.acquire(replacement,source()));
 });
 
 test('identity changes invalidate confirmation and no credentials or sensitive return messages enter control status',async()=>{
-  const s=setup();let ident='u';s.def.load=async()=>({...data(100000),identity:{accountId:ident,customerId:'c'}});const{inst}=initialize(s);await next();const p=edit(inst);ident='new';await inst.refresh();await inst.confirm(p);assert.equal(s.submissions,0);assert.deepEqual(inst.draft,{});
+  const s=setup();let ident='u';s.def.load=async()=>({...data(100000),identity:{accountId:ident,customerId:'c'}});const{inst}=initialize(s);await loaded(inst);const p=edit(inst);ident='new';await inst.refresh();await inst.confirm(p);assert.equal(s.submissions,0);assert.deepEqual(inst.draft,{});
 });

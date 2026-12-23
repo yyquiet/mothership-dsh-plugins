@@ -11,7 +11,14 @@ const contextTuple = (c: ContextIdentity) => [c.sessionId, c.workspaceId ?? '', 
 const identityTuple = (i: Identity) => [i.customerId, i.accountId, i.sessionId ?? ''];
 const sameIdentity = (a?: Identity, b?: Identity) => !!a && !!b && eq(identityTuple(a), identityTuple(b));
 const keyOf = (def: ViewDefinition) => JSON.stringify([def.packageId, def.viewId]);
-const sessionKey = (def: ViewDefinition, source: Source) => JSON.stringify([keyOf(def), contextTuple(source.context), source.kind, source.id]);
+const sessionKey = (def: ViewDefinition, source: Source, ...scope: string[]) => JSON.stringify([keyOf(def), contextTuple(source.context), source.kind, source.id, ...scope]);
+// One occurrence can point at different objects over time. Keep their receipts
+// separate without persisting the object ID or tying recovery to its version.
+async function receiptKey(def: ViewDefinition, source: Source, target: string) {
+  const bytes = new TextEncoder().encode(JSON.stringify(target));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return sessionKey(def, source, btoa(String.fromCharCode(...new Uint8Array(digest))));
+}
 const safeIdentity = (i: Identity | undefined) => !!i && typeof i.accountId === 'string' && !!i.accountId && typeof i.customerId === 'string' && !!i.customerId && (i.sessionId === undefined || typeof i.sessionId === 'string');
 const validTarget = (s: Snapshot) => typeof s.target === 'string' && s.target.length > 0 && (typeof s.version === 'string' || (typeof s.version === 'number' && Number.isFinite(s.version)));
 const resultStatuses = new Set(['success', 'rejected', 'conflict', 'unknown', 'unauthorized']);
@@ -247,6 +254,7 @@ export class Instance extends RevisionStore {
   private request?: AbortController;
   private operation?: AbortController;
   private record: PendingRecord | null = null;
+  private recordKey?: string;
   private refreshAt = Infinity;
   private expires = Infinity;
   revalidating = false;
@@ -258,7 +266,8 @@ export class Instance extends RevisionStore {
   get def() { return this.registration.def; }
   get active() { return this.live && this.registration.live && this.source.context.sessionId === this.engine.session; }
   get writable() { return this.active && !this.revalidating && this.source.writable === true && !!this.snapshot && this.engine.clock() < this.expires && !this.record && !this.operation; }
-  get hasUncertainOperation() { return !!this.record; }
+  get refreshing() { return !!this.request; }
+  get hasUncertainOperation() { return !!this.record && !!this.recordKey; }
   updateSource(source: Source) {
     if (eq(source, this.source)) return;
     const referenceChanged = !eq(source.reference, this.source.reference) || source.writable !== this.source.writable;
@@ -288,18 +297,21 @@ export class Instance extends RevisionStore {
     this.revalidating = false;
     this.snapshot = null; this.state = {}; this.draft = {}; this.pending = null; this.expires = Infinity; this.refreshAt = Infinity;
   }
-  private readRecord(snapshot: Snapshot): PendingRecord | null {
+  private readRecord(snapshot: Snapshot, key: string): PendingRecord | null {
     try {
-      const item = this.engine.storage?.getItem(STORAGE_PREFIX + this.key);
+      const item = this.engine.storage?.getItem(STORAGE_PREFIX + key);
       if (!item) return null;
       const r = JSON.parse(item) as PendingRecord;
       if (!safeIdentity(r.identity) || !sameIdentity(r.identity, snapshot.identity) || !safeKey(r.actionId) || !this.def.actions?.[r.actionId] || typeof r.idempotencyKey !== 'string') {
-        this.removeRecord(); return null;
+        this.engine.storage?.removeItem(STORAGE_PREFIX + key); return null;
       }
       return immutable(r);
     } catch { return null; }
   }
-  private removeRecord() { this.record = null; try { this.engine.storage?.removeItem(STORAGE_PREFIX + this.key); } catch { /* unavailable */ } }
+  private removeRecord() {
+    this.record = null;
+    try { this.engine.storage?.removeItem(STORAGE_PREFIX + (this.recordKey ?? this.key)); } catch { /* unavailable */ }
+  }
   async refresh(background = false): Promise<void> {
     if (!this.active || this.operation) return;
     this.request?.abort();
@@ -314,20 +326,32 @@ export class Instance extends RevisionStore {
       if (!next || !next.data || Array.isArray(next.data) || typeof next.data !== 'object' || !this.def.validateSnapshot(next)) throw new Error('Invalid snapshot');
       const actionBearing = !!Object.keys(this.def.actions ?? {}).length;
       if (actionBearing && (!safeIdentity(next.identity) || !validTarget(next) || !Number.isFinite(next.expiresAt) || !Array.isArray(next.allowedActions) || !next.allowedActions.every(id => typeof id === 'string' && Object.hasOwn(this.def.actions!, id)))) throw new Error('Unbound action snapshot');
+      let key = this.recordKey;
+      if (actionBearing && (!key || next.target !== was?.target)) {
+        key = await receiptKey(this.def, this.source, next.target!);
+        if (!this.active || this.request !== request || request.signal.aborted) return;
+      }
       if (next.expiresAt !== undefined && (!Number.isFinite(next.expiresAt) || next.expiresAt <= this.engine.clock())) throw new Error('Expired snapshot');
       if (next.identity && (!safeIdentity(next.identity) || (this.source.context.accountId !== undefined && next.identity.accountId !== this.source.context.accountId) || (this.source.context.customerId !== undefined && next.identity.customerId !== this.source.context.customerId))) throw new Error('Account mismatch');
       if (was && sameIdentity(was.identity, next.identity) && was.target === next.target && typeof was.version === 'number' && typeof next.version === 'number' && next.version < was.version) throw new Error('Stale object version');
+      const confirming = !!this.pending;
       if (was && ((was.identity || next.identity) && !sameIdentity(was.identity, next.identity) || was.target !== next.target)) {
-        this.generation++; this.state = {}; this.draft = {}; this.pending = null; this.removeRecord();
+        this.generation++; this.state = {}; this.draft = {}; this.pending = null;
+        if (!sameIdentity(was.identity, next.identity)) this.removeRecord();
       }
       if (was && (was.version !== next.version || !eq(was.data, next.data) || !eq(was.allowedActions, next.allowedActions))) { this.generation++; this.pending = null; }
       this.revalidating = false;
       this.snapshot = next;
       this.expires = next.expiresAt === undefined ? Infinity : Math.min(next.expiresAt, this.engine.clock() + MAX_AGE);
       this.refreshAt = this.expires === Infinity ? Infinity : Math.max(this.engine.clock() + 1000, Math.min(this.engine.clock() + REFRESH_AGE, this.expires - 5000));
-      this.record = this.readRecord(next);
+      // An older, unbound receipt cannot safely be queried against any object.
+      const unbound = actionBearing ? this.readRecord(next, this.key) : null;
+      this.recordKey = unbound ? undefined : key;
+      this.record = unbound ?? (key ? this.readRecord(next, key) : null);
       this.status = this.record ? 'unknown' : this.pending ? 'confirming' : 'ready';
       this.message = this.record ? publicMessage.unknown : '';
+      if (unbound) this.message = '旧操作缺少目标标识，请在业务系统核对结果，不要重复提交。';
+      else if (confirming && !this.pending && !this.record) this.message = '业务数据或权限已变化，请重新核对后确认。';
     } catch {
       if (!this.active || this.request !== request) return;
       // Any failed authorization/refresh is treated conservatively as inaccessible.
@@ -389,14 +413,14 @@ export class Instance extends RevisionStore {
     if (!action || !s.allowedActions?.includes(p.confirmation.actionId)) return;
     const record = immutable<PendingRecord>({ identity: p.confirmation.identity, actionId: p.confirmation.actionId, idempotencyKey: p.confirmation.idempotencyKey });
     try {
-      if (!this.engine.storage) throw new Error('Storage disabled');
-      this.engine.storage.setItem(STORAGE_PREFIX + this.key, JSON.stringify(record));
+      if (!this.engine.storage || !this.recordKey) throw new Error('Storage disabled');
+      this.engine.storage.setItem(STORAGE_PREFIX + this.recordKey, JSON.stringify(record));
     } catch { this.message = '无法保存操作核对标识，未发送请求。'; this.notify(); return; }
     this.pending = null; this.record = record;
     await this.run(signal => action.submit(p.confirmation, signal));
   }
   async recover(): Promise<void> {
-    if (!this.active || !this.record || this.operation || this.request || !this.snapshot || this.engine.clock() >= this.expires || !sameIdentity(this.record.identity, this.snapshot.identity) || !validTarget(this.snapshot)) return;
+    if (!this.active || !this.recordKey || !this.record || this.operation || this.request || !this.snapshot || this.engine.clock() >= this.expires || !sameIdentity(this.record.identity, this.snapshot.identity) || !validTarget(this.snapshot)) return;
     const action = this.def.actions?.[this.record.actionId];
     if (!action?.recover) { this.message = '当前业务包不支持核对结果。'; this.notify(); return; }
     const ref = immutable<ConfirmationRef>({ ...this.record, sourceId: this.source.id, target: this.snapshot.target! });

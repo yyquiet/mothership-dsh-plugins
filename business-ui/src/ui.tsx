@@ -358,12 +358,21 @@ class RenderBoundary extends Component<{ children: ReactNode; fallback?: ReactNo
 }
 function ConfirmationPanel({ instance }: {instance: Instance}) {
   const pending = instance.pending;
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!pending) return;
+    const frame = requestAnimationFrame(() => {
+      const el = panel.current;
+      if (el) el.scrollIntoView({ block: el.offsetHeight > window.innerHeight / 2 ? 'start' : 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending]);
   if (!pending) return null;
-  return <section className="bui-confirm" role="group" aria-label="确认业务操作" data-business-ui-confirm>
+  return <section ref={panel} className="bui-confirm" role="group" aria-label="确认业务操作" data-business-ui-confirm>
     <h3>{pending.title}</h3>
     {pending.lines.map((line, i) => <p key={i}>{line}</p>)}
-    <p className="bui-status">确认后将提交此处展示的变更。</p>
-    <div className="bui-actions"><Button onClick={() => instance.cancel()}>取消</Button><Button primary onClick={() => void instance.confirm(pending)}>确认提交</Button></div>
+    <p className="bui-status" role="status">{instance.refreshing ? '正在核验业务数据，请稍候…' : '确认后将提交此处展示的变更。'}</p>
+    <div className="bui-actions"><Button onClick={() => instance.cancel()}>取消</Button><Button primary disabled={instance.refreshing || !instance.writable} onClick={() => void instance.confirm(pending)}>确认提交</Button></div>
   </section>;
 }
 function ViewBody({ instance, position, fallback }: {instance: Instance; position: Position; fallback?: ReactNode}) {
@@ -400,7 +409,7 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
     {showLoader && instance.status === 'loading' && <p className="bui-status" role="status">正在查询…</p>}
     {instance.status === 'submitting' && <p className="bui-status" role="status">正在等待操作结果…</p>}
     {showLoader && !AccessPanel && !instance.snapshot && instance.status !== 'loading' && instance.status !== 'submitting' && <div className="bui-actions"><Button onClick={() => void instance.refresh()}>{instance.status === 'idle' ? '查询 / 建立当前授权' : '重新查询'}</Button></div>}
-    {instance.hasUncertainOperation && instance.snapshot && <div className="bui-actions"><Button onClick={() => void instance.recover()} disabled={instance.status === 'submitting'}>核对原操作结果</Button></div>}
+    {instance.hasUncertainOperation && instance.snapshot && <div className="bui-actions"><Button onClick={() => void instance.recover()} disabled={instance.refreshing || instance.status === 'submitting'}>核对原操作结果</Button></div>}
     {(isNative || instance.snapshot) && <RenderBoundary key={`${instance.key}:${position}`} fallback={fallback} onError={() => instance.cancel()}>
       <Suspense fallback={<p className="bui-status">正在准备视图…</p>}><Renderer {...props}/></Suspense>
     </RenderBoundary>}

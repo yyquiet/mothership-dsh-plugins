@@ -45,6 +45,8 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 
 引擎 `0.2.1` 起，`api.supportsAccessPanel` 为真时，可信业务包可提供 `accessPanel({source,status,authorized,refresh})`，在内嵌、侧栏、全屏共用账号与查询操作。`authorized` 仅表示该实例已有通过校验的快照，不代表有写权限。面板替换默认查询按钮和通用读取失败提示，不接收异常或服务响应；提交结果、未知回执和确认仍由引擎展示。无此面板的视图沿用原加载方式。
 
+同一来源可能先后对应多个业务对象。引擎按来源和 `target` 的 SHA-256 指纹分开保存待核对键，版本变化不改变目标。重新授权给对象 B 时不使用或覆盖 A 的键；回到 A 后仍可核对。旧版未绑定目标的记录不能据当前快照推断目标，请到业务系统人工核对。指纹只用于区分对象，不能替代服务端鉴权。
+
 ## 渲染器与低代码
 
 内置 `native` v1.0：component；`openui` v1.0：configuration。`configuration` 格式为 `{schemaVersion:'1.0', view:string, renderer:'openui',source:string,fields:[{component:'Text', bind:string,label?:string}|{component:'Select',field:string,options:string,required?:boolean,label?:string}|{component:'Textarea'|'Input',field:string,required?:boolean,label?:string}], actions:[{action:string,label:string}]}`。view=definition.viewId，source 是 definition.sourceKinds 中一项；`readablePaths:string[]` 精确允许的点分隔数据路径，输入 field 只能属于动作.fields；options 为 `{value:string,label:string}[]`。配置无表达式、脚本、动态地址或模块。引擎注册先校验字段、组件、路径、动作和版本，渲染器只消费合法配置；配置 required 可加强校验但不能代替动作校验。
