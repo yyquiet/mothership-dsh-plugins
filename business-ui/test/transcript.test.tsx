@@ -23,7 +23,10 @@ function fixture(files: FileRecord[] = []) {
     entries={entries} pendingInputs={pending} sessionId="s"
     useChat={select => select({nodes:store})} useSession={select => select({running:pending.length>0})} useSessionStatus={select => select(new Map())}
     groups={{groupSource: () => observe({members})}} contents={contents} MarkdownText={({text}) => <p>{text}</p>}
-    openFile={()=>{}} loadImage={async()=>''} renderFactorySlot={(_,props)=>props.content.text}/>);
+    openFile={()=>{}} loadImage={async()=>''} renderFactorySlot={(_, {content, facts}) => <>
+      {content.attachments.map(item => (item as {file?:{name:string}}).file?.name ?? '图片预览')}
+      {content.text}{content.referenceLabels}{facts.skillNames}
+    </>}/>);
   return {turn, add, contents, render};
 }
 const ref = (key:string): Entry => ({key,kind:'node'});
@@ -196,4 +199,22 @@ test('tool-only turns hide nested activity but keep the actual outcome', () => {
     turn.end = {data:{reason:{kind}}};
     assert.ok(render(entries).includes(message));
   }
+});
+
+test('user uploads retain file runs and separate galleries, with one bubble and references', () => {
+  const {add, render} = fixture();
+  const file = (name:string) => ({type:'file', attachment:{name}});
+  const image = {type:'image', attachment:{name:'picture.png'}};
+  add('user', 'user', 1, {
+    content:[file('first.txt'), image, image, file('second.txt'), file('third.txt'), image, {type:'text', text:'请核对'}],
+    referenceLabels:['原会话'], skillNames:['业务指南'],
+  });
+  const html = render([ref('user')]);
+  assert.match(html, /first.txt.*正在加载图片.*正在加载图片.*second.txt.*third.txt.*正在加载图片.*请核对.*原会话.*业务指南/s);
+  assert.equal(html.match(/data-business-card="images"/g)?.length, 2);
+  for (const token of ['请核对','原会话','业务指南','aria-label="复制"']) assert.equal(html.split(token).length, 2);
+  const pending = render([], [], [{requestId:'p', text:'发送中', attachments:[
+    {type:'image', value:{name:'image.png'}}, {type:'file', value:{name:'file.txt'}}, {type:'image', value:{name:'last.png'}},
+  ]}]);
+  assert.match(pending, /图片预览.*file.txt.*图片预览.*发送中.*正在发送/s);
 });

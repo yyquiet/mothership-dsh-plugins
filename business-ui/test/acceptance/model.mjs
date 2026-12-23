@@ -54,6 +54,11 @@ export const model = createServer(async (req, res) => {
         'details = FilterTable("工序明细", ["工序", "班次", "状态", "件数"], [["冲压","早班","正常",16],["焊接","晚班","异常",12],["组装","晚班","正常",8]], "班次", "状态", "异常", "工序", "件数")',
         'trend = LineChart("五日异常", ["一","二","三","四","五"], [5,7,4,6,3])',
         'byShift = BarChart("班次产量", ["早班","晚班"], [16,20], "horizontal")', '```'].join('\n')));
+    } else if (prompt.includes('demo-upload') && names.length) {
+      content.push(text([
+        '| 工单 | 状态 |', '|---|---|', '| https://example.org/abc | ~~作废~~ |', '',
+        '| 计划人数 | 目录 |', '|---|---|', '| 3~5 人，6~8 人 | /home/team@example.org/files |',
+      ].join('\n')));
     } else if (prompt.includes('demo-dense') && names.length) {
       const counts = Array.from({length:40}, (_, i) => i + 1);
       const categories = counts.map(i => 'D' + i);

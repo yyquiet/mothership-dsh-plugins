@@ -39,22 +39,43 @@ export class Boundary extends React.Component<{ children: ReactNode; fallback?: 
   render() { return this.state.failed ? this.props.fallback ?? null : this.props.children; }
 }
 
+// Pending images already carry host previews. Only persisted, adjacent image
+// attachments share a gallery, with file runs kept in their original positions.
+function userAttachments(message: Pending) {
+  const groups: {gallery: boolean; items: unknown[]; index: number}[] = [];
+  if (message.attachments) {
+    const items = message.attachments.map(({type, value}) => type === 'image'
+      ? {type, image: {preview: {url: value.previewUrl, name: value.name, width: value.width, height: value.height}}}
+      : {type, file: value});
+    groups.push({gallery:false, items, index:0});
+  } else message.content?.forEach(({type, attachment}, index) => {
+    if (!attachment || (type !== 'image' && type !== 'file')) return;
+    const gallery = type === 'image';
+    const item = gallery ? attachment : {type, file:attachment};
+    const last = groups.at(-1);
+    if (last && last.gallery === gallery && last.index + last.items.length === index) last.items.push(item);
+    else groups.push({gallery, items:[item], index});
+  });
+  return groups;
+}
+
 function User({message, actions, pending}: {message: Pending; actions: Actions; pending?: boolean}) {
   const text = message.text ?? message.content?.filter(b => b.type === 'text').map(b => b.text).join('') ?? '';
-  const attachments: unknown[] = [];
-  const images: unknown[] = [];
-  if (message.attachments) for (const {type, value} of message.attachments) {
-    attachments.push(type === 'image' ? {type, image: {preview: {url: value.previewUrl, name: value.name, width: value.width, height: value.height}}} : {type, file: value});
-  } else for (const {type, attachment} of message.content ?? []) {
-    if (type === 'file' && attachment) attachments.push({type, file: attachment});
-    if (type === 'image' && attachment) images.push(attachment);
+  const groups = userAttachments(message);
+  // Place the bubble and references once, after all attachments, as in DSH.
+  if (!groups.length || (groups.at(-1)?.gallery && (text || message.referenceLabels?.length))) {
+    groups.push({gallery:false, items:[], index:-1});
   }
   return <div className="bui-user" data-business-user="" data-text-interaction-exclude="" data-business-pending={pending || undefined}>
-    {images.length > 0 && <ImageCard attachments={images} load={actions.loadImage}/>}
-    {(text || attachments.length || !images.length) ? actions.renderFactorySlot('conversation.chat.user.content', {
-      content: {text, attachments, extraBlocks: [], referenceLabels: message.referenceLabels},
-      loadImage: actions.loadImage, facts: {sessionLabels: message.referenceLabels, skillNames: message.skillNames}, interactive: !pending,
-    }) : null}
+    {groups.map(({gallery, items, index}, i) => {
+      if (gallery) return <ImageCard key={index} attachments={items} load={actions.loadImage}/>;
+      const last = i === groups.length - 1;
+      const referenceLabels = last ? message.referenceLabels : undefined;
+      return <React.Fragment key={index}>{actions.renderFactorySlot('conversation.chat.user.content', {
+        content: {text:last ? text : '', attachments:items, extraBlocks:[], referenceLabels},
+        loadImage: actions.loadImage, facts: {sessionLabels:referenceLabels, skillNames:last ? message.skillNames : undefined}, interactive: !pending,
+      })}</React.Fragment>;
+    })}
     {pending ? <small>正在发送</small> : text.trim() && <Copy text={() => text}/>}
   </div>;
 }

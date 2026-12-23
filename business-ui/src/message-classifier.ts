@@ -1,6 +1,10 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmAutolinkLiteralFromMarkdown } from 'mdast-util-gfm-autolink-literal'
+import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
 import { mathFromMarkdown } from 'mdast-util-math'
+import { gfmAutolinkLiteral } from 'micromark-extension-gfm-autolink-literal'
+import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
 import { gfmTable } from 'micromark-extension-gfm-table'
 import { math } from 'micromark-extension-math'
 import type { Code, List, Table } from 'mdast'
@@ -128,8 +132,10 @@ function fieldsOf(node: List): Field[] | undefined {
   return fields
 }
 
-const extensions = [math(), gfmTable()]
-const nodes = [mathFromMarkdown(), gfmTableFromMarkdown()]
+// Match DSH rc.5: a single tilde is literal. Its mdast autolink version
+// also keeps addresses directly following a path separator as plain text.
+const extensions = [math(), gfmAutolinkLiteral(), gfmStrikethrough({ singleTilde: false }), gfmTable()]
+const nodes = [mathFromMarkdown(), gfmAutolinkLiteralFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()]
 
 /** Keep plain text and streaming Markdown on the host's incremental path. */
 export function classifyMarkdown(text: string, enhance: boolean): Card[] {

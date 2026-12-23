@@ -97,3 +97,24 @@ test('bad and unavailable cards expose no protocol and do not suppress the next 
   assert.doesNotMatch(html + unavailable + publicMarkdown(text), /root =|forbidden|ticket.transfer|Action\(|<button/)
   extension.dispose()
 })
+
+test('GFM literal links and deletions remain native in table headings, cells and field values', () => {
+  for (const rich of ['https://example.org/abc', 'www.example.org', 'team@example.org', '~~作废~~', '地址：www.example.org']) {
+    for (const text of [
+      '| 工单 | 状态 |\n|---|---|\n| A | ' + rich + ' |',
+      '| ' + rich + ' | 状态 |\n|---|---|\n| A | B |',
+      '- 工单：A\n- 状态：' + rich,
+    ]) {
+      assert.deepEqual(classifyMarkdown(text, true), [], text)
+      assert.equal(publicMarkdown(text), text)
+    }
+  }
+  for (const value of ['3~5 人，6~8 人', '~撤销~', '/home/team@example.org/files']) {
+    assert.deepEqual(classifyMarkdown('| 工单 | 状态 |\n|---|---|\n| A | ' + value + ' |', true).map(card => card.kind), ['table'])
+    assert.deepEqual(classifyMarkdown('- 工单：A\n- 状态：' + value, true).map(card => card.kind), ['fields'])
+  }
+  const plain = '| 工单 | 状态 |\n|---|---|\n| A | 1~2 天 |'
+  const mixed = plain + '\n\n' + plain.replace('1~2 天', '~~作废~~') + '\n\n' + example
+  assert.deepEqual(classifyMarkdown(mixed, true).map(card => card.kind), ['table', 'openui'])
+  assert.equal(publicMarkdown(mixed), mixed.replace(example, ''))
+})

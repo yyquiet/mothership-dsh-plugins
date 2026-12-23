@@ -307,6 +307,9 @@ async function exercise() {
     {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}]);
   await chat('demo-upload');
   await users.last().getByText(/notes.txt/).first().waitFor();
+  await users.last().locator('img').nth(1).waitFor();
+  assert.deepEqual(await users.last().locator('img,[title="notes.txt"]').evaluateAll(items =>
+    items.map(item => item.title || item.alt)), ['notes.txt', '会话图片 1', '会话图片 2']);
   const firstImage = button(users.last(),'放大会话图片 1');
   if (narrow) await firstImage.tap();
   else await firstImage.click();
@@ -327,7 +330,22 @@ async function exercise() {
   await viewer.waitFor({state:'hidden'});
   await waitForFocus(firstImage);
   await page.locator('.bui-progress').waitFor({state:'hidden'});
-  console.log('Flow: question, approval rejection, retry, file and image uploads OK');
+  const checkRichTable = async area => {
+    const table = area.locator('table').filter({hasText:'作废'});
+    await table.locator('a[href="https://example.org/abc"]').waitFor();
+    assert.equal(await table.locator('del').innerText(), '作废');
+    const plain = area.locator('table').filter({hasText:'计划人数'});
+    await plain.locator('td').filter({hasText:'3~5 人，6~8 人'}).waitFor();
+    assert.equal(await plain.locator('a,del').count(), 0);
+    if (area === answers) await plain.getByRole('button', {name:'目录'}).waitFor();
+  };
+  await checkRichTable(answers);
+  await mode().click();
+  await native().first().waitFor({state:'attached'});
+  await checkRichTable(page);
+  await mode().click();
+  await checkRichTable(answers);
+  console.log('Flow: question, approval rejection, retry, attachment order and native GFM parity OK');
   await chat('demo-ui');
   await page.getByText('Isolated card',{exact:true}).nth(1).waitFor();
   await page.locator('.bui-progress').waitFor({state:'hidden'});
