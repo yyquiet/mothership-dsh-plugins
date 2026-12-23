@@ -46,8 +46,7 @@ const style = `
 .buws .ws-search input { flex: 1; min-width: 0; height: 32px; padding: 4px 10px; border: 1px solid var(--ws-line); background: var(--bui-bg, Canvas); }
 .buws .ws-search input::placeholder { color: var(--ws-secondary); }
 .buws .ws-toggle { display: flex; align-items: center; min-height: 32px; padding: 4px 10px; gap: 7px; white-space: nowrap; cursor: pointer; border: 1px solid var(--ws-line); border-radius: var(--bui-r-ctrl, 6px); }
-.buws .ws-toggle input { accent-color: var(--ws-accent); width: 15px; height: 15px; margin: 0; }
-.buws .ws-toggle:has(:checked) { color: var(--ws-accent); background: var(--bui-brand-soft); border-color: var(--bui-brand-border); }
+.buws .ws-toggle[data-state=checked] { color: var(--ws-accent); background: var(--bui-brand-soft); border-color: var(--bui-brand-border); }
 .buws .ws-pager { margin-inline-start: auto; }
 .buws .ws-pager > span { margin-inline-end: 4px; white-space: nowrap; }
 .buws .ws-table { position: relative; max-height: var(--ws-limit); overflow: auto; scroll-padding-top: 3em; border: 1px solid var(--ws-line); border-radius: var(--bui-r-panel, 8px); }
@@ -98,7 +97,7 @@ function Result({ row }) {
   </span>;
 }
 
-function InspectionTable({ rows, sheet, selected, select }) {
+function InspectionTable({ Button, rows, sheet, selected, select }) {
   const viewport = React.useRef<HTMLDivElement>(null);
   const current = React.useRef<HTMLTableRowElement>(null);
   React.useLayoutEffect(() => {
@@ -120,9 +119,9 @@ function InspectionTable({ rows, sheet, selected, select }) {
         const active = row.row === selected;
         return <tr key={row.row} ref={active ? current : null} className={active ? 'ws-selected' : undefined}
           onClick={() => select(active ? null : row.row)}>
-          <td><button className="ws-row-button" type="button" aria-pressed={active} aria-label={`查看原表第 ${row.row} 行`}>
+          <td><Button className="ws-row-button" type="button" aria-pressed={active} aria-label={`查看原表第 ${row.row} 行`}>
             {row.row}{active && <span>已选</span>}
-          </button></td>
+          </Button></td>
           <td className="ws-process"><span className="ws-value">{row.process}</span></td>
           <td><div className="ws-compact ws-meta"><span className="ws-value">{row.process}</span></div>
             <span className="ws-value">{row.item}</span>
@@ -136,7 +135,8 @@ function InspectionTable({ rows, sheet, selected, select }) {
   </div>;
 }
 
-function Inspections({ data, state, position, setState, reload, busy, results, resultHeight }) {
+function Inspections({ controls, data, state, position, setState, reload, busy, results, resultHeight }) {
+  const { Button, Input, Checkbox } = controls;
   const { rows, start } = busy ? { rows: [], start: 0 } : visiblePage(data.rows, state, position);
   const first = data.page * LIMITS.page + start + 1;
   const limited = position === 'inline' && data.rows.length > PREVIEW_SIZE;
@@ -146,13 +146,13 @@ function Inspections({ data, state, position, setState, reload, busy, results, r
   return <>
     <div className="ws-bar">
       <form role="search" className="ws-search" onSubmit={event => { event.preventDefault(); filter({ query: draft.trim() }); }}>
-        <input type="search" aria-label="搜索工序、检查项、核对结果、备注或原表行号" placeholder="工序、检查项、结果、备注或行号" maxLength={LIMITS.query}
+        <Input className="ws-query" type="search" aria-label="搜索工序、检查项、核对结果、备注或原表行号" placeholder="工序、检查项、结果、备注或行号" maxLength={LIMITS.query}
           value={draft} onChange={event => setState({ queryDraft: event.target.value })} />
-        <button type="submit" className="ws-control">搜索</button>
+        <Button type="submit" className="ws-control">搜索</Button>
       </form>
       <div className="ws-actions">
-        <label className="ws-toggle"><input type="checkbox" checked={state.abnormal === true} onChange={event => filter({ abnormal: event.target.checked })} />仅异常</label>
-        <button type="button" aria-disabled={!canReset} onClick={() => canReset && filter({ query: '', queryDraft: '', abnormal: false })}>重置筛选</button>
+        <Checkbox className="ws-toggle" checked={state.abnormal === true} onCheckedChange={abnormal => filter({ abnormal })}>仅异常</Checkbox>
+        <Button type="button" aria-disabled={!canReset} onClick={() => canReset && filter({ query: '', queryDraft: '', abnormal: false })}>重置筛选</Button>
       </div>
     </div>
     {state.query && draft.trim() !== state.query && <div className="ws-meta">当前搜索：{state.query}</div>}
@@ -161,23 +161,23 @@ function Inspections({ data, state, position, setState, reload, busy, results, r
         <div className="ws-bar">
           <div className="ws-actions">
             <span role="status">{busy ? '正在更新核对结果…' : <>{data.matched} 项匹配 · {limited && !state.expanded ? '预览 ' : ''}{first}{rows.length > 1 && `–${first + rows.length - 1}`}</>}</span>
-            {limited && <button type="button" aria-expanded={!!state.expanded} aria-disabled={busy} onClick={() => !busy && setState({ expanded: !state.expanded })}>
+            {limited && <Button type="button" aria-expanded={!!state.expanded} aria-disabled={busy} onClick={() => !busy && setState({ expanded: !state.expanded })}>
               {state.expanded ? `仅预览 ${PREVIEW_SIZE} 项` : busy ? '展开本页' : `展开本页 ${data.rows.length} 项`}
-            </button>}
+            </Button>}
           </div>
           {data.pageCount > 1 && <div className="ws-pager">
             {!busy && <span>第 {data.page + 1} / {data.pageCount} 页</span>}
-            <button type="button" disabled={data.page === 0} aria-disabled={busy || data.page === 0} onClick={() => !busy && reload({ page: data.page - 1 })}>上一页</button>
-            <button type="button" disabled={data.page + 1 >= data.pageCount} aria-disabled={busy || data.page + 1 >= data.pageCount} onClick={() => !busy && reload({ page: data.page + 1 })}>下一页</button>
+            <Button type="button" disabled={data.page === 0} aria-disabled={busy || data.page === 0} onClick={() => !busy && reload({ page: data.page - 1 })}>上一页</Button>
+            <Button type="button" disabled={data.page + 1 >= data.pageCount} aria-disabled={busy || data.page + 1 >= data.pageCount} onClick={() => !busy && reload({ page: data.page + 1 })}>下一页</Button>
           </div>}
         </div>
-        <InspectionTable key={`${position}:${data.page}:${!!state.expanded}`} rows={rows} sheet={data.sheet} selected={state.selected} select={selected => setState({ selected })}/>
+        <InspectionTable Button={Button} key={`${position}:${data.page}:${!!state.expanded}`} rows={rows} sheet={data.sheet} selected={state.selected} select={selected => setState({ selected })}/>
       </> : <p role="status" className="ws-empty">{busy ? '正在更新核对结果…' : data.total ? '没有匹配的检查项。请更改关键词或重置筛选。' : '此工作表没有检查项。'}</p>}
     </div>
   </>;
 }
 
-export function WorkSteps({ source, snapshot, state, status, message, setState, refresh, openResource, position = 'inline' }) {
+export function WorkSteps({ controls, source, snapshot, state, status, message, setState, refresh, openResource, position = 'inline' }) {
   const busy = status === 'loading';
   const data = status === 'ready' || (busy && snapshot?.data.kind === 'page') ? snapshot?.data : null;
   const results = React.useRef<HTMLDivElement>(null);
@@ -219,12 +219,14 @@ export function WorkSteps({ source, snapshot, state, status, message, setState, 
         : '无法打开原文件，请使用原消息中的附件。');
     } finally { if (!signal.aborted) setOpening(false); }
   };
+  if (!controls) return <p role="status">请升级 Business UI 引擎后核对工序。</p>;
+  const { Button } = controls;
   return <section className="buws" data-position={position} aria-label="工序核对" aria-busy={busy}>
     <style>{style}</style>
     <div className="ws-file">{source.reference.fileName}</div>
     {!data && <div className="ws-bar">
       {!message && <span className="ws-meta" role="status">{busy ? '正在核验文件并读取工序…' : '只读查看工作簿，按需加载明细。'}</span>}
-      <button type="button" className="ws-control" disabled={busy} onClick={() => reload({ force: true })}>{status === 'error' ? '重试' : '加载工序明细'}</button>
+      <Button type="button" className="ws-control" disabled={busy} onClick={() => reload({ force: true })}>{status === 'error' ? '重试' : '加载工序明细'}</Button>
     </div>}
     {data?.kind === 'error' && <p role="status" className="ws-alert">{hints[data.code] ?? '暂时无法解析。'} 原消息中的附件不受影响。</p>}
     {data && <div className="ws-bar">
@@ -234,12 +236,12 @@ export function WorkSteps({ source, snapshot, state, status, message, setState, 
         <span className={data.pending ? 'ws-pending' : 'ws-meta'}>待核对 <strong>{data.pending}</strong></span>
       </div>}
       <div className="ws-actions">
-        <button type="button" onClick={() => reload({ force: true })}>刷新文件</button>
-        <button type="button" disabled={opening} onClick={open}>{opening ? '正在打开…' : '打开原文件'}</button>
+        <Button type="button" onClick={() => reload({ force: true })}>刷新文件</Button>
+        <Button type="button" disabled={opening} onClick={open}>{opening ? '正在打开…' : '打开原文件'}</Button>
       </div>
     </div>}
     {openError && <p role="alert">{openError}</p>}
-    {data?.kind === 'page' && <Inspections data={data} state={state} position={position} setState={setState} reload={reload}
+    {data?.kind === 'page' && <Inspections controls={controls} data={data} state={state} position={position} setState={setState} reload={reload}
       busy={busy} results={results} resultHeight={resultHeight}/>}
   </section>;
 }

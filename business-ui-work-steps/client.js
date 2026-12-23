@@ -114,7 +114,7 @@ var inject = ["slots", "sidebarRight"];
 function apply(ctx) {
   ctx.effect(() => ctx.slots.inject("business-ui.registry.v2", () => {
     const api = ctx.slots.entries("shell.overlay").find((e) => e.options.id === "business-ui.engine.v2")?.component?.businessUI;
-    if (api?.version !== "2.0") return () => {
+    if (api?.version !== "2.0" || api.controls?.version !== "1.0") return () => {
     };
     let registered = true;
     function View(props) {

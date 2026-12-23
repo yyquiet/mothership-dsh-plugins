@@ -281,7 +281,7 @@ async function client(api, sidebarRight) {
 test('deliverables retain original file access and distinct event coordinates even for identical names', async () => {
   let content, view;
   const opened = [];
-  const register = await client({ version: '2.0',
+  const register = await client({ version: '2.0', controls: { version: '1.0' },
     registerView(def) { view = def; return { Card: 'Card', dispose: () => { view = null; } }; },
     registerContent(def) { content = def; return () => { content = null; }; },
   });
@@ -313,7 +313,7 @@ test('file preview respects the current surface, session and host result, includ
     mounted: { getSnapshot: () => session }, isExpanded: () => true,
     openResourceIn(id, address) { opened.push([id, address]); },
   };
-  const register = await client({ version: '2.0',
+  const register = await client({ version: '2.0', controls: { version: '1.0' },
     registerView(def) { view = def; return { dispose() {} }; },
     registerContent: () => () => {},
   }, sidebar);
@@ -347,6 +347,9 @@ test('incompatible engine or failed contribution cannot strand a registered work
   register()();
   assert.equal(views, 0);
   api.version = '2.0';
+  register()();
+  assert.equal(views, 0);
+  api.controls = { version: '1.0' };
   const dispose = register();
   assert.equal(views, 0);
   dispose();
