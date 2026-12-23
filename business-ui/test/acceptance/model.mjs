@@ -39,14 +39,8 @@ export const model = createServer(async (req, res) => {
       content.push(text('## 日常答复\n\n**普通内容**与 `code`\n\n- 第一项\n- 第二项\n\n| 项目 | 结果 |\n|---|---|\n| 交付 | 正常 |\n\n> 核对完成。'));
     } else if (prompt.includes('stream-stop') && names.length) {
       content.push(text('中途停止测试。\n\n' + '这是保留在会话里的流式正文。'.repeat(200)));
-    } else if (names.includes('present') && prompt.includes('demo-single')) {
-      content.push(use('present', {files:[{path:'work-steps.xlsx'}]}));
-    } else if (names.includes('ticket_reference') && prompt.includes('demo-multi')) {
-      content.push(use('ticket_reference', {ticketId:'TKT-1001'}),use('ticket_reference', {ticketId:'TKT-1002'}));
-    } else if (names.includes('ticket_reference') && prompt.includes('demo-ticket')) {
-      content.push(use('ticket_reference', {ticketId:'TKT-1001'}));
     } else if (names.includes('present') && prompt.includes('demo-files')) {
-      content.push(use('present', {files:[{path:'work-steps.xlsx'}, {path:'work-steps2.xlsx'}]}));
+      for (const path of ['summary.xlsx', 'report.txt']) content.push(use('present', {files:[{path}]}));
     } else if (names.length && (prompt.includes('demo-dashboard') || prompt.includes('按班次和异常联动筛选'))) {
       const instructions = JSON.stringify([system, ...messages.filter(m => m.role === 'system')]);
       dashboardSkill.systemGuidance = /FilterTable\(|ui:business-ui|Business UI: Prefer/.test(instructions);

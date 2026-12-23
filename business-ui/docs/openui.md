@@ -94,26 +94,26 @@ Business UI 正文只在助手文本中处理语言标识为 `openui` 的 Markdo
 
 ## 可信业务包配置
 
-安装且启用的业务包在注册视图时指定 `renderer: { id: 'openui', version: '1.0' }`，传入受信任的 `configuration`，并提供自己的 `readablePaths`、数据校验器和受控动作。配置不从会话围栏读取。例如工单包可注册以下字段：
+安装且启用的业务包在注册视图时指定 `renderer: { id: 'openui', version: '1.0' }`，传入受信任的 `configuration`，并提供自己的 `readablePaths`、数据校验器和受控动作。配置不从会话围栏读取。以下为自有业务包的配置示意，数据源和动作需由接入方[自行注册](integration.md)：
 
 ```json
 {
   "schemaVersion": "1.0",
-  "view": "ticket.detail",
+  "view": "detail",
   "renderer": "openui",
-  "source": "ticket.reference",
+  "source": "example.ref",
   "fields": [
-    { "component": "Text", "bind": "ticket.currentAssignee", "label": "当前处理人" },
-    { "component": "Select", "field": "assigneeId", "options": "ticket.availableAssignees", "required": true, "label": "接手人" },
-    { "component": "Textarea", "field": "reason", "required": true, "label": "转派原因" }
+    { "component": "Text", "bind": "record.name", "label": "名称" },
+    { "component": "Select", "field": "category", "options": "record.categories", "required": true, "label": "分类" },
+    { "component": "Textarea", "field": "description", "required": true, "label": "说明" }
   ],
-  "actions": [{ "action": "ticket.transfer", "label": "确认转派" }]
+  "actions": [{ "action": "example.save", "label": "保存" }]
 }
 ```
 
 适配器支持 `Text`（只读标量绑定）、`Select`（`{value,label}[]`）、`Input` 与 `Textarea`。注册先由引擎验证版本、配置与当前业务视图是否匹配，`bind`/`options` 是否在明示的 `readablePaths` 中、`field` 是否为已注册动作字段、动作是否已注册。适配器进一步限制 32 个字段、8 个动作、200 个候选项/选择框、8,000 个代码单元/文本值或草稿，并拒绝未知字段、非法路径、重复选项及加载不匹配的数据。只读取数据对象的自有属性、不执行表达式。
 
-受保护的快照由引擎根据业务包的可信加载器获取。视图只通过 `setField` 更新草稿，通过 `requestAction` 请求引擎进入确认；`required` 和选项校验用于输入提示，不能放宽动作参数校验。业务服务仍逐次鉴权、检查工单版本与接手人资格。视图不保存凭据，不直接调用业务服务，不展示已过期数据。当当前来源不可写、快照没有允许动作或提交尚未结束时禁用编辑。模型模仿这段 JSON、包名或动作名没有注册能力，即使文本拼写相同也只能作为模型内容展示或失败回退。
+上例中，`readablePaths` 应包含 `record.name` 和 `record.categories`，`example.save` 的 `fields` 应包含 `category` 和 `description`。受保护的快照由引擎根据业务包的可信加载器获取。视图只通过 `setField` 更新草稿，通过 `requestAction` 请求引擎进入确认；`required` 和选项校验用于输入提示，不能放宽动作参数校验。业务服务仍逐次鉴权、检查对象版本与允许的分类。视图不保存凭据，不直接调用业务服务，不展示已过期数据。当前来源不可写、快照没有允许动作或提交尚未结束时禁用编辑。模型模仿这段 JSON、包名或动作名没有注册能力，即使文本拼写相同也只能作为模型内容展示或失败回退。
 
 ## 自动测试与待验证事项
 
@@ -126,7 +126,7 @@ node --import tsx --test test/markdown.test.tsx test/openui.test.ts test/openui-
 ```
 
 - `test/markdown.test.tsx`：混排顺序、示例代码、围栏闭合、复制内容、错误隔离与适配器不可用时的显示。
-- `test/openui.test.ts`：注册技能的说明和示例解析、历史横条图、局部回退与来源重验、列映射、语法与资源限制、引用膨胀、危险语法拒绝、同内容不同来源隔离、声明模板路径与候选人校验。
+- `test/openui.test.ts`：注册技能的说明和示例解析、历史横条图、局部回退与来源重验、列映射、语法与资源限制、引用膨胀、危险语法拒绝、同内容不同来源隔离、声明模板路径与候选项校验。
 - `test/openui-render.test.tsx`：指标、状态、联动筛选与空结果、跨位置状态渲染、表格、图表、表单、转义、流式禁用输入、无效程序不挂载、只读来源、适配器注销、可信模板动作及失权状态。
 
-浏览器范围及复现方法见[联合验收](acceptance.md)。仅凭组件测试不能确认真实工作台中的侧栏、全屏、焦点恢复或历史前插行为。
+浏览器范围及复现方法见[引擎验收](acceptance.md)。仅凭组件测试不能确认真实工作台中的侧栏、全屏、焦点恢复或历史前插行为。

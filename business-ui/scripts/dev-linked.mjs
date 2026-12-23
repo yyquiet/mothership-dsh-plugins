@@ -52,7 +52,6 @@ if (!args.restore) {
   for (const src of [fileURLToPath(new URL('../',import.meta.url)),...args.package.map(p=>resolve(p))]) {
     const {name} = JSON.parse(readFileSync(join(src,'package.json'),'utf8'));
     if (packages.has(name)) throw Error(`重复包名：${name}`);
-    if (name==='@local/business-ui-tickets' && !process.env.TICKETS_SERVICE_ORIGIN) throw Error('联调工单必须明确设置 TICKETS_SERVICE_ORIGIN，避免误连默认服务');
     packages.set(name,src);
   }
 }

@@ -17,7 +17,7 @@ npm install --include=dev --ignore-scripts
 npm run dev:linked -- --help
 ```
 
-已有相同版本仓库源码时，可直接进入 `business-ui`，执行 `npm ci --ignore-scripts`。后续命令均从开发副本或仓库的引擎目录运行。仅调试引擎不需要克隆 Mothership，不需要安装工单或工序包。
+已有相同版本仓库源码时，可直接进入 `business-ui`，执行 `npm ci --ignore-scripts`。后续命令均从开发副本或仓库的引擎目录运行。仅调试引擎不需要克隆 Mothership，也不需要业务包。
 
 ## 二、连接工作台（两种方式选一）
 
@@ -48,20 +48,15 @@ npm run dev:linked -- --home "${DSH_HOME:?请先设置目标实例的 DSH_HOME}"
 
 终端出现 `已同步 @local/business-ui` 表示客户端文件已就绪。标题栏与安装版一致，只显示当前模式，不标记开发状态。保存 `src/` 下的界面改动，确认终端再次报告同步，并在原页面检查改动是否自动生效。
 
-默认只监听引擎。若要一起开发业务包，先停止原命令，在工作台安装并启用同版本业务包，在本机准备各自的开发副本及依赖，再重复使用 `--package`。以下示例使用仓库内两个相邻目录，工单服务需要已启动、允许该工作台来源，并使用与安装包一致的地址和渲染模式：
+默认只监听引擎。若要一起开发自有业务包，先停止原命令，在工作台安装并启用同版本业务包，在本机准备该包的开发副本及依赖，再用 `--package` 指定开发目录。可重复传入 `--package` 联调多个包。以下命令沿用第二节的 Docker 工作台地址；原生模式将 `--workbench "$WORKBENCH"` 换成 `--home "$DSH_HOME"`：
 
 ```sh
-npm --prefix ../business-ui-work-steps ci --ignore-scripts
-npm --prefix ../business-ui-tickets ci --legacy-peer-deps --ignore-scripts
-printf '工单服务 Origin：'; read -r TICKETS_SERVICE_ORIGIN
-export TICKETS_SERVICE_ORIGIN
-npm run dev:linked -- --workbench "$WORKBENCH" \
-  --package ../business-ui-work-steps --package ../business-ui-tickets
+printf '自有业务包开发目录：'; read -r BUSINESS_PACKAGE
+npm run dev:linked -- --workbench "$WORKBENCH" --package "$BUSINESS_PACKAGE"
 ```
 
-- 工单包必须显式设置 `TICKETS_SERVICE_ORIGIN`，不含路径或凭据。`TICKETS_RENDERER` 默认 `openui`，原生模式用 `native`。只联调工序时省略工单参数及其依赖和环境变量即可。
 - 自有业务包使用[业务包接入指南](integration.md)的注册方式。联调命令支持作用域包名、`./client` 导出为 `./client.js`、`src/` 源码、`scripts/build.mjs` 构建入口及 `cordis.patch.yml`。构建在副本运行，可用输入为上述目录、清单、可选 `index.js` 及已安装依赖。产物为根目录 `client.js` 与已安装的 `client.<名称>.js` 分块。
-- 保存 `src/` 后只重建对应包。编译失败保留上一版，修复后保存重试；首次引擎构建失败需重新启动命令。重挂载会清空受影响插件的组件状态和未提交表单。Host、Worker、服务端、清单及新增分块需正式构建更新。这里不提供隔离环境的 `demo-ticket`、`alice` 等模拟指令。
+- 保存 `src/` 后只重建对应包。编译失败保留上一版，修复后保存重试；首次引擎构建失败需重新启动命令。重挂载会清空受影响插件的组件状态和未提交表单。Host、Worker、服务端、清单及新增分块需正式构建更新。此模式使用真实工作台，不提供隔离环境的模拟指令。
 
 ## 四、退出和恢复
 

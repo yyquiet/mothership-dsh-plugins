@@ -3,102 +3,88 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { buildDevPackage, clientFiles, watchSources } from '../../scripts/dev-build.mjs';
 import { createInterface } from 'node:readline';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { buildTableXlsx } from '../../src/xlsx-export.ts';
 import { dashboardSkill, model } from './model.mjs';
 import { checkControls } from './controls.mjs';
 
 const dev = process.argv.includes('--dev');
 const narrow = process.env.BUI_NARROW === '1';
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const host = resolve(process.env.MOTHERSHIP_DIR || join(root, '../mothership'));
+const src = fileURLToPath(new URL('../../', import.meta.url));
+const host = resolve(process.env.MOTHERSHIP_DIR || join(src, '../../mothership'));
 const dsh = join(host, 'packages/local-workbench-launcher/node_modules/.bin/dsh');
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
-const serviceDir = join(root, 'business-ui-tickets/example-service');
-const { openDatabase, seedDatabase } = await import(pathToFileURL(join(serviceDir, 'db.mjs')));
-const { startService } = await import(pathToFileURL(join(serviceDir, 'server.mjs')));
 const temp = mkdtempSync(join(tmpdir(), 'dsh-bui-'));
 const profile = join(temp, 'dsh/profiles/web');
 const work = join(temp, 'documents');
 const app = `https://workbench.bui.test:${dev ? 18622 : 18632}`;
-const tickets = `https://tickets.bui.test:${dev ? 18624 : 18634}`;
 const cert = join(temp, 'cert.pem'), key = join(temp, 'key.pem');
 const overlay = join(temp, 'local.yml');
 const env = { HOME:temp, PATH:process.env.PATH, LANG:'zh_CN.UTF-8', DSH_HOME:join(temp,'dsh'),
   DSH_TELEMETRY_DISABLED:'1', DEEPSEEK_API_KEY:'offline-fixture' };
-const engine = 'business-ui', steps = 'business-ui-work-steps', ticket = 'business-ui-tickets';
+const engine = '@local/business-ui';
+const installed = join(profile,'node_modules',engine);
 const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 const readJSON = file => JSON.parse(readFileSync(file, 'utf8'));
 const writeJSON = (file, value) => writeFileSync(file, JSON.stringify(value, null, 2));
 const run = (cmd, args, options={}) => execFileSync(cmd, args, { encoding:'utf8', ...options });
-let child, browser, db, service, page, base;
+let child, browser, page, base;
 const errors = [];
 
-const installed = name => join(profile,'node_modules/@local',name);
-
-function publishClient(name, stage) {
-  const from = join(stage,name), to = installed(name);
-  const files = clientFiles(from);
-  if (files.every(file=>existsSync(join(to,file)) && readFileSync(join(from,file)).equals(readFileSync(join(to,file))))) return;
-  for (const file of files) renameSync(join(from,file),join(to,file));
-  console.log(`HMR: ${name} 客户端已更新`);
+function publishClient(stage) {
+  const files = clientFiles(stage);
+  if (files.every(file=>existsSync(join(installed,file)) && readFileSync(join(stage,file)).equals(readFileSync(join(installed,file))))) return;
+  for (const file of files) renameSync(join(stage,file),join(installed,file));
+  console.log(`HMR: ${engine} 客户端已更新`);
 }
 
-async function develop(passwords) {
-  const names = [engine, steps, ticket];
+async function develop() {
+  const commands = ['demo-ui','demo-dashboard','plain-markdown'];
   async function rebuild(changed) {
     const stage = mkdtempSync(join(temp,'dev-'));
     try {
       try {
-        for (const name of changed ? [changed] : names) {
-          await buildDevPackage(join(root,name),join(stage,name),{...process.env,TICKETS_SERVICE_ORIGIN:tickets});
-        }
+        await buildDevPackage(src,stage,process.env);
       } catch (error) {
         if (!child) throw error;
         console.error('构建失败，保留上一版工作台。',error.message);
         return;
       }
-      if (changed) return publishClient(changed,stage);
+      if (changed) return publishClient(stage);
       await stop();
       mkdirSync(join(profile,'node_modules/@local'),{recursive:true});
-      for (const name of names) {
-        const dest = installed(name);
-        rmSync(dest,{recursive:true,force:true});
-        renameSync(join(stage,name),dest);
-        base.dependencies[`@local/${name}`] = `file:${join(root,name)}`;
-      }
-      await boot(names);
-      console.log('开发工作台已就绪：发送 demo-ticket、demo-single、demo-ui、demo-dashboard 或 plain-markdown。');
+      rmSync(installed,{recursive:true,force:true});
+      renameSync(stage,installed);
+      base.dependencies[engine] = `file:${src}`;
+      await boot([engine]);
+      console.log(`开发工作台已就绪：发送 ${commands.join('、')}。`);
     } finally { rmSync(stage,{recursive:true,force:true}); }
   }
-  const watcher = watchSources(names.map(name=>[name,join(root,name)]),rebuild,error=>console.error('HMR 更新失败',error));
+  const watcher = watchSources([[engine,src]],rebuild,error=>console.error('HMR 更新失败',error));
   let input;
   try {
     await watcher.run();
     input = createInterface({input:process.stdin,output:process.stdout});
     input.on('SIGINT',()=>input.close());
     browser.browser().once('disconnected',()=>input.close());
-    console.log('已启用客户端热加载。终端输入 r 完整重建并重开，alice / bob / carol 登录演示账号，q 退出。');
+    console.log('已启用客户端热加载。终端输入 r 完整重建并重开，q 退出。');
     for await (const line of input) {
       const command = line.trim();
       if (command === 'q') break;
       if (command === 'r') await watcher.run();
-      if (['demo-ticket','demo-single','demo-ui','demo-dashboard','plain-markdown'].includes(command)) {
+      if (commands.includes(command)) {
         const turn = page.locator('.bui-turn').filter({has:page.locator('[data-business-user]').filter({hasText:command})});
         const next = turn.nth(await turn.count());
         await chat(command);
         await next.locator('[data-business-assistant]').first().waitFor();
         await page.locator('.bui-progress').waitFor({state:'hidden'});
-        console.log('当前会话业务布局：',await page.locator('[data-business-layout]').evaluateAll(els=>els.map(el=>el.dataset.businessLayout)));
-      }
-      if (['alice','bob','carol'].includes(command)) {
-        await login(command,passwords);
-        console.log(`已登录 ${command}，请在工单中点击查询。`);
+        console.log(`${command} 回复已完成。`);
       }
     }
   } finally {
@@ -107,30 +93,19 @@ async function develop(passwords) {
   }
 }
 
-function pack(name, renderer = 'openui') {
-  // Rebuild the endpoint-bound browser bundle in a copy, never mutate a developer build.
-  const src = join(root, name);
-  const build = join(temp, `build-${name}-${renderer}`);
-  cpSync(src, build, { recursive:true, filter: path => !['node_modules','example-service','.data','.git'].includes(path.split('/').at(-1)) });
-  const vars = { ...process.env, NODE_PATH:join(src, 'node_modules'), TICKETS_SERVICE_ORIGIN:tickets, TICKETS_RENDERER:renderer };
-  if (name === ticket) {
-    // ESM package resolution ignores NODE_PATH.
-    cpSync(join(src, 'node_modules'), join(build, 'node_modules'), {recursive:true, dereference:true});
-    run(process.execPath, ['scripts/build.mjs'], {cwd:build, env:vars});
-  }
-  const filename = run('npm',['pack','--ignore-scripts','--silent'],{cwd:build}).trim();
-  const archive = join(build, filename);
+function pack() {
+  const filename = run('npm',['pack','--ignore-scripts','--silent','--pack-destination',temp],{cwd:src}).trim();
+  const archive = join(temp,filename);
   run('bun',['-e', `import {inspectPluginArchive} from './packages/plugins/src/services/archive.ts';
     import {pluginCompatibility as compatibility} from './packages/dsh-integration/plugin-compatibility.ts';
     await inspectPluginArchive(await Bun.file(process.argv[1]).bytes(), {compatibility, dshVersion:compatibility.dshVersion})`,archive], {cwd:host});
-  const target = join(profile,'node_modules/@local',name);
-  mkdirSync(target,{recursive:true});
-  run('tar',['-xzf',archive,'--strip-components=1','-C',target]);
-  const pkg = readJSON(join(target,'package.json'));
-  assert.equal(pkg.name,`@local/${name}`);
-  base.dependencies[pkg.name] = `file:${archive}`;
-  console.log('archive OK:',name,renderer,hash(archive));
-  return archive;
+  mkdirSync(installed,{recursive:true});
+  run('tar',['-xzf',archive,'--strip-components=1','-C',installed]);
+  assert.equal(readJSON(join(installed,'package.json')).name,engine);
+  base.dependencies[engine] = `file:${archive}`;
+  const digest = hash(archive);
+  console.log('archive OK:',engine,digest);
+  return {archive,digest};
 }
 
 async function stop() {
@@ -143,7 +118,7 @@ async function stop() {
 }
 
 async function boot(names) {
-  const manifest = { ...base, dsh:{ profile:{ bundles:[...base.dsh.profile.bundles,...names.map(name=>`@local/${name}`)] } } };
+  const manifest = { ...base, dsh:{ profile:{ bundles:[...base.dsh.profile.bundles,...names] } } };
   writeJSON(join(profile,'package.json'),manifest);
   child = spawn(dsh,['web','--patch',overlay,'--host','127.0.0.1','--port',new URL(app).port,'--no-open',
     '--public-url',app,'--tls-cert',cert,'--tls-key',key,'--trusted-host',new URL(app).host],{cwd:work,env});
@@ -168,31 +143,21 @@ async function boot(names) {
   await onboarding.or(page.locator('[contenteditable=true]')).first().waitFor();
   if (await onboarding.isVisible()) await onboarding.click();
   await page.locator('[contenteditable=true]').first().waitFor();
-  console.log('boot OK:', names.join(', '));
+  console.log('boot OK:', names.join(', ') || 'native');
 }
 
 async function chat(prompt) {
   const input = page.locator('[data-conversation-session] [contenteditable=true]').first();
   await page.getByText(/DeepSeek-V4/).first().waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
   await input.click();
   await input.press('ControlOrMeta+a');
   await input.press('Backspace');
   await input.pressSequentially(prompt);
   await input.getByText(prompt,{exact:true}).first().waitFor();
   await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  await input.getByText(prompt,{exact:true}).first().waitFor({state:'hidden'});
   await page.getByText(prompt,{exact:true}).last().waitFor();
-}
-
-async function login(user, passwords, tab = null) {
-  if (!tab) {
-    tab = await browser.newPage();
-    await tab.goto(`${tickets}/login`);
-  }
-  await tab.locator('[name=username]').fill(user);
-  await tab.locator('[name=password]').fill(passwords[user]);
-  await tab.locator('form button').click();
-  await tab.getByText(/当前演示账号/).waitFor();
-  await tab.close();
 }
 
 async function checkChartDownload(figure, name) {
@@ -270,6 +235,7 @@ async function exerciseCharts() {
   const inline = charts('inline');
   const chart = kind => inline.locator(`[data-chart-kind="${kind}"]`);
   await chart('area').waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
   for (const kind of ['pie','donut']) {
     const fig = chart(kind);
     await fig.getByRole('button',{name:/自然: 70/}).press('Enter');
@@ -322,9 +288,8 @@ async function exerciseCharts() {
   await checkState('inline');
 }
 
-async function exercise(passwords) {
-  const frozen = pack(engine);
-  const digest = hash(frozen);
+async function exercise() {
+  const {archive,digest} = pack();
   await boot([]);
   await chat('plain-markdown');
   await page.getByText('日常答复',{exact:true}).first().waitFor();
@@ -450,14 +415,9 @@ async function exercise(passwords) {
   await waitForFocus(firstImage);
   await page.locator('.bui-progress').waitFor({state:'hidden'});
   console.log('Flow: question, approval rejection, retry, file and image uploads OK');
-  await stop();
-  pack(steps);
-  await boot([steps,engine]);
   await chat('demo-ui');
   await page.getByText('Isolated card',{exact:true}).nth(1).waitFor();
   await page.locator('.bui-progress').waitFor({state:'hidden'});
-  const files = page.locator('[data-business-ui-position=inline]').filter({hasText:'工序核对'});
-  const start = card => card.getByRole('button',{name:/查询工单|加载工序明细|重新查询/}).first().click();
   const choose = async (area, label) => {
     const trigger = area.getByRole('combobox');
     if (narrow) {
@@ -475,6 +435,13 @@ async function exercise(passwords) {
   const toggles = page.getByRole('checkbox',{name:'Local toggle'});
   await toggles.first().check();
   assert.equal(await toggles.nth(1).isChecked(),false);
+  await mode().click();
+  await native().first().waitFor({state:'attached'});
+  assert.equal(await page.locator('[data-business-ui-position]').count(),0);
+  await mode().click();
+  await toggles.nth(1).waitFor();
+  assert.equal(await toggles.first().isChecked(),true);
+  assert.equal(await toggles.nth(1).isChecked(),false);
   const fence = surface('inline').filter({hasText:'Isolated card'}).first();
   await expandCard(fence,'fullscreen');
   assert.equal(await surface('fullscreen').getByRole('checkbox').isChecked(),true);
@@ -484,6 +451,7 @@ async function exercise(passwords) {
   await chat('A17 批次早班冲压正常 16 件，晚班焊接异常 12 件、组装正常 8 件。请用可按班次和异常联动筛选的图表展示生产日报');
   const dashboard = surface('inline').filter({hasText:'班次分析'});
   await page.locator('[data-business-card=fields]').getByText('A17').waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
   assert.deepEqual(dashboardSkill, { catalog:true, systemGuidance:false, loaded:true });
   const report = dashboard.locator('xpath=ancestor::section[@data-business-turn]');
   const stepsSummary = report.locator('.bui-process .bui-disclosure');
@@ -603,244 +571,51 @@ async function exercise(passwords) {
   assert.equal(await onlyCard.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
   console.log('Charts: PNG pixels, baseline, 80 categories, legend filters and sorting across positions OK');
   await chat('demo-files');
-  const delivered = page.locator('[data-business-file]');
-  await delivered.getByRole('button',{name:/work-steps2\.xlsx.*打开文件/}).waitFor();
-  const deliveryReply = page.locator('.bui-reply').filter({has:delivered});
-  await deliveryReply.locator('[data-business-assistant]').first().waitFor();
+  const delivery = page.locator('.bui-turn').filter({hasText:'demo-files'});
+  const deliveryReply = delivery.locator('.bui-reply');
+  const delivered = deliveryReply.locator('[data-business-file]');
+  await deliveryReply.locator('[data-business-assistant]:not([data-streaming])').waitFor();
+  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await delivered.getByRole('button',{name:/report\.txt.*打开文件/}).waitFor();
   assert.ok(await deliveryReply.evaluate(el => parseFloat(getComputedStyle(el).borderWidth) > 0 &&
     el.scrollWidth <= el.clientWidth && !el.querySelector('[data-business-user]')));
-  for (const name of ['work-steps.xlsx','work-steps2.xlsx']) {
-    const entry = delivered.filter({has:page.getByText(name,{exact:true})});
-    const tile = entry.locator('[data-business-card=file][data-file-kind=tabular]');
-    assert.equal(await tile.count(),1);
+  assert.equal(await delivered.count(),2);
+  for (const [name,kind] of [['summary.xlsx','tabular'],['report.txt','doc']]) {
+    const tile = delivered.locator(`[data-business-card=file][data-file-kind=${kind}]`);
+    await tile.getByText(name,{exact:true}).waitFor();
     await tile.getByText('打开文件',{exact:true}).waitFor();
-    assert.equal(await entry.getByRole('button',{name:'加载工序明细'}).count(),1);
   }
-  await start(files.nth(0));
-  await start(files.nth(1));
-  await page.getByRole('searchbox',{name:/搜索工序/}).nth(1).waitFor();
-  assert.equal(await page.locator('[data-business-layout="work-steps"]').count(),0);
-  const file = files.first();
-  assert.equal(await file.locator('.ws-row-button').count(),5);
-  await checkScrollableTable(file);
-  await click(file,'展开本页 50 项');
-  assert.equal(await file.locator('.ws-row-button').count(),50);
-  await click(file,'仅预览 5 项');
-  const toggle = file.getByRole('checkbox',{name:'仅异常'});
-  await toggle.scrollIntoViewIfNeeded();
-  await toggle.focus();
-  const control = await toggle.elementHandle();
-  const peer = await files.nth(1).getByRole('searchbox').elementHandle();
-  const top = await control.evaluate(el => el.getBoundingClientRect().top);
-  const gate = Promise.withResolvers();
-  await page.route('**/api/business-ui-work-steps.page?*', async route => {
-    await gate.promise;
-    await route.continue();
-  }, {times:1});
-  try {
-    await toggle.press('Space');
-    await file.getByText('正在更新核对结果…').waitFor();
-    assert.ok(await control.evaluate(el => el.isConnected && document.activeElement === el && el.getAttribute('aria-checked') === 'true'));
-    assert.equal(await file.locator('.ws-row-button').count(),0);
-    assert.ok(Math.abs(await control.evaluate(el => el.getBoundingClientRect().top) - top) < 3);
-  } finally { gate.resolve(); }
-  await file.getByText(/86 项匹配/).waitFor();
-  assert.ok(await control.evaluate(el => el.isConnected && document.activeElement === el));
-  assert.ok(await peer.evaluate(el => el.isConnected));
-  await toggle.uncheck();
-  await toggle.check();
-  await file.getByText(/86 项匹配/).waitFor();
-  await click(file,'下一页');
-  await file.getByText(/第 2 \//).waitFor();
-  await file.locator('.ws-row-button').first().click();
-  assert.equal(await files.nth(1).getByRole('checkbox',{name:'仅异常'}).isChecked(),false);
-  const inspection = await expandCard(file);
-  await inspection.getByText(/第 2 \//).waitFor();
-  await checkScrollableTable(inspection);
-  const beyondPreview = inspection.locator('.ws-row-button').nth(10);
-  if (narrow) await beyondPreview.tap();
-  else await beyondPreview.click();
-  const selectedRow = await beyondPreview.textContent();
-  if (!narrow) await click(surface('sidebar'),'全屏');
-  await surface('fullscreen').locator('.ws-selected').waitFor();
-  await returnToCard(file);
-  await file.getByText(/第 2 \//).waitFor();
-  await file.locator('.ws-selected').waitFor();
-  assert.equal(await file.locator('.ws-selected .ws-row-button').textContent(),selectedRow);
-  if (process.env.BUI_SHOTS) await file.screenshot({path:join(process.env.BUI_SHOTS,'steps.png')});
-  assert.equal(await file.getByRole('checkbox',{name:'仅异常'}).isChecked(),true);
-  await expandCard(file,'fullscreen');
-  assert.equal(await surface('fullscreen').locator('.ws-selected .ws-row-button').textContent(),selectedRow);
-  const opening = page.waitForResponse(r=>r.url().includes('/api/business-ui-work-steps.open?'));
-  await click(surface('fullscreen'),'打开原文件');
-  assert.equal((await opening).status(),200);
-  await surface('fullscreen').waitFor({state:'hidden'});
+  const processList = deliveryReply.locator('.bui-process');
+  const summary = processList.locator('.bui-disclosure');
+  await summary.filter({hasText:'处理过程 · 已完成 2 步'}).waitFor();
+  assert.equal(await summary.getAttribute('aria-expanded'),'false');
+  await summary.click();
+  await processList.getByRole('button',{name:'检查 present',exact:true}).nth(1).waitFor();
+  assert.deepEqual(await processList.locator('li code').allTextContents(),['present','present']);
+  assert.doesNotMatch(await processList.innerText(),/summary\.xlsx|report\.txt/);
+  await summary.click();
+  await processList.getByRole('list').waitFor({state:'hidden'});
+  if (process.env.BUI_SHOTS) await delivery.screenshot({path:join(process.env.BUI_SHOTS,'delivery.png')});
+  await delivered.getByRole('button',{name:/summary\.xlsx.*打开文件/}).click();
   await page.locator('[data-excel-preview]').waitFor();
-  assert.equal(await file.locator('.ws-selected .ws-row-button').textContent(),selectedRow);
-  assert.equal(await file.getByRole('checkbox',{name:'仅异常'}).isChecked(),true);
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'original.png')});
   await page.locator('[data-sidebar-right-panel] [data-dockkit-tab-close]:visible').click();
   await page.locator('[data-excel-preview]').waitFor({state:'detached'});
-  await file.locator('.ws-selected .ws-row-button').click({trial:true});
-  console.log('M1: independent files, paging, selection, fullscreen and Excel handoff OK');
+  console.log('Flow: two tool calls, file cards and native Excel preview OK');
   await stop();
-  pack(ticket,process.env.TICKETS_RENDERER || 'openui');
-  assert.equal(hash(frozen),digest);
-  await boot([engine,steps,ticket]);
-  const transfers = [];
-  page.on('request', request => {
-    if (request.method()==='POST' && request.url().endsWith('/transfer')) transfers.push(request.url());
-  });
-  await page.getByText('work-steps2.xlsx',{exact:true}).first().waitFor();
-  await chat('demo-single');
-  await page.locator('[data-business-layout="work-steps"] [data-business-assistant]').waitFor();
-  const single = page.locator('[data-business-layout="work-steps"]');
-  await single.getByRole('button',{name:/work-steps\.xlsx.*打开文件/}).waitFor();
-  if (process.env.BUI_SHOTS) await single.screenshot({path:join(process.env.BUI_SHOTS,'delivery.png')});
-  await chat('demo-multi');
-  const multi = page.locator('.bui-turn').filter({hasText:'demo-multi'});
-  await multi.getByRole('link',{name:'立即登录'}).nth(1).waitFor();
-  await multi.locator('[data-business-assistant]').waitFor();
-  assert.equal(await multi.locator('[data-business-layout]').count(),0);
-  await multi.locator('.bui-process .bui-disclosure').filter({hasText:'已完成 2 步'}).waitFor();
-  await multi.locator('.bui-process .bui-disclosure').click();
-  assert.equal(await multi.locator('.bui-process li').count(),2);
-  await multi.locator('.bui-process .bui-disclosure').click();
-  await chat('demo-ticket');
-  const link = page.getByRole('link',{name:'立即登录'}).last();
-  await link.waitFor({state:'attached'});
-  const ticketLayout = page.locator('[data-business-layout="ticket"]');
-  await ticketLayout.locator('[data-business-assistant]').waitFor();
-  assert.doesNotMatch(await ticketLayout.innerText(),/处理过程|ticket_reference/);
-  await link.waitFor();
-  assert.equal(await page.locator('[data-business-layout="ticket"]').count(),1);
-  const card = surface('inline').filter({hasText:'工单详情'}).last();
-  const signedOut = async () => {
-    await card.getByText('登录业务账号后查看工单详情。',{exact:true}).waitFor();
-    assert.equal(await card.getByRole('button',{name:'退出业务账号'}).count(),0);
-    assert.equal(await card.locator('.bui-error').count(),0);
-  };
-  await signedOut();
-  const unauthorized = page.waitForResponse(r=>r.url()===tickets+'/api/session' && r.status()===401);
-  await start(card);
-  await unauthorized;
-  await signedOut();
-  if (process.env.BUI_SHOTS) await card.screenshot({path:join(process.env.BUI_SHOTS,'login.png')});
-  await page.route(tickets+'/api/session',r=>r.abort(),{times:1});
-  await start(card);
-  await card.getByText('暂时无法连接工单服务。').waitFor();
-  await login('carol',passwords);
-  await click(card,'重试');
-  await card.getByText('当前账号无权查看此工单。').waitFor();
-  assert.equal(await card.getByRole('combobox').count(),0);
-  await card.getByRole('link',{name:'切换账号'}).waitFor();
-  await multi.getByRole('link',{name:'切换账号'}).nth(1).waitFor();
-  assert.equal(await multi.getByRole('combobox').count(),0);
-  await click(card,'退出业务账号');
-  await signedOut();
-  await multi.getByRole('link',{name:'立即登录'}).nth(1).waitFor();
-  const popup = browser.waitForEvent('page');
-  await card.getByRole('link',{name:'立即登录'}).click();
-  const tab = await popup;
-  await tab.waitForURL(tickets+'/login');
-  await login('alice',passwords,tab);
-  await click(card,'已登录，查询工单');
-  await choose(card,'周明远');
-  await multi.getByRole('link',{name:'切换账号'}).nth(1).waitFor();
-  assert.equal(await multi.getByRole('combobox').count(),0);
-  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'ticket.png')});
-  await mode().click();
-  await native().first().waitFor({state:'attached'});
-  assert.equal(await page.locator('[data-business-ui-position]').count(),0);
-  await mode().click();
-  await card.getByRole('combobox').waitFor();
-  assert.equal(await card.getByRole('combobox').textContent(),'周明远');
-  const expandedTicket = await expandCard(card);
-  await expandedTicket.locator('textarea').fill('Local acceptance');
-  if (narrow) {
-    await returnToCard(card);
-    assert.equal(await card.getByRole('combobox').textContent(),'周明远');
-    assert.equal(await card.locator('textarea').inputValue(),'Local acceptance');
-    await expandCard(card);
-  } else await click(surface('sidebar'),'全屏');
-  assert.equal(await surface('fullscreen').getByRole('combobox').textContent(),'周明远');
-  assert.equal(await surface('fullscreen').locator('textarea').inputValue(),'Local acceptance');
-  await click(surface('fullscreen'),'确认转派');
-  await surface('fullscreen').locator('textarea').fill('Revised after confirmation');
-  assert.equal(await surface('fullscreen').locator('[data-business-ui-confirm]').count(),0);
-  await click(surface('fullscreen'),'确认转派');
-  await click(surface('fullscreen'),'取消');
-  assert.equal(await surface('fullscreen').locator('textarea').inputValue(),'Revised after confirmation');
-  assert.equal(transfers.length,0);
-  await click(surface('fullscreen'),'确认转派');
-  await click(surface('fullscreen'),'确认提交');
-  await returnToCard(card);
-  await card.getByText('周明远',{exact:true}).first().waitFor();
-  assert.equal(transfers.length,1);
-  assert.equal(db.prepare('SELECT version FROM tickets WHERE id=?').get('TKT-1001').version,2);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit').get().n,1);
-  console.log('M2: real browser transfer Alice -> Bob; version 2, one audit record');
-
-  // Lose the response *after* the service commits. A refresh must not resubmit it.
-  await choose(card,'陈佳宁');
-  await card.locator('textarea').fill('Receipt check');
-  await click(card,'确认转派');
-  const network = await browser.newCDPSession(page);
-  await network.send('Fetch.enable',{patterns:[{urlPattern:`${tickets}/*/transfer`, requestStage:'Response'}]});
-  network.on('Fetch.requestPaused',event => {
-    const {requestId} = event;
-    if (event.request.method === 'POST') void network.send('Fetch.failRequest',{requestId,errorReason:'ConnectionReset'});
-    else void network.send('Fetch.continueRequest',{requestId});
-  });
-  await click(card,'确认提交');
-  await card.getByText(/结果尚未确定/).waitFor();
-  await network.detach();
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit').get().n,2);
-  db.prepare('UPDATE accounts SET name=? WHERE id=?').run('陈佳宁','bob');
-  await page.reload();
-  await link.waitFor({state:'attached'});
-  await ticketLayout.waitFor();
-  await start(card);
-  await click(card,'核对原操作结果');
-  await card.getByText('操作成功。',{exact:true}).waitFor();
-  assert.equal(transfers.length,2);
-  assert.equal(db.prepare('SELECT version FROM tickets WHERE id=?').get('TKT-1001').version,3);
-  await choose(card,'[bob] 陈佳宁');
-  await card.locator('textarea').fill('同名人员核对');
-  await click(card,'确认转派');
-  const confirmation = card.locator('[data-business-ui-confirm]');
-  await confirmation.getByText('当前处理人：[alice] 陈佳宁',{exact:true}).waitFor();
-  await confirmation.getByText('接手人：[bob] 陈佳宁',{exact:true}).waitFor();
-  await page.waitForFunction(el => {
-    const {left, top, width, height} = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
-  }, await button(confirmation,'确认提交').elementHandle());
-  if (process.env.BUI_SHOTS) await confirmation.screenshot({path:join(process.env.BUI_SHOTS,'assignees.png')});
-  await click(confirmation,'取消');
-  assert.equal(transfers.length,2);
-  await click(page.locator('[data-business-layout="ticket"]'),'退出业务账号');
-  await signedOut();
-  assert.equal(await card.getByText('3 号加工中心主轴温升异常').count(),0);
-  await login('bob',passwords);
-  await start(card);
-  await card.getByText(/当前业务账号：bob/).waitFor();
-  assert.equal(await card.getByRole('button',{name:'确认转派',disabled:false}).count(),0);
-  db.prepare('UPDATE accounts SET enabled=0 WHERE id=?').run('bob');
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await card.getByText('登录已过期，请重新登录。').waitFor();
-  await card.getByRole('link',{name:'重新登录'}).waitFor();
-  assert.equal(await card.getByRole('button',{name:'退出业务账号'}).count(),0);
-  assert.equal(await card.getByText('3 号加工中心主轴温升异常').count(),0);
-  await stop();
-  await boot([steps,ticket]);
+  await boot([]);
+  await page.getByText('demo-files',{exact:true}).last().waitFor();
   await page.locator('[data-chat-call-id]').last().waitFor({state:'attached'});
-  assert.equal(await page.locator('[data-business-ui-position]').count(),0);
-  const history = await page.locator('body').textContent();
-  for (const secret of ['Sample equipment inspection','待维修班组排查冷却回路','3 号加工中心主轴温升异常','Revised after confirmation','Receipt check',passwords.alice]) assert.ok(!history.includes(secret));
-  assert.equal(hash(frozen),digest);
-  console.log('M3: receipt recovery, logout, read-only role and disabled-engine fallback OK');
+  assert.equal(await mode().count(),0);
+  assert.equal(await page.locator('[data-business-turn],[data-business-ui-position]').count(),0);
+  assert.equal(hash(archive),digest);
   await stop();
   await boot([engine]);
+  const restoredDelivery = page.locator('.bui-turn').filter({hasText:'demo-files'});
+  await restoredDelivery.locator('[data-business-file]').getByText('summary.xlsx',{exact:true}).waitFor();
+  await restoredDelivery.locator('[data-business-file]').getByText('report.txt',{exact:true}).waitFor();
+  await restoredDelivery.getByText('处理过程 · 已完成 2 步',{exact:true}).waitFor();
+  console.log('Flow: disabled-engine native history and restored delivery OK');
   const current = page.locator('[data-conversation-session]').first();
   const original = await current.getAttribute('data-conversation-session');
   const firstReply = page.locator('.bui-turn').filter({hasText:'plain-markdown'}).first();
@@ -893,14 +668,23 @@ async function exercise(passwords) {
     const live = page.locator('[data-business-assistant][data-streaming=true]');
     await live.waitFor();
     await page.mouse.move(660,340);
+    const beforeScroll = (await middle.boundingBox()).y;
     await page.mouse.wheel(0,-1800);
+    // Playwright dispatches wheel input before Chromium has applied the scroll.
+    await page.waitForFunction(before => {
+      const el = document.querySelectorAll('[data-business-user] [data-message-bubble]')[11];
+      return el && el.getBoundingClientRect().top > before + 10;
+    },beforeScroll);
     await settle();
     const prior = (await middle.boundingBox()).y;
-    await page.waitForFunction(() => (document.querySelector('[data-streaming=true]')?.textContent.length ?? 0) > 650);
+    const initialLength = (await live.textContent()).length;
+    await page.waitForFunction(length => (document.querySelector('[data-business-assistant][data-streaming=true]')?.textContent.length ?? 0) > length + 600,initialLength);
     assert.ok(Math.abs((await middle.boundingBox()).y - prior) < 10, 'stream must not steal scroll');
     await page.getByRole('button',{name:'停止生成'}).first().click();
     await page.locator('.bui-progress').waitFor({state:'hidden'});
     await chat('demo-split');
+    await page.locator('.bui-turn').filter({hasText:'demo-split'}).locator('[data-business-assistant]:not([data-streaming])').first().waitFor();
+    await page.locator('.bui-progress').waitFor({state:'hidden'});
     await mode().click();
     await native().first().waitFor({state:'attached'});
     await page.getByRole('button',{name:/1 个子智能体/}).click();
@@ -928,26 +712,24 @@ try {
   await once(model,'listening');
   env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${model.address().port}`;
   run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1',
-    '-subj','/CN=workbench.bui.test','-addext','subjectAltName=DNS:workbench.bui.test,DNS:tickets.bui.test'],{stdio:'ignore'});
+    '-subj','/CN=workbench.bui.test','-addext','subjectAltName=DNS:workbench.bui.test'],{stdio:'ignore'});
   // Match a managed web workspace even when the test runner has a desktop opener.
   writeFileSync(overlay,`- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(work)}\n- id: session-controller\n  config:\n    nativeOpen: false\n`);
   run(dsh,['web','--patch',overlay,'--dump-config'],{cwd:work,env});
   base = readJSON(join(profile,'package.json'));
   const ws = join(work,'deepseek-harness/default-workspace');
   mkdirSync(ws,{recursive:true});
-  for(const file of ['work-steps.xlsx','work-steps2.xlsx']) run(process.execPath,[join(root,steps,'scripts/sample.mjs'),join(ws,file),'600']);
-  db = openDatabase(join(temp,'tickets.sqlite'));
-  const passwords = seedDatabase(db);
-  ({server:service}=await startService({db,port:Number(new URL(tickets).port),origin:tickets,allowedOrigins:[app],tls:{cert:readFileSync(cert),key:readFileSync(key)}}));
+  writeFileSync(join(ws,'summary.xlsx'),buildTableXlsx(['项目','件数'],[['已完成',12],['待复核',3]]));
+  writeFileSync(join(ws,'report.txt'),'已完成 12 件，待复核 3 件。\n');
   const chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
-    '--no-proxy-server','--host-resolver-rules=MAP *.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
+    '--no-proxy-server','--host-resolver-rules=MAP workbench.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
   browser = await chromiumBrowser.newContext({locale:'zh-CN',ignoreHTTPSErrors:true,
     ...(narrow && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
-  await browser.route('**/*',route=>[app,tickets].includes(new URL(route.request().url()).origin)?route.continue():route.abort());
-  if (dev) await develop(passwords);
+  await browser.route('**/*',route=>new URL(route.request().url()).origin===app?route.continue():route.abort());
+  if (dev) await develop();
   else {
     await checkControls(browser);
-    await exercise(passwords);
+    await exercise();
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated Business UI acceptance');
   }
@@ -961,8 +743,6 @@ try {
 } finally {
   await stop();
   await browser?.browser()?.close();
-  service?.close();
-  db?.close();
   model.close();
   rmSync(temp,{recursive:true,force:true});
 }

@@ -67,13 +67,13 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 }} fallback={<span>可公开的原内容</span>} />
 ```
 
-正文贡献的输入由宿主会话提供 sessionId。还应从已验证的宿主/业务身份上下文获取适用的工作区、Agent、客户与账号等信息，不用模型文本推断。工序类业务引用 `seq:index`，Host 再核对事件归属和文件权限；工具视图用精确工具名与 callId，校验配对调用头和结果。注册工具视图之前确认引擎已兼容；准备/失败/无效结果自行展示公开 fallback，停用移除注册让宿主原工具记录恢复。
+正文贡献的输入由宿主会话提供 sessionId。还应从已验证的宿主/业务身份上下文获取适用的工作区、Agent、客户与账号等信息，不用模型文本推断。交付物用 `seq:index` 标识来源，业务包的 Host 再核对事件归属和文件权限；工具视图用精确工具名与 callId，校验配对调用头和结果。注册正文贡献之前确认引擎已兼容；无效结果不匹配，保留通用正文。查看原工具记录时切回原版。
 
 `state` 是视图局部业务状态（例如页码、筛选）；`setState` 同步更新，紧接着 `refresh()` 查询会读取新状态。`draft` 仅保存注册动作允许的字段。不要将必须跨位置保留的值放在 React component state；组件有可能重挂载。组件可以 React.lazy 加载，加载或渲染失败保留原内容。模型生成本地展示只使用白名单 `presentationOnly` 视图，无动作或凭据。
 
 ## 3. 增加受控动作
 
-对于业务服务写操作，首先设定 `autoLoad:false`，由当前用户点击查询建立新授权；业务包确定当前会话来源可发起请求后，才设 `source.writable:true`。服务返回 `identity:{accountId,customerId,sessionId?}`、`target`、`version`、`allowedActions`、`expiresAt`，以及严格校验的数据。`sessionId` 在 identity 中指服务登录代次（非凭据）；source.context.sessionId 指 DSH 会话。未登录、失权、权限校验失败或候选人非法不得开放写操作。
+对于业务服务写操作，首先设定 `autoLoad:false`，由当前用户点击查询建立新授权；业务包确定当前会话来源可发起请求后，才设 `source.writable:true`。服务返回 `identity:{accountId,customerId,sessionId?}`、`target`、`version`、`allowedActions`、`expiresAt`，以及严格校验的数据。`sessionId` 在 identity 中指服务登录代次（非凭据）；source.context.sessionId 指 DSH 会话。未登录、失权、权限校验失败或参数非法时不得开放写操作。
 
 动作包含可编辑字段白名单、参数校验、确认说明、提交与可选结果核对。确认说明从冻结的 `confirmation` 和当前验证过的 `snapshot` 计算，列出原值、拟变更值及原因。`submit` 只接收冻结确认内容与 abort signal，业务服务解析实际会话身份并在同一事务校验与更新；不要从动态 React state 重新读取操作字段。服务器以业务账号、客户、幂等键、请求内容判定重复操作。引擎只把公开的状态标签显示给用户，不透传服务器错误文本。
 
