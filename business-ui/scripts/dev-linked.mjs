@@ -9,12 +9,14 @@ import { buildDevPackage, clientFiles, watchSources } from './dev-build.mjs';
 
 const {values:args} = parseArgs({options:{
   workbench:{type:'string'}, home:{type:'string'}, node:{type:'string'},
+  installed:{type:'string',multiple:true,default:[]},
   package:{type:'string',multiple:true,default:[]}, restore:{type:'boolean'}, help:{type:'boolean'},
 }});
 if (args.help) {
   console.log(`npm run dev:linked -- (--workbench http://<工作台 UUID>.localhost:3011 | --home <DSH_HOME>)
   --node <容器名>     本机 Mothership Docker 沙箱节点（默认 mothership-sandbox-node-1）
   --package <目录>   额外联调已安装的业务包，可重复；默认只监听引擎
+  --installed <包名@版本>   锁定已核对的较早补丁版安装包（可重复），默认要求与源码同版本
   --restore          异常中断后恢复原件，不启动监听
 运行时输入 q 或 Ctrl+C 恢复并退出。仅限本人独占的本机开发工作台。`);
   process.exit(0);
@@ -54,6 +56,13 @@ if (!args.restore) {
     packages.set(name,src);
   }
 }
+const installed = new Map();
+for (const pin of args.installed) {
+  const at = pin.lastIndexOf('@');
+  const name = pin.slice(0,at), version = pin.slice(at+1);
+  if (at<=0 || !packages.has(name) || !version || installed.has(name)) throw Error(`无效或重复的安装版本：${pin}`);
+  installed.set(name,version);
+}
 const helper = readFileSync(new URL('./linked-target.mjs',import.meta.url),'utf8');
 const child = spawn(bin,[...argv,'--input-type=module','-e',helper,'--',home,args.restore?'restore':'watch'],{stdio:['pipe','pipe','inherit'],detached:process.platform!=='win32'});
 child.stdout.pipe(process.stdout);
@@ -87,7 +96,7 @@ async function start() {
       const pkg = JSON.parse(readFileSync(join(dest,'package.json'),'utf8'));
       if (pkg.name!==name) throw Error('包名变更，请重新启动联调');
       const files = clientFiles(dest).map(file=>[file,readFileSync(join(dest,file),'utf8')]);
-      if (!stopping) child.stdin.write(JSON.stringify({name,version:pkg.version,files})+'\n');
+      if (!stopping) child.stdin.write(JSON.stringify({name,version:pkg.version,installedVersion:installed.get(name),files})+'\n');
       if (name==='@local/business-ui') engineReady = true;
     } catch (error) {
       console.error(`${name} 构建失败，保留上一版，保存源码后重试：${error.message}`);

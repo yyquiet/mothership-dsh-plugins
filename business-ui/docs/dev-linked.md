@@ -11,7 +11,7 @@
 
 ```sh
 mkdir bui-dev
-tar -xzf local-business-ui-0.2.4.tgz -C bui-dev --strip-components=1
+tar -xzf local-business-ui-0.2.5.tgz -C bui-dev --strip-components=1
 cd bui-dev
 npm install --include=dev --ignore-scripts
 npm run dev:linked -- --help
@@ -40,7 +40,9 @@ npm run dev:linked -- --workbench "$WORKBENCH"
 npm run dev:linked -- --home "${DSH_HOME:?请先设置目标实例的 DSH_HOME}"
 ```
 
-两种方式均要求目标包在 `profiles/web/node_modules` 中独立安装，包名、版本和入口匹配，允许创建硬链接并原子替换文件。符号链接安装、只读目录和非标准入口不适用。
+两种方式均要求目标包在 `profiles/web/node_modules` 中独立安装，包名和入口匹配，允许创建硬链接并原子替换文件。符号链接安装、只读目录和非标准入口不适用。
+
+默认严格要求安装包与源码版本相同。直接用仓库源码预览下一补丁版时，确认宿主、补丁、Host、Worker、客户端分块和服务地址兼容后，可以追加 `--installed @local/business-ui@0.2.4` 精确指定已安装的基线。每个版本不同的业务包单独重复 `--installed 包名@版本`，只接受同一主次版本的较早补丁版，目标版本不匹配时拒绝覆盖。仅更新浏览器客户端，不改安装清单或企业发布版本。
 
 ## 三、确认生效和联调业务包
 

@@ -30,8 +30,8 @@ function fixture(t: import('node:test').TestContext) {
   const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
   t.after(()=>{ if (child.exitCode===null && !child.signalCode) child.kill(); rmSync(home,{recursive:true,force:true}); });
   const run = (mode:string)=>spawnSync(process.execPath,[...args,mode],{input:'quit\n',encoding:'utf8',timeout:3000});
-  async function start() {
-    child.stdin.write(JSON.stringify(build)+'\n');
+  async function start(input = build) {
+    child.stdin.write(JSON.stringify(input)+'\n');
     for await (const line of lines) if (line.startsWith('已同步')) return;
     assert.fail('build not delivered');
   }
@@ -68,3 +68,23 @@ test('linked shutdown does not overwrite a concurrent installation',async t=>{
   assert.match(run('restore').stderr,/停止覆盖/);
   assert.equal(readFileSync(entry,'utf8'),'upgraded');
 });
+
+test('linked HMR can explicitly pin an older installed patch without relabeling the installation',async t=>{
+  const {entry,child,exit,start} = fixture(t);
+  const pinned = {...build,version:'0.2.3',installedVersion:version};
+  await start(pinned);
+  assert.equal(readFileSync(entry,'utf8'),'new entry');
+  assert.equal(JSON.parse(readFileSync(join(entry,'../package.json'),'utf8')).version,version);
+  child.stdin.end();
+  assert.equal((await exit)[0],0);
+  assert.equal(readFileSync(entry,'utf8'),'original');
+});
+
+for (const mismatch of [{version:'0.2.3'},{version:'0.3.0',installedVersion:version},{version:'0.2.4',installedVersion:'0.2.1'}]) {
+  test(`linked HMR rejects mismatched versions: ${JSON.stringify(mismatch)}`,async t=>{
+    const {entry,child,exit} = fixture(t);
+    child.stdin.end(JSON.stringify({...build,...mismatch})+'\n');
+    assert.equal((await exit)[0],1);
+    assert.equal(readFileSync(entry,'utf8'),'original');
+  });
+}

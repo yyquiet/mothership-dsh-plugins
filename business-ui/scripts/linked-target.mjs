@@ -47,12 +47,19 @@ function restore(files) {
   rmSync(backup,{recursive:true});
   console.log('已恢复原版客户端');
 }
-function publish({name,version,files}) {
+function publish({name,version,installedVersion=version,files}) {
+  if (installedVersion!==version) {
+    const release = /^(\d+\.\d+)\.(\d+)$/;
+    const from = release.exec(installedVersion), to = release.exec(version);
+    if (!from || !to || from[1]!==to[1] || Number(from[2])>=Number(to[2])) {
+      throw Error(`仅允许从同一主次版本的较早补丁版联调：${name}@${installedVersion} → ${version}`);
+    }
+  }
   const dir = join(profile,'node_modules',name);
   const pkg = json(join(dir,'package.json'));
-  if (pkg.name!==name || pkg.version!==version || pkg.exports?.['./client']!=='./client.js' ||
+  if (pkg.name!==name || pkg.version!==installedVersion || pkg.exports?.['./client']!=='./client.js' ||
       !json(join(profile,'package.json')).dsh.profile.bundles.includes(name)) {
-    throw Error(`请先启用匹配的工作台安装包：${name}@${version}，当前版本 ${pkg.version}`);
+    throw Error(`请先启用匹配的工作台安装包：${name}@${installedVersion}，当前版本 ${pkg.version}`);
   }
   if (files.at(-1)?.[0]!=='client.js') throw Error('缺少 client.js');
   const batch = files.map(([file,source])=>{
