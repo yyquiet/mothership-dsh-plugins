@@ -15,7 +15,7 @@ const {values:args} = parseArgs({options:{
 if (args.help) {
   console.log(`npm run dev:linked -- (--workbench http://<工作台 UUID>.localhost:3011 | --home <DSH_HOME>)
   --node <容器名>     本机 Mothership Docker 沙箱节点（默认 mothership-sandbox-node-1）
-  --package <目录>   额外联调已安装的业务包，可重复；默认只监听引擎
+  --package <目录>   额外热加载已安装的业务包，可重复；默认只监听引擎
   --installed <包名@版本>   锁定已核对的较早补丁版安装包（可重复），默认要求与源码同版本
   --restore          异常中断后恢复原件，不启动监听
 运行时输入 q 或 Ctrl+C 恢复并退出。仅限本人独占的本机开发工作台。`);
@@ -41,7 +41,7 @@ function dockerTarget(address) {
   const ids = run(...inner,'ps','--no-trunc','--filter','name=^/sandbox-','--format','{{.ID}}').split('\n').filter(Boolean);
   const matches = ids.filter(cid=>run(...inner,'inspect','--format','{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}',cid)===`/workspace/workspaces/${id}/data`);
   if (matches.length!==1) throw Error('未找到唯一的运行中工作台，请核对地址、Docker 节点及 /data 挂载');
-  console.log(`联调目标：${url.origin} (${node})`);
+  console.log(`热加载目标：${url.origin} (${node})`);
   return ['docker',[...docker,'exec','-i',outer,'docker','exec','-i','--user','node',matches[0],'node'],'/data/home'];
 }
 
@@ -67,7 +67,7 @@ const child = spawn(bin,[...argv,'--input-type=module','-e',helper,'--',home,arg
 child.stdout.pipe(process.stdout);
 const done = new Promise((ok,fail)=>{
   child.once('error',fail);
-  child.once('close',(code,signal)=>code===0 ? ok() : fail(Error(`工作台联调已中断 (${signal ?? code})`)));
+  child.once('close',(code,signal)=>code===0 ? ok() : fail(Error(`工作台热加载已中断 (${signal ?? code})`)));
 });
 child.stdin.on('error',error=>{ if (error.code!=='EPIPE') console.error(error.message); });
 
@@ -93,7 +93,7 @@ async function start() {
       const dest = join(stage,'build');
       await buildDevPackage(src,dest,process.env);
       const pkg = JSON.parse(readFileSync(join(dest,'package.json'),'utf8'));
-      if (pkg.name!==name) throw Error('包名变更，请重新启动联调');
+      if (pkg.name!==name) throw Error('包名变更，请重新启动热加载');
       const files = clientFiles(dest).map(file=>[file,readFileSync(join(dest,file),'utf8')]);
       if (!stopping) child.stdin.write(JSON.stringify({name,version:pkg.version,installedVersion:installed.get(name),files})+'\n');
       if (name==='@local/business-ui') engineReady = true;
@@ -108,9 +108,9 @@ async function start() {
       if (name) await update(name);
       else for (const key of packages.keys()) await update(key);
     },error=>{ console.error(error.message); stop(); process.exitCode=1; });
-    console.log('仅联调本工作台的客户端，所有已打开页面均会生效。按 Ctrl+C 恢复。');
+    console.log('仅热加载本工作台的客户端，所有已打开页面均会生效。按 Ctrl+C 恢复。');
     await Promise.all([watcher.run(),done]);
-    if (!stopping) throw Error('工作台连接已关闭，请重新启动联调');
+    if (!stopping) throw Error('工作台连接已关闭，请重新启动热加载');
   } finally {
     stop();
     input?.close();

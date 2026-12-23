@@ -10,7 +10,7 @@ Business UI 不提供业务 Host、登录 SDK 或通用服务调用。业务包�
 
 使用 esbuild classic CJS bundle，外部 `react`、`react/jsx-runtime` 和实际用到的宿主模块由 DSH 加载器提供；使用 DSH native `window.__ModuleLoader__.load({ id, factory(require) {...} })` 包装，重型模块可以独立 `client.<name>.js`，用字面量 `require.async('./client.<name>.js')` 加载。发布前运行构建、自动测试和 `npm pack --dry-run`，检查宿主归档扫描通过。开发依赖不应进入 bundle 的 `dependencies` 或包内 `node_modules`。
 
-工作台已启用对应版本后，按[已登录工作台热加载指南](dev-linked.md)使用 `dev:linked -- --package` 加入业务包；联调范围只包括浏览器端，Host 与工具变更仍须重新部署。
+工作台已启用对应版本后，按[已登录工作台热加载指南](dev-linked.md)使用 `dev:linked -- --package` 加入业务包；热加载范围只包括浏览器端，Host 与工具变更仍须重新部署。
 
 ## 2. 注册最小业务视图
 
