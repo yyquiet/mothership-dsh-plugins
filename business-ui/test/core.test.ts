@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine } from '../src/core';
-import { createElement } from 'react';
+import { Contents, resolveContent } from '../src/contents';
+import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Sidebar } from '../src/ui';
-import type { Confirmation, Snapshot, Source, ViewDefinition, ActionResult } from '../src/contract';
+import type { Confirmation, ConfirmationRef, ContentInput, Data, Snapshot, Source, ViewDefinition, ActionResult } from '../src/contract';
 import { validateConfiguration } from '../src/validation';
 
 class MemoryStorage {
@@ -27,7 +28,7 @@ async function loaded(...instances: NonNullable<ReturnType<Engine['acquire']>>[]
     return promise;
   }));
 }
-function setup(storage = new MemoryStorage()) {
+function setup(storage = new MemoryStorage(), newKey = () => 'test-key') {
   let clock = 100000;
   let version = 1;
   let loads = 0;
@@ -35,7 +36,7 @@ function setup(storage = new MemoryStorage()) {
   let recovered = 0;
   let request: Confirmation | undefined;
   let result: ActionResult = {status:'success'};
-  const engine = new Engine(storage, () => clock, ()=>'test-key');
+  const engine = new Engine(storage, () => clock, newKey);
   engine.setSession('session-a');
   const def: ViewDefinition = {
     packageId:'@local/sample', viewId:'detail', contractVersion:'1.0', title:'Example', sourceKinds:['reference'], renderer:{id:'native',version:'1.0'}, component:()=>null,
@@ -86,6 +87,130 @@ test('duplicate registration, renderer mismatch, source mismatch, and unbound so
   readOnly.setField('name','B');readOnly.requestAction('change');assert.equal(readOnly.pending,null);assert.deepEqual(readOnly.draft,{});
   s.engine.remove(reg);assert.equal(inst.active,false);assert.equal(s.engine.acquire(reg,source()),null);
   assert.ok(s.engine.register(s.def));
+});
+
+test('content registration captures class methods and renders with their private receiver', () => {
+  class Contribution {
+    id = 'file';
+    kind = 'deliverable' as const;
+    #path = 'summary.csv';
+    match(input: ContentInput) { return input.kind === 'deliverable' && input.file.path === this.#path; }
+    component() { return createElement('span', null, this.#path); }
+    layout({children}: {children:ReactNode}) { return createElement('article', {title:this.#path}, children); }
+  }
+  // Downlevel compilation emits a normal function with its own prototype.
+  const render = Contribution.prototype.component;
+  Contribution.prototype.component = function () { return render.call(this); };
+  const contents = new Contents();
+  const def = new Contribution();
+  const stop = contents.register(def)!;
+  def.id = 'changed';
+  def.match = () => false;
+  def.component = () => createElement('span', null, 'replacement');
+  const input: ContentInput = {kind:'deliverable', sessionId:'session-a', file:{path:'summary.csv', seq:1, index:0}, openFile:()=>{}, FileCard:()=>null};
+  const owner = resolveContent(contents.snapshot(), input);
+  assert.ok(owner?.layout);
+  assert.equal(owner.id, 'file');
+  const html = renderToStaticMarkup(createElement(owner.layout, {children:createElement(owner.component, input)}));
+  assert.equal(html, '<article title="summary.csv"><span>summary.csv</span></article>');
+  stop();
+  assert.equal(resolveContent(contents.snapshot(), input), undefined);
+});
+
+test('class view and action callbacks keep their receiver and the registered field and method snapshots', async () => {
+  const signals: string[] = [];
+  class Change {
+    fields = ['name', 'reason'];
+    #value = 'B';
+    validate(fields: Data) { return fields.name === this.#value; }
+    describe() { return {title:'Change', lines:[this.#value]}; }
+    async submit(c: Confirmation): Promise<ActionResult> {
+      signals.push(`${this.#value}:${c.fields.reason}:${c.idempotencyKey}`);
+      return {status:'unknown'};
+    }
+    async recover(ref: ConfirmationRef): Promise<ActionResult> {
+      signals.push(`${this.#value}:${ref.idempotencyKey}`);
+      return {status:'success'};
+    }
+  }
+  class View implements ViewDefinition {
+    packageId = '@local/sample';
+    viewId = 'detail';
+    contractVersion = '1.0' as const;
+    title = 'Example';
+    sourceKinds = ['reference'];
+    renderer = {id:'native', version:'1.0' as const};
+    actions = {change:new Change()};
+    #name = 'original';
+    component() { return createElement('span', null, this.#name); }
+    accessPanel() { return createElement('aside', null, this.#name); }
+    validateSource(s: Source) { return s.id === this.#name; }
+    async load(): Promise<Snapshot> { return {...data(100000), target:this.#name}; }
+    validateSnapshot(snapshot: Snapshot) { return snapshot.target === this.#name; }
+  }
+  const {engine} = setup();
+  const view = new View();
+  const reg = engine.register(view)!;
+  view.sourceKinds.length = 0;
+  view.validateSource = () => false;
+  view.validateSnapshot = () => false;
+  view.load = async () => data(100000);
+  view.actions.change.fields.length = 0;
+  view.actions.change.submit = async () => ({status:'rejected'});
+  view.actions.change.recover = async () => ({status:'rejected'});
+  const inst = engine.acquire(reg, source('original'))!;
+  assert.ok(inst);
+  await loaded(inst);
+  assert.equal(inst.snapshot?.target, 'original');
+  engine.host = {openSidebar:()=>true, closeSidebar:()=>{}};
+  engine.expand(inst, 'sidebar');
+  const html = renderToStaticMarkup(createElement(Sidebar, {engine, sessionId:'session-a'}));
+  assert.match(html, /<aside>original<\/aside>.*<span>original<\/span>/s);
+  const pending = edit(inst);
+  assert.deepEqual(pending.lines, ['B']);
+  await inst.confirm(pending);
+  await inst.refresh();
+  await inst.recover();
+  assert.deepEqual(signals, ['B:why:test-key', 'B:test-key']);
+  assert.equal(inst.status, 'success');
+});
+
+test('an adapter class cannot lose its configuration veto or be replaced after registration', async () => {
+  class Renderer {
+    id = 'custom';
+    version = '1.0' as const;
+    #allowed = 'accepted';
+    validateConfiguration(config: {view:string}) { return config.view === this.#allowed; }
+    component() { return createElement('div', null, this.#allowed); }
+  }
+  const {engine, def} = setup();
+  const renderer = new Renderer();
+  assert.ok(engine.registerRenderer(renderer));
+  renderer.validateConfiguration = () => true;
+  const register = (view: string) => engine.register({...def, viewId:view, renderer:{id:'custom',version:'1.0'},
+    configuration:{schemaVersion:'1.0', view, renderer:'custom', source:'reference', fields:[], actions:[]}});
+  assert.equal(register('denied'), null);
+  const reg = register('accepted')!;
+  const inst = engine.acquire(reg, source())!;
+  await loaded(inst);
+  engine.host = {openSidebar:()=>true, closeSidebar:()=>{}};
+  engine.expand(inst, 'sidebar');
+  assert.match(renderToStaticMarkup(createElement(Sidebar, {engine, sessionId:'session-a'})), /<div>accepted<\/div>/);
+});
+
+test('optional fields named after Object methods are absent until explicitly edited', async () => {
+  const s = setup();
+  s.def.actions!.change.fields.push('toString', 'hasOwnProperty');
+  s.def.configuration = {schemaVersion:'1.0', renderer:'native', view:'detail', source:'reference',
+    fields:[{component:'Input', field:'toString'}, {component:'Textarea', field:'hasOwnProperty'}],
+    actions:[{action:'change', label:'Change'}]};
+  const {inst} = initialize(s);
+  await loaded(inst);
+  const empty = edit(inst);
+  assert.deepEqual(empty.confirmation.fields, {name:'B', reason:'why'});
+  inst.setField('toString', 'explicit');
+  await inst.confirm(edit(inst));
+  assert.deepEqual(s.request?.fields, {name:'B', reason:'why', toString:'explicit'});
 });
 
 test('instances isolate sources and positions retain state without repeated loads',async()=>{
@@ -186,6 +311,237 @@ test('uncertain result persists only receipt key and scope; new engine only quer
   const restored=setup(s.storage);const restoredInst=initialize(restored).inst;await loaded(restoredInst);assert.equal(restoredInst.status,'unknown');
   restoredInst.requestAction('change');assert.equal(restoredInst.pending,null);
   await restoredInst.recover();assert.equal(restored.recovered,1);assert.equal(restored.submissions,0);assert.equal(s.storage.length,0);
+});
+
+test('denied receipt lookup clears protected data, not the original key, even after remount', async () => {
+  const s = setup(new MemoryStorage(), () => 'original-key');
+  const keys: string[] = [];
+  s.result = {status:'unknown'};
+  s.def.actions!.change.recover = async ref => {
+    keys.push(ref.idempotencyKey);
+    return {status:'unauthorized', message:'private failure'};
+  };
+  const {inst} = initialize(s);
+  await loaded(inst);
+  await inst.confirm(edit(inst));
+  const name = s.storage.key(0)!;
+  const stored = s.storage.getItem(name);
+  await inst.refresh();
+  inst.setState({filter:'private'});
+  await inst.recover();
+  assert.equal(inst.status, 'unauthorized');
+  assert.equal(inst.snapshot, null);
+  assert.deepEqual(inst.state, {});
+  assert.deepEqual(inst.draft, {});
+  assert.equal(inst.pending, null);
+  assert.doesNotMatch(inst.message, /private/);
+  assert.equal(s.storage.getItem(name), stored);
+  await inst.recover();
+  assert.deepEqual(keys, ['original-key']);
+  s.engine.dispose();
+  const restored = setup(s.storage);
+  restored.def.actions!.change.recover = async ref => { keys.push(ref.idempotencyKey); return {status:'success'}; };
+  const card = initialize(restored).inst;
+  await loaded(card);
+  assert.equal(card.status, 'unknown');
+  assert.equal(card.writable, false);
+  card.setField('name', 'B');
+  card.requestAction('change');
+  assert.equal(card.pending, null);
+  await card.recover();
+  assert.deepEqual(keys, ['original-key', 'original-key']);
+  assert.equal(s.submissions + restored.submissions, 1);
+  assert.equal(card.writable, true);
+  assert.equal(s.storage.length, 0);
+});
+
+test('a different business login cannot look up a pending operation after authorization loss', async () => {
+  const s = setup();
+  let sessionId = 'original';
+  s.def.load = async () => ({...data(100000), identity:{accountId:'u', customerId:'c', sessionId}});
+  s.result = {status:'unknown'};
+  const {reg, inst} = initialize(s);
+  await loaded(inst);
+  await inst.confirm(edit(inst));
+  s.engine.invalidate(reg, true);
+  sessionId = 'replacement';
+  await inst.refresh();
+  await inst.recover();
+  assert.equal(s.recovered, 0);
+  assert.equal(inst.hasUncertainOperation, false);
+  assert.equal(inst.status, 'ready');
+});
+
+test('a definitive authorization refusal on submit does not create an unresolved write', async () => {
+  const s = setup();
+  s.result = {status:'unauthorized'};
+  const {inst} = initialize(s);
+  await loaded(inst);
+  await inst.confirm(edit(inst));
+  assert.equal(inst.status, 'unauthorized');
+  assert.equal(inst.snapshot, null);
+  assert.equal(s.storage.length, 0);
+  await inst.refresh();
+  assert.equal(inst.writable, true);
+  assert.equal(inst.hasUncertainOperation, false);
+});
+
+test('replacing the same occurrence isolates late submits and lookups without losing the original receipt', async () => {
+  for (const field of ['workspaceId', 'agentId', 'workbenchId', 'customerId', 'accountId']) for (const lookup of [false, true]) {
+    const s = setup();
+    const delayed = Promise.withResolvers<ActionResult>();
+    const keys: string[] = [];
+    let signal: AbortSignal | undefined;
+    s.def.load = async ({source:{context}}) => ({...data(100000), identity:{accountId:context.accountId ?? 'u', customerId:context.customerId ?? 'c'}});
+    if (lookup) {
+      s.result = {status:'unknown'};
+    } else {
+      s.def.actions!.change.submit = (c, abort) => { keys.push(c.idempotencyKey); signal = abort; return delayed.promise; };
+    }
+    s.def.actions!.change.recover = async (ref, abort) => {
+      keys.push(ref.idempotencyKey);
+      if (lookup && !signal) { signal = abort; return delayed.promise; }
+      return {status:'success'};
+    };
+    const {reg, inst} = initialize(s);
+    await loaded(inst);
+    if (lookup) { await inst.confirm(edit(inst)); await inst.refresh(); }
+    const running = lookup ? inst.recover() : inst.confirm(edit(inst));
+    const other = s.engine.acquire(reg, {...source(), context:{sessionId:'session-a', [field]:'different'}})!;
+    await loaded(other);
+    assert.ok(signal?.aborted);
+    assert.equal(inst.active, false);
+    assert.equal(inst.snapshot, null);
+    assert.equal(other.writable, true);
+    assert.equal(s.storage.length, 1);
+    const original = s.engine.acquire(reg, source())!;
+    await loaded(original);
+    delayed.resolve({status:'success'});
+    await running;
+    assert.equal(original.status, 'unknown');
+    assert.equal(original.writable, false);
+    assert.equal(s.storage.length, 1);
+    await original.recover();
+    assert.deepEqual(keys, ['test-key', 'test-key']);
+    assert.equal(original.status, 'success');
+    assert.equal(s.storage.length, 0);
+  }
+});
+
+test('explicit logout revokes unresolved writes in both mounted and inactive contexts', async () => {
+  const s = setup();
+  s.result = {status:'unknown'};
+  const {reg, inst} = initialize(s);
+  await loaded(inst);
+  await inst.confirm(edit(inst));
+  const other = s.engine.acquire(reg, {...source(), context:{sessionId:'session-a', agentId:'other'}})!;
+  await loaded(other);
+  await other.confirm(edit(other));
+  assert.equal(s.storage.length, 2);
+  s.engine.invalidate(reg);
+  assert.equal(s.storage.length, 0);
+  assert.equal(other.status, 'unauthorized');
+  assert.equal(other.hasUncertainOperation, false);
+  const original = s.engine.acquire(reg, source())!;
+  await loaded(original);
+  await original.recover();
+  assert.equal(s.recovered, 0);
+  assert.equal(original.writable, true);
+});
+
+for (const timing of ['confirm','background','foreground']) test(`an older login cannot erase another login’s new pending write: ${timing}`, async () => {
+  const old = setup();
+  const delayed = Promise.withResolvers<Snapshot>();
+  let initial = true;
+  old.def.load = async () => {
+    if (!initial) return delayed.promise;
+    initial = false;
+    return data(100000);
+  };
+  const {inst} = initialize(old);
+  await loaded(inst);
+  const pending = edit(inst);
+  const refresh = timing === 'confirm' ? undefined : inst.refresh(timing === 'background');
+  const current = setup(old.storage, () => 'new-login');
+  current.def.load = async () => ({ ...data(100000), identity:{accountId:'u',customerId:'c',sessionId:'current'} });
+  current.result = {status:'unknown'};
+  const other = initialize(current).inst;
+  await loaded(other);
+  await other.confirm(edit(other));
+  const key = old.storage.key(0)!;
+  const stored = old.storage.getItem(key);
+  delayed.resolve(data(100000));
+  await refresh;
+  await inst.confirm(pending);
+  assert.equal(old.submissions,0);
+  assert.equal(inst.pending,null);
+  if (timing === 'foreground') {
+    assert.deepEqual(inst.snapshot?.allowedActions, []);
+    inst.requestAction('change');
+    assert.equal(inst.pending,null);
+  }
+  assert.equal(inst.writable,false);
+  assert.equal(old.storage.getItem(key),stored);
+  await other.refresh();
+  assert.equal(other.hasUncertainOperation,true);
+});
+
+test('an authorized read-only source does not require receipt storage', async () => {
+  const s = setup();
+  s.storage.getItem = () => { throw Error('offline'); };
+  const reg = s.engine.register(s.def)!;
+  const card = s.engine.acquire(reg,{...source(),writable:false})!;
+  await loaded(card);
+  assert.equal(card.snapshot?.data.current,'A');
+  assert.equal(card.writable,false);
+  await card.recover();
+  assert.equal(s.recovered,0);
+});
+
+test('unreadable storage never permits overwriting an unresolved write, including after confirmation opens', async () => {
+  class Storage extends MemoryStorage {
+    unreadable?: string;
+    getItem(key: string) {
+      if (key === this.unreadable) throw Error('private storage error');
+      return super.getItem(key);
+    }
+  }
+  for (const failure of ['legacy', 'bound', 'confirm', 'concurrent']) {
+    const storage = new Storage();
+    const s = setup(storage, () => 'new-key');
+    const keys: string[] = [];
+    s.def.actions!.change.recover = async ref => { keys.push(ref.idempotencyKey); return {status:'success'}; };
+    const {inst} = initialize(s);
+    await loaded(inst);
+    const pending = edit(inst);
+    const previous = setup(storage);
+    previous.result = {status:'unknown'};
+    const other = initialize(previous).inst;
+    await loaded(other);
+    await other.confirm(edit(other));
+    previous.engine.dispose();
+    const key = storage.key(0)!;
+    const receipt = storage.getItem(key);
+    if (failure !== 'concurrent') storage.unreadable = failure === 'legacy' ? 'business-ui.pending.v1:' + inst.key : key;
+    if (failure === 'legacy' || failure === 'bound') {
+      await inst.refresh(true);
+      assert.equal(inst.writable, false);
+      assert.equal(inst.pending, null);
+    }
+    await inst.confirm(pending);
+    assert.equal(inst.writable, false);
+    assert.equal(inst.pending, null);
+    assert.equal(s.submissions, 0);
+    assert.doesNotMatch(inst.message, /private/);
+    storage.unreadable = undefined;
+    assert.equal(storage.getItem(key), receipt);
+    await inst.refresh();
+    assert.equal(inst.status, 'unknown');
+    await inst.recover();
+    assert.deepEqual(keys, ['test-key']);
+    assert.equal(storage.length, 0);
+    assert.equal(inst.writable, true);
+  }
 });
 
 test('reused source coordinates isolate receipts across targets, not versions', async () => {

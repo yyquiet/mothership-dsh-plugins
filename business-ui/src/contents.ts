@@ -1,5 +1,5 @@
 import type { ContentDefinition, ContentInput } from './contract';
-import { safeKey } from './validation';
+import { componentOf, safeKey } from './validation';
 
 /** One owner per source. Ambiguity must not depend on plugin installation order. */
 export class Contents {
@@ -16,7 +16,10 @@ export class Contents {
     if (!this.live || !safeKey(def?.id) || this.items.some(item => item.id === def.id) ||
         !(def.kind === 'deliverable' || (def.kind === 'tool' && safeKey(def.toolName))) ||
         typeof def.match !== 'function' || !def.component || (def.layout !== undefined && !def.layout)) return null;
-    const item = Object.freeze({ ...def });
+    const item = Object.freeze({
+      id: def.id, kind: def.kind, toolName: def.toolName, match: def.match.bind(def),
+      component: componentOf(def, 'component'), layout: componentOf(def, 'layout'),
+    });
     this.publish([...this.items, item]);
     return () => { if (this.items.includes(item)) this.publish(this.items.filter(other => other !== item)); };
   };

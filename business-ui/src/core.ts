@@ -1,5 +1,5 @@
 import type { ActionResult, BusinessControls, Confirmation, ConfirmationRef, ContextIdentity, Data, EngineAPI, Identity, JSONValue, RendererAdapter, Snapshot, Source, Status, ViewDefinition } from './contract';
-import { checkConfiguredFields, immutable, safeField, safeKey, safePath, validateConfiguration } from './validation';
+import { checkConfiguredFields, componentOf, immutable, safeField, safeKey, safePath, validateConfiguration } from './validation';
 
 const MAX_AGE = 60000;
 const REFRESH_AGE = 45000;
@@ -97,7 +97,11 @@ export class Engine extends RevisionStore {
   }
   registerRenderer(adapter: RendererAdapter): (() => void) | null {
     if (!this.live || !safeKey(adapter?.id) || adapter.id === 'native' || adapter.version !== '1.0' || !adapter.component || this.renderers.has(adapter.id)) return null;
-    const item = Object.freeze({ ...adapter });
+    if (adapter.validateConfiguration !== undefined && typeof adapter.validateConfiguration !== 'function') return null;
+    const item = Object.freeze({
+      id: adapter.id, version: adapter.version, component: componentOf(adapter, 'component'),
+      validateConfiguration: adapter.validateConfiguration?.bind(adapter),
+    });
     this.renderers.set(item.id, item);
     return () => {
       if (this.renderers.get(item.id) !== item) return;
@@ -116,11 +120,22 @@ export class Engine extends RevisionStore {
       const actions = Object.fromEntries(Object.entries(definition.actions ?? {}).map(([id, action]) => {
         if (!safeKey(id) || !Array.isArray(action.fields) || !action.fields.every(safeField) || new Set(action.fields).size !== action.fields.length ||
             typeof action.validate !== 'function' || typeof action.describe !== 'function' || typeof action.submit !== 'function' || (action.recover !== undefined && typeof action.recover !== 'function')) throw new Error('Invalid action');
-        return [id, Object.freeze({ ...action, fields: Object.freeze([...action.fields]) })];
+        return [id, Object.freeze({
+          fields: Object.freeze([...action.fields]), validate: action.validate.bind(action),
+          describe: action.describe.bind(action), submit: action.submit.bind(action), recover: action.recover?.bind(action),
+        })];
       })) as ViewDefinition['actions'];
       if (definition.presentationOnly && (definition.renderer.id !== 'native' || Object.keys(actions ?? {}).length || definition.autoLoad === false)) return null;
-      const def = Object.freeze({ ...definition, renderer: immutable(definition.renderer), sourceKinds: immutable(definition.sourceKinds),
-        actions: Object.freeze(actions), readablePaths: immutable(definition.readablePaths ?? []), configuration: definition.configuration ? immutable(definition.configuration) : undefined });
+      const def = Object.freeze({
+        packageId: definition.packageId, viewId: definition.viewId, contractVersion: definition.contractVersion, title: definition.title,
+        renderer: immutable(definition.renderer), sourceKinds: immutable(definition.sourceKinds),
+        validateSource: definition.validateSource.bind(definition), load: definition.load.bind(definition),
+        validateSnapshot: definition.validateSnapshot.bind(definition), autoLoad: definition.autoLoad,
+        ownLoadControl: definition.ownLoadControl, presentationOnly: definition.presentationOnly,
+        component: componentOf(definition, 'component'), accessPanel: componentOf(definition, 'accessPanel'),
+        fieldLayout: componentOf(definition, 'fieldLayout'), actions: Object.freeze(actions),
+        readablePaths: immutable(definition.readablePaths ?? []), configuration: definition.configuration ? immutable(definition.configuration) : undefined,
+      });
       const adapter = def.renderer.id === 'native' ? undefined : this.renderers.get(def.renderer.id);
       if (def.renderer.id === 'native' ? !def.component || (def.configuration && !validateConfiguration(def)) :
           !adapter || adapter.version !== def.renderer.version || !validateConfiguration(def) || (adapter.validateConfiguration && !adapter.validateConfiguration(def.configuration!))) return null;
@@ -138,10 +153,10 @@ export class Engine extends RevisionStore {
       const key = sessionKey(reg.def, source);
       const existing = reg.instances.get(key);
       if (existing) { existing.updateSource(source); return existing; }
-      // Rebinding the same occurrence to another context retires its old authorization.
+      // Retire authorization and callbacks, not the old context's unresolved write.
       for (const [previousKey, previous] of reg.instances) {
         if (previous.source.kind === source.kind && previous.source.id === source.id && previous.source.context.sessionId === source.context.sessionId) {
-          previous.dispose(true); reg.instances.delete(previousKey);
+          previous.dispose(false); reg.instances.delete(previousKey);
         }
       }
       const instance = new Instance(this, reg, source, key);
@@ -282,13 +297,20 @@ export class Instance extends RevisionStore {
   private expires = Infinity;
   revalidating = false;
   private readonly fields: Set<string>;
+  private readonly actionBearing: boolean;
   constructor(readonly engine: Engine, readonly registration: Registration, public source: Source, readonly key: string) {
     super();
-    this.fields = new Set(Object.values(registration.def.actions ?? {}).flatMap(action => action.fields));
+    const actions = Object.values(registration.def.actions ?? {});
+    this.actionBearing = actions.length > 0;
+    this.fields = new Set(actions.flatMap(action => action.fields));
   }
   get def() { return this.registration.def; }
   get active() { return this.live && this.registration.live && this.source.context.sessionId === this.engine.session; }
-  get writable() { return this.active && this.status !== 'loading' && !this.revalidating && this.source.writable === true && !!this.snapshot && this.engine.clock() < this.expires && !this.record && !this.operation && !this.outcome; }
+  get writable() {
+    return this.active && this.status !== 'loading' && !this.revalidating && this.source.writable === true &&
+      !!this.snapshot && this.engine.clock() < this.expires && (!this.actionBearing || !!this.recordKey) &&
+      !this.record && !this.operation && !this.outcome;
+  }
   get refreshing() { return !!this.request; }
   get hasUncertainOperation() { return !!this.record && !!this.recordKey; }
   updateSource(source: Source) {
@@ -307,7 +329,7 @@ export class Instance extends RevisionStore {
     if (!this.writable || !this.fields.has(name)) return;
     try {
       const next = immutable(value);
-      if (eq(this.draft[name], next)) return;
+      if (Object.hasOwn(this.draft, name) && eq(this.draft[name], next)) return;
       this.draft = immutable({ ...this.draft, [name]: next });
       this.cancel(); this.notify();
     } catch { /* reject non-data input */ }
@@ -324,20 +346,53 @@ export class Instance extends RevisionStore {
     this.outcome = undefined;
     this.message = '';
   }
-  private readRecord(snapshot: Snapshot, key: string): PendingRecord | null {
-    try {
-      const item = this.engine.storage?.getItem(STORAGE_PREFIX + key);
-      if (!item) return null;
-      const r = JSON.parse(item) as PendingRecord;
-      if (!safeIdentity(r.identity) || !sameIdentity(r.identity, snapshot.identity) || !safeKey(r.actionId) || !this.def.actions?.[r.actionId] || typeof r.idempotencyKey !== 'string') {
-        this.engine.storage?.removeItem(STORAGE_PREFIX + key); return null;
-      }
-      return immutable(r);
-    } catch { return null; }
+  private readRecord(snapshot: Snapshot, key: string): PendingRecord | 'foreign' | null {
+    const storage = this.engine.storage;
+    if (!storage) throw new Error('Storage disabled');
+    // Only a successful lookup can establish absence. An unreadable receipt
+    // must never be overwritten with a fresh idempotency key.
+    const item = storage.getItem(STORAGE_PREFIX + key);
+    if (item === null) return null;
+    const r = JSON.parse(item) as PendingRecord;
+    if (!safeIdentity(r.identity)) throw new Error('Invalid receipt identity');
+    // A delayed load cannot determine which login came first. Only explicit
+    // invalidation or the matching operation may delete a receipt.
+    if (!sameIdentity(r.identity, snapshot.identity)) return 'foreign';
+    if (!safeKey(r.actionId) || !Object.hasOwn(this.def.actions!, r.actionId) || typeof r.idempotencyKey !== 'string' || !r.idempotencyKey) throw new Error('Invalid receipt');
+    return immutable(r);
+  }
+  private restoreRecord(snapshot: Snapshot, key: string, confirming: boolean) {
+    // An older, unbound receipt cannot safely be queried against any object.
+    const unbound = this.readRecord(snapshot, this.key);
+    const saved = unbound ?? this.readRecord(snapshot, key);
+    if (saved === 'foreign') {
+      this.record = null;
+      this.recordKey = undefined;
+      if (confirming) throw new Error('Receipt owner changed');
+      this.snapshot = Object.freeze({...snapshot, allowedActions: immutable<string[]>([])});
+      this.status = 'ready';
+      this.message = '登录身份已变化，暂时只能查看。请核对原操作结果后重新登录。';
+      return true;
+    }
+    this.record = saved;
+    this.recordKey = unbound ? undefined : key;
+    if (!this.record) return false;
+    this.pending = null;
+    this.status = 'unknown';
+    this.message = unbound ? '旧操作缺少目标标识，请在业务系统核对结果，不要重复提交。' : publicMessage.unknown;
+    return true;
   }
   private removeRecord() {
+    const record = this.record;
     this.record = null;
-    try { this.engine.storage?.removeItem(STORAGE_PREFIX + (this.recordKey ?? this.key)); } catch { /* unavailable */ }
+    const storage = this.engine.storage;
+    if (!record || !storage) return;
+    const key = STORAGE_PREFIX + (this.recordKey ?? this.key);
+    try {
+      // A late result must not erase another mount's newer operation.
+      const saved = storage.getItem(key);
+      if (saved && eq(JSON.parse(saved), record)) storage.removeItem(key);
+    } catch { /* retain the stored receipt for later reconciliation */ }
   }
   async refresh(background = false): Promise<void> {
     if (!this.active || this.operation) return;
@@ -355,10 +410,13 @@ export class Instance extends RevisionStore {
       const next = immutable(raw);
       if (this.outcome && changedOwner(this.outcome, next)) this.outcome = undefined;
       if (!next || !next.data || Array.isArray(next.data) || typeof next.data !== 'object' || !this.def.validateSnapshot(next)) throw new Error('Invalid snapshot');
-      const actionBearing = !!Object.keys(this.def.actions ?? {}).length;
+      const actionBearing = this.actionBearing;
       if (actionBearing && (!safeIdentity(next.identity) || !validTarget(next) || !Number.isFinite(next.expiresAt) || !Array.isArray(next.allowedActions) || !next.allowedActions.every(id => typeof id === 'string' && Object.hasOwn(this.def.actions!, id)))) throw new Error('Unbound action snapshot');
       let key = this.recordKey;
-      if (actionBearing && (!key || next.target !== was?.target)) {
+      if (!this.source.writable) {
+        this.record = null;
+        this.recordKey = key = undefined;
+      } else if (actionBearing && (!key || next.target !== was?.target)) {
         key = await receiptKey(this.def, this.source, next.target!);
         if (!this.active || this.request !== request || request.signal.aborted) return;
       }
@@ -368,25 +426,20 @@ export class Instance extends RevisionStore {
       const confirming = !!this.pending;
       if (was && ((was.identity || next.identity) && !sameIdentity(was.identity, next.identity) || was.target !== next.target)) {
         this.generation++; this.state = {}; this.draft = {}; this.pending = null;
-        if (!sameIdentity(was.identity, next.identity)) this.removeRecord();
       }
       if (was && (was.version !== next.version || !eq(was.data, next.data) || !eq(was.allowedActions, next.allowedActions))) { this.generation++; this.pending = null; }
       this.revalidating = false;
       this.snapshot = next;
       this.expires = next.expiresAt === undefined ? Infinity : Math.min(next.expiresAt, this.engine.clock() + MAX_AGE);
       this.refreshAt = this.expires === Infinity ? Infinity : Math.max(this.engine.clock() + 1000, Math.min(this.engine.clock() + REFRESH_AGE, this.expires - 5000));
-      // An older, unbound receipt cannot safely be queried against any object.
-      const unbound = actionBearing ? this.readRecord(next, this.key) : null;
-      this.recordKey = unbound ? undefined : key;
-      this.record = unbound ?? (key ? this.readRecord(next, key) : null);
-      const outcome = this.outcome;
-      this.status = this.record ? 'unknown' : this.pending ? 'confirming' : 'ready';
-      this.message = this.record ? publicMessage.unknown : '';
-      if (unbound) this.message = '旧操作缺少目标标识，请在业务系统核对结果，不要重复提交。';
-      else if (confirming && !this.pending && !this.record) this.message = '业务数据或权限已变化，请重新核对后确认。';
-      else if (this.status === 'ready' && outcome && !outcome.failedRead) {
-        this.status = outcome.status;
-        this.message = publicMessage[this.status];
+      if (!key || !this.restoreRecord(next, key, confirming)) {
+        this.status = this.pending ? 'confirming' : 'ready';
+        this.message = '';
+        if (confirming && !this.pending) this.message = '业务数据或权限已变化，请重新核对后确认。';
+        else if (this.status === 'ready' && this.outcome && !this.outcome.failedRead) {
+          this.status = this.outcome.status;
+          this.message = publicMessage[this.status];
+        }
       }
       this.outcome = undefined;
     } catch {
@@ -461,11 +514,19 @@ export class Instance extends RevisionStore {
     if (!p || p !== expected || !this.writable || !s || this.status !== 'confirming' || this.request || !sameIdentity(p.confirmation.identity, s.identity) || p.confirmation.version !== s.version || p.confirmation.target !== s.target || sourceKey(p.confirmation.source) !== sourceKey(this.source)) return;
     const action = this.def.actions?.[p.confirmation.actionId];
     if (!action || !s.allowedActions?.includes(p.confirmation.actionId)) return;
-    const record = immutable<PendingRecord>({ identity: p.confirmation.identity, actionId: p.confirmation.actionId, idempotencyKey: p.confirmation.idempotencyKey });
+    const storage = this.engine.storage;
+    const key = this.recordKey;
     try {
-      if (!this.engine.storage || !this.recordKey) throw new Error('Storage disabled');
-      this.engine.storage.setItem(STORAGE_PREFIX + this.recordKey, JSON.stringify(record));
-    } catch { this.message = '无法保存操作核对标识，未发送请求。'; this.notify(); return; }
+      if (!storage || !key) throw new Error('Storage disabled');
+      // The receipt may have changed since the confirmation was opened.
+      if (this.restoreRecord(s, key, true)) { this.notify(); return; }
+    } catch {
+      this.clearContent(); this.status = 'error';
+      this.message = '无法读取操作核对标识，未发送请求。请重新查询。'; this.notify(); return;
+    }
+    const record = immutable<PendingRecord>({ identity: p.confirmation.identity, actionId: p.confirmation.actionId, idempotencyKey: p.confirmation.idempotencyKey });
+    try { storage.setItem(STORAGE_PREFIX + key, JSON.stringify(record)); }
+    catch { this.message = '无法保存操作核对标识，未发送请求。'; this.notify(); return; }
     this.pending = null; this.record = record;
     await this.run(p.confirmation, signal => action.submit(p.confirmation, signal));
   }
@@ -476,7 +537,7 @@ export class Instance extends RevisionStore {
     const ref = immutable<ConfirmationRef>({ ...this.record, sourceId: this.source.id, target: this.snapshot.target! });
     await this.run(ref, signal => action.recover!(ref, signal));
   }
-  private async run({ identity, target }: ConfirmationRef | Confirmation, call: (signal: AbortSignal) => Promise<ActionResult>) {
+  private async run(request: ConfirmationRef | Confirmation, call: (signal: AbortSignal) => Promise<ActionResult>) {
     const operation = new AbortController(); this.operation = operation;
     this.status = 'submitting'; this.message = ''; this.notify();
     let status: ActionResult['status'] = 'unknown';
@@ -486,15 +547,17 @@ export class Instance extends RevisionStore {
     } catch { /* indeterminate: never automatically resubmit */ }
     if (!this.active || this.operation !== operation) return;
     this.operation = undefined;
-    if (status !== 'unknown') this.removeRecord();
     if (status === 'unauthorized' || status === 'unknown') {
+      // Denied access to a receipt says nothing about the original write.
+      if (status === 'unauthorized' && !Object.hasOwn(request, 'sourceId')) this.removeRecord();
       this.clearContent();
       this.status = status; this.message = publicMessage[status];
       this.notify();
       return;
     }
+    this.removeRecord();
     if (status === 'success') this.draft = {};
-    this.outcome = { identity, target, status };
+    this.outcome = { identity: request.identity, target: request.target, status };
     await this.refresh();
   }
   invalidate(preservePending = false) {

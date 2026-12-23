@@ -5,7 +5,14 @@ export const safeKey = (key: unknown): key is string => typeof key === 'string' 
 export const safeField = (key: unknown): key is string => typeof key === 'string' && /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(key) && !blocked.has(key);
 export const safePath = (path: unknown): path is string => typeof path === 'string' && path.length <= 320 && path.split('.').every(safeField);
 const plain = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
-const own = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
+const own = Object.hasOwn;
+
+// A component declared as a class method needs its receiver. Keep component
+// references (including React class constructors and lazy components) intact.
+export function componentOf<T extends object, K extends keyof T>(owner: T, key: K): T[K] {
+  const value = owner[key];
+  return typeof value === 'function' && !own(owner, key) && !value.prototype?.isReactComponent ? value.bind(owner) : value;
+}
 
 /** Reject executable/non-JSON values and dangerous keys; clone at trust boundaries. */
 export function clone<T>(value: T): T {
@@ -79,7 +86,7 @@ export function checkConfiguredFields(config: Configuration | undefined, actionF
   if (!config) return true;
   for (const f of config.fields) {
     if (f.component === 'Text' || (actionFields && !actionFields.includes(f.field))) continue;
-    const value = fields[f.field];
+    const value = own(fields, f.field) ? fields[f.field] : undefined;
     if (typeof value === 'string' && value.length > 8_000) return false;
     const missing = value === undefined || value === null || (typeof value === 'string' && !value.trim());
     if (f.required && missing) return false;
