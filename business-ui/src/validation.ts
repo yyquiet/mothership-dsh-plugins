@@ -75,11 +75,12 @@ export function validateConfiguration(def: ViewDefinition): boolean {
     return true;
   });
 }
-export function checkConfiguredFields(config: Configuration | undefined, actionFields: string[], fields: Data, data: Data): boolean {
+export function checkConfiguredFields(config: Configuration | undefined, actionFields: readonly string[] | undefined, fields: Data, data: Data): boolean {
   if (!config) return true;
   for (const f of config.fields) {
-    if (f.component === 'Text' || !actionFields.includes(f.field)) continue;
+    if (f.component === 'Text' || (actionFields && !actionFields.includes(f.field))) continue;
     const value = fields[f.field];
+    if (typeof value === 'string' && value.length > 8_000) return false;
     const missing = value === undefined || value === null || (typeof value === 'string' && !value.trim());
     if (f.required && missing) return false;
     if (missing) continue;

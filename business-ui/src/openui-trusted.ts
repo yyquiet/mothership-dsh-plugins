@@ -75,17 +75,3 @@ export function resolveTrustedFields(config: Configuration, data: Data): Resolve
   }
   return fields
 }
-
-export function validTrustedDraft(fields: ResolvedField[], draft: Data): boolean {
-  for (const f of fields) {
-    if (f.component === 'Text') continue
-    const value = draft[f.field]
-    if (value === undefined || value === null || typeof value === 'string' && !value.trim()) {
-      if (f.required) return false
-      continue
-    }
-    if (typeof value !== 'string' || value.length > 8_000) return false
-    if (f.component === 'Select' && !f.options.some(o => o.value === value)) return false
-  }
-  return true
-}

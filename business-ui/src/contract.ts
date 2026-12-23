@@ -124,6 +124,8 @@ export interface ViewProps {
   setState(patch: Data): void;
   refresh(): void;
   requestAction(id: string): void;
+  /** Registered input scope; the configuration cannot expand it. */
+  actionFields?(id: string): readonly string[];
   configuration?: Configuration;
   fieldLayout?: FieldLayout;
 }

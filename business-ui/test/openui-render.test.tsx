@@ -158,6 +158,20 @@ test('trusted renderer renders configured ticket fields and only enabled actions
   assert.doesNotMatch(renderToStaticMarkup(<View {...viewProps} snapshot={{ ...viewProps.snapshot!, allowedActions: [] }} />), /Confirm transfer/)
 })
 
+test('a blank rejection reason or stale recipient only disables the action that uses it', () => {
+  const View = openuiAdapter.component
+  const fields: Record<string, string[]> = { approve: [], reject: ['reason'], transfer: ['assigneeId'] }
+  const ids = Object.keys(fields)
+  const render = (draft: Data) => renderToStaticMarkup(<View {...viewProps} draft={draft}
+    snapshot={{ ...viewProps.snapshot!, allowedActions: ids }} actionFields={id => fields[id]}
+    configuration={{ ...viewProps.configuration!, actions: ids.map(action => ({ action, label: action })) }} />)
+  const disabled = (draft: Data) => Array.from(render(draft).matchAll(/data-business-action="(\w+)"[^>]*disabled/g), match => match[1])
+  assert.deepEqual(disabled({}), ['reject', 'transfer'])
+  assert.deepEqual(disabled({ reason: '  ', assigneeId: 'b' }), ['reject'])
+  assert.deepEqual(disabled({ reason: 'Invalid order', assigneeId: 'removed' }), ['transfer'])
+  assert.deepEqual(disabled({ reason: 'Invalid order', assigneeId: 'b' }), [])
+})
+
 test('trusted field layout receives only declared leading text and preserves engine-owned form controls', () => {
   const View = openuiAdapter.component
   const layout: ViewProps['fieldLayout'] = ({ values, children, readOnly }) => {

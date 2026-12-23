@@ -392,6 +392,7 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
     setState: state => { if (allowed()) instance.setState(state); },
     refresh: () => { if (allowed()) void instance.refresh(); },
     requestAction: id => { if (allowed()) instance.requestAction(id); },
+    actionFields: id => instance.def.actions?.[id]?.fields ?? [],
     configuration: instance.def.configuration, fieldLayout: instance.def.fieldLayout,
   };
   const isNative = instance.def.renderer.id === 'native';

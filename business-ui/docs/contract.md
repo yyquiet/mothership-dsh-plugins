@@ -51,6 +51,8 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 
 内置 `native` v1.0：component；`openui` v1.0：configuration。`configuration` 格式为 `{schemaVersion:'1.0', view:string, renderer:'openui',source:string,fields:[{component:'Text', bind:string,label?:string}|{component:'Select',field:string,options:string,required?:boolean,label?:string}|{component:'Textarea'|'Input',field:string,required?:boolean,label?:string}], actions:[{action:string,label:string}]}`。view=definition.viewId，source 是 definition.sourceKinds 中一项；`readablePaths:string[]` 精确允许的点分隔数据路径，输入 field 只能属于动作.fields；options 为 `{value:string,label:string}[]`。配置无表达式、脚本、动态地址或模块。引擎注册先校验字段、组件、路径、动作和版本，渲染器只消费合法配置；配置 required 可加强校验但不能代替动作校验。
 
+`ViewProps.actionFields?.(id)` 返回注册动作的只读字段白名单。OpenUI 按动作检查必填、选项和输入长度，确认时引擎再次校验且仅传递该动作声明的字段。例如 `approve: []` 不依赖驳回原因，`reject: ['reason']` 不依赖接手人。业务包仍须用 `validate` 校验业务规则，服务端独立复核。
+
 受信任的 OpenUI 业务包可在视图定义中提供可选的 `fieldLayout({values, readOnly, children})`。引擎在校验全部绑定后，把开头连续的 Text 字段按 bind 路径整理成显示字符串映射，交给布局组件。其余字段和动作控件保留在 children 中，布局应在可编辑时完整展示 children。无写入来源或没有已授权动作时 readOnly 为真。布局属于受信任代码，不接受模型或 JSON 注入，未提供时沿用默认顺序渲染。
 
 OpenUI 模块 `src/openui.tsx` 导出 `openuiAdapter: RendererAdapter`（`id:'openui',version:'1.0',component:ComponentType<ViewProps>`）和 `registerOpenUI(api)` 返回的 `Fence` 和 `dispose` 接入模型围栏。模型围栏不注入业务动作、工具或数据：用只读的内部注册（`presentationOnly:true`，仅允许 native 且无动作），使用正文来源键与围栏序号区分实例，不依赖原版 fence 插槽。引擎总入口加载 DSH 原生异步分块并调用 registerOpenUI；解析使用本地安全的 OpenUI Lang 字面量子集，不声称完整协议兼容；无工具运行时或遥测依赖。安装使用 `npm ci --ignore-scripts`。

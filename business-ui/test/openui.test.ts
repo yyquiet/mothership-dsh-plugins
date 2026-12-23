@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { OPENUI_LIMITS, parseModelOpenUI } from '../src/openui-model'
 import { fenceSource, validateFenceSource } from '../src/openui-fence'
-import { readBoundValue, resolveTrustedFields, validTrustedDraft, validateTrustedConfiguration } from '../src/openui-trusted'
+import { readBoundValue, resolveTrustedFields, validateTrustedConfiguration } from '../src/openui-trusted'
+import { checkConfiguredFields } from '../src/validation'
 import type { Configuration, Data } from '../src/contract'
 
 const example = `root = Card("Monthly report", [t, b, l, f])
@@ -175,10 +176,12 @@ test('trusted template resolves only explicit paths and validates required field
   const fields = resolveTrustedFields(config, snapshot)!
   assert.equal(fields[0].component, 'Text')
   assert.deepEqual(fields[1], { component: 'Select', field: 'assigneeId', label: 'assigneeId', options: [{ value: 'b', label: 'B' }], required: true })
-  assert.equal(validTrustedDraft(fields, { assigneeId: 'b', reason: 'Reassignment' }), true)
-  assert.equal(validTrustedDraft(fields, { assigneeId: 'forged', reason: 'Reassignment' }), false)
-  assert.equal(validTrustedDraft(fields, { assigneeId: 'b', reason: '  ' }), false)
-  assert.equal(validTrustedDraft(fields, { assigneeId: 'b' }), false)
+  const valid = (draft: Data) => checkConfiguredFields(config, ['assigneeId', 'reason'], draft, snapshot)
+  assert.equal(valid({ assigneeId: 'b', reason: 'Reassignment' }), true)
+  assert.equal(valid({ assigneeId: 'forged', reason: 'Reassignment' }), false)
+  assert.equal(valid({ assigneeId: 'b', reason: '  ' }), false)
+  assert.equal(valid({ assigneeId: 'b' }), false)
+  assert.equal(valid({ assigneeId: 'b', reason: 'x'.repeat(8001) }), false)
   const reordered = { ...config, fields: [...config.fields].reverse() }
   assert.equal(resolveTrustedFields(reordered, snapshot)?.[0].component, 'Textarea')
 })

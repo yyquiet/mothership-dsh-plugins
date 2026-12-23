@@ -3,12 +3,13 @@ import type { BusinessControls, Data, EngineAPI, RendererAdapter, ViewDefinition
 import { parseModelOpenUI } from './openui-model'
 import { ModelOpenUI, stackStyle } from './openui-view'
 import { FENCE_KIND as KIND, fenceSource, validateFenceSource, type FenceReference } from './openui-fence'
-import { resolveTrustedFields, validateTrustedConfiguration, validTrustedDraft } from './openui-trusted'
+import { resolveTrustedFields, validateTrustedConfiguration } from './openui-trusted'
+import { checkConfiguredFields } from './validation'
 export { markdownTableView } from './markdown-table'
 export { DataTable } from './data-cards'
 
 // Adapter for installed, engine-validated business package configurations only.
-function TrustedOpenUI({ controls, source, snapshot, draft, status, configuration, fieldLayout: Layout, setField, requestAction }: ViewProps) {
+function TrustedOpenUI({ controls, source, snapshot, draft, status, configuration, fieldLayout: Layout, setField, requestAction, actionFields }: ViewProps) {
   if (!controls || !configuration || !validateTrustedConfiguration(configuration) || configuration.source !== source.kind) return <p role="alert">业务模板不兼容，无法显示。</p>
   if (!snapshot) return <p role="status">尚未获取业务数据，请查询或刷新。</p>
   if (snapshot.expiresAt !== undefined && snapshot.expiresAt <= Date.now()) return <p role="status">数据已过期，请重新查询。</p>
@@ -17,8 +18,7 @@ function TrustedOpenUI({ controls, source, snapshot, draft, status, configuratio
   if (!fields) return <p role="alert">业务模板的数据绑定不匹配，请刷新或联系管理员。</p>
   const actions = configuration.actions.filter(a => snapshot.allowedActions?.includes(a.action))
   const canEdit = source.writable === true && actions.length > 0 && ['ready', 'success', 'rejected', 'conflict', 'confirming'].includes(status)
-  const valid = validTrustedDraft(fields, draft)
-  const canRequest = canEdit && valid && status !== 'confirming'
+  const invalid = actions.filter(a => !checkConfiguredFields(configuration, actionFields?.(a.action), draft, snapshot.data))
   const values: Record<string, string> = Object.create(null)
   let start = 0
   if (Layout) {
@@ -46,9 +46,9 @@ function TrustedOpenUI({ controls, source, snapshot, draft, status, configuratio
       </Label>
     })}
     {actions.length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {actions.map(a => <Button key={a.action} data-business-action={a.action} type="button" disabled={!canRequest} onClick={() => { if (canRequest) requestAction(a.action) }}>{a.label}</Button>)}
+      {actions.map(a => <Button key={a.action} data-business-action={a.action} type="button" disabled={!canEdit || status === 'confirming' || invalid.includes(a)} onClick={() => requestAction(a.action)}>{a.label}</Button>)}
     </div>}
-    {canEdit && !valid && <small>请填写所有必填项并选择有效的选项。</small>}
+    {canEdit && status !== 'confirming' && invalid.length > 0 && <small>请核对「{invalid.map(a => a.label).join('」「')}」所需的必填项和选项。</small>}
     {source.writable !== true || !actions.length ? <small>当前为只读状态。</small> : null}
   </section>
   return Layout ? <Layout values={values} readOnly={!source.writable || !actions.length}>{form}</Layout> : form
