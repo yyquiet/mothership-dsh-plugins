@@ -182,25 +182,28 @@ function createValidator() {
         if (size(columns) > lim.columns || size(rows) > lim.rows) reject('表格行列超过限制')
         if (name === 'FilterTable') chart(size(rows))
         if (!Array.isArray(rows)) return false
+        const filter = name === 'FilterTable' && Array.isArray(columns) && label(p.filterColumn) ? columns.indexOf(p.filterColumn) : -1
+        const options = filter >= 0 ? new Set<string>() : undefined
         let validRows = true
         for (const row of rows) {
           const width = size(row)
           cells += width
           if (width > lim.columns || cells > lim.values) reject('表格单元格超过限制')
           if (!Array.isArray(row) || width !== size(columns) || !row.every(scalar)) validRows = false
+          if (options && Array.isArray(row)) {
+            if (label(row[filter])) options.add(row[filter])
+            else validRows = false
+            if (options.size > lim.options) reject('筛选选项超过限制')
+          }
         }
         if (!validRows || !Array.isArray(columns) || !columns.length || !columns.every(text)) return false
         if (name === 'FilterTable') {
           if (!columns.every(label) || new Set(columns).size !== columns.length || !label(p.flagValue)) return false
-          const keys = [p.filterColumn, p.flagColumn, p.labelColumn, p.valueColumn]
+          const keys = [p.flagColumn, p.labelColumn, p.valueColumn]
           if (!keys.every(label)) return false
-          const [filter, flag, category, value] = keys.map(key => columns.indexOf(key))
+          const [flag, category, value] = keys.map(key => columns.indexOf(key))
           if (filter < 0 || flag < 0 || category < 0 || value < 0) return false
-          const options = new Set<string>()
           for (const row of rows) {
-            if (label(row[filter])) options.add(row[filter])
-            else validRows = false
-            if (options.size > lim.options) reject('筛选选项超过限制')
             if (!text(row[flag]) || !(label(row[category]) || numeric(row[category])) || !numeric(row[value])) validRows = false
           }
         }

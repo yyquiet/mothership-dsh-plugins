@@ -82,10 +82,11 @@ function createFence({ Card }: ViewHandle, controls: BusinessControls) {
     if (!parsed.ok) return <p className="bui-openui-state" data-state="error" role="status">无法显示这张卡片：{parsed.reason}。</p>
     const reference = { root: parsed.root, streaming }
     const source = fenceSource(blockKey, index, sessionId, reference)
-    if (!source) return <InlineOnly controls={controls} key={code} reference={reference} />
+    const fallback = <InlineOnly controls={controls} key={JSON.stringify([sessionId, blockKey, index, code])} reference={reference} />
+    if (!source) return fallback
     // A viewport unmount is not a source deletion. The engine owns the
     // session-scoped instance and clears its state on reference changes.
-    return <Card source={source} fallback={<InlineOnly controls={controls} key={code} reference={reference} />} />
+    return <Card source={source} fallback={fallback} />
   })
 }
 

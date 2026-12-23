@@ -18,7 +18,7 @@ export const dataCardStyle = `
 .bui-data .bd-tools{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;justify-content:space-between;color:var(--muted);font-size:12px}
 .bui-data .bd-actions-right{justify-content:flex-end}
 .bui-data .bd-table-bar{padding:7px 12px;background:var(--layer1);border-top:1px solid var(--rule)}
-.bui-data .bd-status-text{color:var(--dsw-alias-label-primary,inherit);font-weight:500}
+.bui-data .bd-status-text{flex:1 0 min(100%,12em);min-width:0;color:var(--dsw-alias-label-primary,inherit);font-weight:500}
 .bui-data .bd-feedback{padding:2px 7px;border-radius:5px;background:var(--dsw-alias-label-primary,light-dark(#141820,#edf1f7));color:var(--dsw-alias-bg-base,light-dark(#ffffff,#141820));font-size:11.5px;white-space:nowrap}
 .bui-data button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid transparent;border-radius:6px;font:inherit;cursor:pointer;background:transparent;color:inherit;padding:4px 8px;min-height:28px;overflow-wrap:anywhere;transition:background-color 130ms,border-color 130ms,color 130ms}
 .bui-data button.bd-ctrl{border-color:var(--rule2);background:var(--surface);font-weight:500}
@@ -52,7 +52,7 @@ export const dataCardStyle = `
 .bui-data .bd-axis-note{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
 .bui-data .bd-plot text{fill:var(--muted)}
 .bui-data .bd-plot [role=button]:not([aria-disabled=true]){cursor:pointer}
-.bui-data .bd-plot [role=button]:focus-visible :is(circle,rect,path){stroke:var(--ink);stroke-width:2}
+.bui-data .bd-plot [role=button]:focus-visible :is(circle,rect[fill="transparent"],path){stroke:var(--ink);stroke-width:2}
 .bui-data .bd-pie-wrap{display:grid;place-items:center;padding:12px}
 .bui-data .bd-pie text{fill:var(--dsw-alias-label-primary,currentColor)}
 .bui-data .bd-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 6px;padding:4px 12px 10px}

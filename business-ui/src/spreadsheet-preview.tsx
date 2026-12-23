@@ -20,6 +20,7 @@ type ExcelEntry = {
 };
 interface Slots {
   entries?(name: string): readonly ExcelEntry[];
+  entriesOfSlot?(name: string): readonly ExcelEntry[];
   subscribe?(name: string, listener: () => void): Dispose;
   inject(name: string, effect: () => Dispose): Dispose;
   register(options: { name: string; key: string; priority: number; locale?: string; inject?: ExcelEntry['inject'] }, component: ExcelEntry['component']): Dispose;
@@ -80,16 +81,24 @@ export function installSpreadsheetPreview(slots: Slots): Dispose {
   if (!slots.entries || !slots.subscribe) return () => {};
   return slots.inject(SLOT, () => {
     let current: ExcelEntry | undefined;
+    let wrapper: ExcelEntry['component'] | undefined;
     let dispose: Dispose | undefined;
     const update = () => {
-      const native = slots.entries!(SLOT).find(entry => entry.options.key === EXCEL && (entry.options.priority ?? 0) === 0);
+      const entries = slots.entries!(SLOT);
+      const winners = slots.entriesOfSlot?.(SLOT) ?? entries;
+      const overridden = winners.some(({ options, component }) => options.key === EXCEL &&
+        (options.priority ?? 0) < 0 && component !== wrapper);
+      const native = overridden ? undefined : entries.find(({ options, inject, locale }) =>
+        options.key === EXCEL && (options.priority ?? 0) === 0 && inject && locale === 'sidebarExcel');
       if (native === current) return;
+      // Both removal and registration can synchronously notify this subscriber.
       current = native;
       dispose?.();
       dispose = undefined;
-      if (!native?.inject || native.locale !== 'sidebarExcel') return;
-      if (slots.entries!(SLOT).some(entry => entry.options.key === EXCEL && (entry.options.priority ?? 0) < 0)) return;
-      dispose = slots.register({ name: SLOT, key: EXCEL, priority: -1, locale: native.locale, inject: native.inject }, wrapExcel(native.component));
+      wrapper = undefined;
+      if (!native) return;
+      wrapper = wrapExcel(native.component);
+      dispose = slots.register({ name: SLOT, key: EXCEL, priority: -1, locale: native.locale, inject: native.inject }, wrapper);
     };
     const unsubscribe = slots.subscribe!(SLOT, update);
     update();

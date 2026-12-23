@@ -2,13 +2,18 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export async function checkChartDownload(figure, name) {
+export async function downloadChartPng(figure, name) {
   const page = figure.page();
   const [file] = await Promise.all([page.waitForEvent('download'), figure.getByRole('button',{name:'导出图片'}).click()]);
   const png = readFileSync(await file.path());
   if (process.env.BUI_SHOTS) writeFileSync(join(process.env.BUI_SHOTS, `${name}.png`), png);
+  return png.toString('base64');
+}
+
+export async function checkChartDownload(figure, name) {
+  const png = await downloadChartPng(figure, name);
   // Decode the actual download. A resized toolbar icon or an empty plot must not pass.
-  const result = await page.evaluate(async data => {
+  const result = await figure.page().evaluate(async data => {
     const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c=>c.charCodeAt(0))],{type:'image/png'}));
     const {width,height} = image;
     const canvas = document.createElement('canvas');
@@ -24,7 +29,7 @@ export async function checkChartDownload(figure, name) {
       if (y>120 && Math.abs(pixels[p]-pixels[p+2])>45) colored++;
     }
     return {width,height,colored,note};
-  },png.toString('base64'));
+  },png);
   assert.ok(result.height > 400 && result.colored > 150, `${name}: ${JSON.stringify(result)}`);
   if (name === 'multi-line') assert.ok(result.note > 50, 'missing baseline in PNG');
 }
@@ -96,6 +101,18 @@ export async function exerciseCharts({page, chat, surface, click, expandCard, re
   await checkState('inline');
 }
 
+// Aim at the rendered marker, not the transparent interaction band around it.
+export async function selectMarker(point, series, touch) {
+  const page = point.page();
+  const dot = point.locator('circle').nth(series);
+  await dot.scrollIntoViewIfNeeded();
+  const box = await dot.boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  if (touch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await point.and(page.locator('[aria-pressed=true]')).waitFor({timeout:2000});
+}
+
 export async function checkDenseLines(page, narrow) {
   const fig = page.getByRole('figure', {name:'密集折线'});
   await fig.waitFor();
@@ -107,15 +124,7 @@ export async function checkDenseLines(page, narrow) {
   const points = fig.locator('g[role=button]');
   assert.equal(await points.count(), 40);
   for (const series of [0, 1]) for (let i = 0; i < 40; i++) {
-    // Hit the rendered marker, including points that require horizontal scrolling.
-    const point = points.nth(i);
-    const dot = point.locator('circle').nth(series);
-    await dot.scrollIntoViewIfNeeded();
-    const box = await dot.boundingBox();
-    const x = box.x + box.width / 2, y = box.y + box.height / 2;
-    if (narrow) await page.touchscreen.tap(x, y);
-    else await page.mouse.click(x, y);
-    await point.and(fig.locator('[aria-pressed=true]')).waitFor({timeout:2000});
+    await selectMarker(points.nth(i), series, narrow);
     assert.equal(await fig.locator('.bd-status-text').innerText(), `D${i+1} · 甲 ${i+1} / 乙 ${i+5}`);
   }
   await points.last().press('Home');

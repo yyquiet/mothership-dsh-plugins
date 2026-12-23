@@ -1,3 +1,4 @@
+import { horizontalBarScale } from './chart-common'
 import { safeFilename } from './xlsx-export'
 
 export type ChartLegendKey = { label: string; color: string }
@@ -196,10 +197,7 @@ export async function downloadBarsChartPng(
   const trackX = pad + labelW + 12
   const trackW = Math.max(120, w - pad * 2 - labelW - valW - 24)
 
-  const min = Math.min(0, ...values)
-  const max = Math.max(0, ...values)
-  const span = max - min || 1
-  const zeroX = trackX + (-min / span) * trackW
+  const scale = horizontalBarScale(values)
 
   canvas.width = w * 2
   canvas.height = h * 2
@@ -224,18 +222,19 @@ export async function downloadBarsChartPng(
     ctx.fillStyle = trackBg
     ctx.fillRect(trackX, y + 8, trackW, 12)
 
-    const bx = trackX + ((Math.min(0, v) - min) / span) * trackW
-    const bw = Math.max(1.5, (Math.abs(v) / span) * trackW)
-    const rawColor = colorFor(labels[i], v)
-    ctx.fillStyle = resolveCssColor(container, rawColor, rawColor.includes('error') ? '#c32e39' : rawColor.includes('warn') ? '#a25d08' : accent)
-    ctx.fillRect(bx, y + 8, bw, 12)
+    if (v !== 0) {
+      const rawColor = colorFor(labels[i], v)
+      ctx.fillStyle = resolveCssColor(container, rawColor, rawColor.includes('error') ? '#c32e39' : rawColor.includes('warn') ? '#a25d08' : accent)
+      ctx.fillRect(trackX + scale.left(v) * trackW, y + 8, scale.width(v) * trackW, 12)
+    }
 
     ctx.fillStyle = ink
     ctx.textAlign = 'right'
     ctx.fillText(formatValue(v), w - pad, y + 18, valW)
   }
 
-  if (min < 0 && max > 0) {
+  if (scale.mixed) {
+    const zeroX = trackX + scale.zero * trackW
     ctx.strokeStyle = ink
     ctx.globalAlpha = 0.45
     ctx.beginPath()

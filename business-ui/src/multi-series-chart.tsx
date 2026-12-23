@@ -119,7 +119,7 @@ export function MultiSeriesChart({ title, labels, series, rows, kind, path, loca
                 const endVal = startVal + v
                 if (v >= 0) posAcc = endVal; else negAcc = endVal
                 const y1 = y(axis.ratio(startVal)), y2 = y(axis.ratio(endVal))
-                const top = Math.min(y1, y2), h = Math.max(v === 0 ? 0 : 1.5, Math.abs(y2 - y1))
+                const top = Math.min(y1, y2), h = Math.abs(y2 - y1)
                 return h > 0 ? <rect key={s.index} x={xOf(c) - barW / 2} y={top} width={barW} height={h}
                   fill={s.color} fillOpacity={active !== null && active !== c ? 0.45 : 0.92} /> : null
               })}

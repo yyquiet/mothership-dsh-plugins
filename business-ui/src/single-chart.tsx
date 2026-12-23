@@ -2,7 +2,7 @@ import { Button } from './basic'
 import * as React from 'react'
 import { DownloadIcon, inline, type CardProps } from './data-card-common'
 import { Grid } from './data-table'
-import { AxisLabels, lineAxis, lineHitArea, minBand, numberLabel, SERIES_PALETTE, svgKeyDown, useContainerWidth, useLegend } from './chart-common'
+import { AxisLabels, horizontalBarScale, lineAxis, lineHitArea, minBand, numberLabel, SERIES_PALETTE, svgKeyDown, useContainerWidth, useLegend } from './chart-common'
 import { downloadBarsChartPng, downloadSvgChartPng, type ChartLegendKey } from './chart-export'
 
 export type SingleChartKind = 'bar' | 'column' | 'line' | 'area' | 'pie' | 'donut'
@@ -20,19 +20,20 @@ function ink(label: string, value: number) {
 }
 
 function Trend({ title, labels, values, local, active, selected, select, preview, filled }: PlotProps) {
-  const { ref: container, width } = useContainerWidth(480)
+  const { ref: container, width: available } = useContainerWidth(480)
   const gradId = React.useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const axis = React.useMemo(() => lineAxis(values), [values])
-  const left = 14 + 8 * Math.max(...axis.ticks.map(t => t.label.length)), right = width - 18
+  const axis = React.useMemo(() => lineAxis(values, filled), [values, filled])
+  const left = 14 + 8 * Math.max(...axis.ticks.map(t => t.label.length))
+  const count = values.length, intervals = Math.max(1, count - 1)
+  const width = Math.max(available, left + intervals * minBand + 18), right = width - 18
   const height = inline(local) ? 182 : local.position === 'fullscreen' ? 300 : 226
   const y = (ratio: number) => 14 + (1 - ratio) * (height - 28)
-  const count = values.length, step = (right - left) / Math.max(1, count - 1)
+  const step = (right - left) / intervals
   const x = (i: number) => count === 1 ? (left + right) / 2 : left + i * step
-  const baseLineY = y(axis.ratio(Math.min(0, ...values) < 0 && Math.max(0, ...values) > 0 ? 0 : Math.min(...values)))
+  // Area plots include zero; a zoomed line's decorative tint stops at the nearest edge.
+  const baseLineY = y(Math.max(0, Math.min(1, axis.ratio(0))))
   const pointsStr = values.map((v, i) => `${x(i)},${y(axis.ratio(v))}`).join(' ')
-  const areaPath = count > 1
-    ? `M ${x(0)} ${y(axis.ratio(values[0]))} ` + values.slice(1).map((v, i) => `L ${x(i + 1)} ${y(axis.ratio(v))}`).join(' ') + ` L ${x(count - 1)} ${baseLineY} L ${x(0)} ${baseLineY} Z`
-    : ''
+  const areaPath = count > 1 ? `M ${pointsStr} L ${x(count - 1)} ${baseLineY} L ${x(0)} ${baseLineY} Z` : ''
   return <div ref={container} className="bd-plot-wrap">
     {axis.offset !== 0 && <small className="bd-axis-note">纵轴为相对 {numberLabel(axis.offset)} 的差值</small>}
     <svg className="bd-plot" role="group" aria-label={`${title} ${filled ? '面积图' : '趋势图'}`} width={width} height={height} style={{ display: 'block', fontSize: 12 }} onPointerLeave={() => preview(null)}>
@@ -55,9 +56,8 @@ function Trend({ title, labels, values, local, active, selected, select, preview
           tabIndex={!local.disabled && i === (selected ?? 0) ? 0 : -1} onFocus={() => preview(i)} onBlur={() => preview(null)}
           onPointerEnter={() => preview(i)} onKeyDown={e => svgKeyDown(e, i, count, local.disabled, select)} onClick={() => select(i)}>
           <title>{description}</title>
-          <circle cx={x(i)} cy={y(axis.ratio(v))} r={i === active ? 5.5 : Math.min(4, Math.max(1.8, step / 3))}
-            fill={i === active ? ink(labels[i], v) : 'var(--surface)'}
-            stroke={ink(labels[i], v)} strokeWidth={step < 9 && i !== active ? 1.2 : 2} />
+          <circle cx={x(i)} cy={y(axis.ratio(v))} r={i === active ? 5.5 : 4}
+            fill={i === active ? ink(labels[i], v) : 'var(--surface)'} stroke={ink(labels[i], v)} strokeWidth={2} />
           <rect {...lineHitArea(x(i), step, i, count)} y={0} height={height} fill="transparent" />
         </g>
       })}
@@ -87,7 +87,7 @@ function Columns({ title, labels, values, local, active, selected, select, previ
       {values.map((v, i) => {
         const valY = y(axis.ratio(v))
         const top = Math.min(valY, zeroY)
-        const h = Math.max(2, Math.abs(valY - zeroY))
+        const h = Math.abs(valY - zeroY)
         const description = `${labels[i]}: ${numberLabel(v)}`
         return <g key={i} role="button" aria-label={description} aria-pressed={i === selected} aria-disabled={local.disabled}
           tabIndex={!local.disabled && i === (selected ?? 0) ? 0 : -1} onFocus={() => preview(i)} onBlur={() => preview(null)}
@@ -104,8 +104,7 @@ function Columns({ title, labels, values, local, active, selected, select, previ
 }
 
 function Bars({ title, labels, values, local, selected, select, preview }: PlotProps) {
-  const min = Math.min(0, ...values), max = Math.max(0, ...values), span = max - min || 1
-  const zero = -min / span * 100
+  const scale = React.useMemo(() => horizontalBarScale(values), [values])
   const formatted = React.useMemo(() => values.map(numberLabel), [values])
   const style = { '--value-width': `${Math.max(4, ...formatted.map(text => text.length + 1))}ch`, maxHeight: inline(local) ? 320 : '62vh' } as React.CSSProperties
   return <div className="bd-bars" style={style} role="list" aria-label={`${title} 条形图`} onPointerLeave={() => preview(null)}>
@@ -114,8 +113,8 @@ function Bars({ title, labels, values, local, selected, select, preview }: PlotP
         onFocus={() => preview(i)} onBlur={() => preview(null)} onPointerEnter={() => preview(i)} onClick={() => select(i)}>
         <span className="bd-bar-label">{labels[i]}</span>
         <span className="bd-track" aria-hidden="true">
-          <span className="bd-fill" style={{ position: 'absolute', height: '100%', left: `${(Math.min(0, v) - min) / span * 100}%`, width: `${Math.abs(v) / span * 100}%`, background: ink(labels[i], v) }} />
-          {min < 0 && max > 0 && <span className="bd-zero" style={{ position: 'absolute', top: -3, bottom: -3, left: `clamp(0px, ${zero}%, 100% - 1px)`, width: 1.5, background: 'currentColor', opacity: .48 }} />}
+          <span className="bd-fill" style={{ position: 'absolute', height: '100%', left: `${scale.left(v) * 100}%`, width: `${scale.width(v) * 100}%`, background: ink(labels[i], v) }} />
+          {scale.mixed && <span className="bd-zero" style={{ position: 'absolute', top: -3, bottom: -3, left: `${scale.zero * 100}%`, transform: 'translateX(-50%)', width: 1, background: 'currentColor', opacity: .48 }} />}
         </span>
         <span className="bd-bar-val" style={{ textAlign: 'right' }}>{formatted[i]}</span>
       </Button>
@@ -212,6 +211,17 @@ export function Chart({ title, labels, values, line, kind, path, local }: ChartP
     local.update(`${path}/point`, i)
   }
 
+  function stepTo(i: number) {
+    select(i)
+    const wrap = figureRef.current?.querySelector<HTMLElement>('.bd-plot-wrap')
+    const dot = wrap?.querySelectorAll('circle')[i]
+    if (!wrap || !dot) return
+    const viewport = wrap.getBoundingClientRect(), point = dot.getBoundingClientRect()
+    if (point.left < viewport.left + 6 || point.right > viewport.right - 6) {
+      wrap.scrollLeft += point.x + point.width / 2 - viewport.x - viewport.width / 2
+    }
+  }
+
   async function exportPng() {
     if (!figureRef.current) return
     try {
@@ -263,8 +273,8 @@ export function Chart({ title, labels, values, line, kind, path, local }: ChartP
           ? `${labels[active ?? 0]}: ${numberLabel(values[active ?? 0])}${isPie && total > 0 ? ` (${((values[active ?? 0] / total) * 100).toFixed(1)}%)` : ''}`
           : isPie ? `合计 ${numberLabel(total)}` : `最低 ${numberLabel(Math.min(...values))}　最高 ${numberLabel(Math.max(...values))}`}</span>
         {isTrend && values.length > 1 && <div className="bd-tools">
-          <Button type="button" className="bd-ctrl" disabled={local.disabled || selected === 0} onClick={() => select((selected ?? values.length) - 1)}>上一点</Button>
-          <Button type="button" className="bd-ctrl" disabled={local.disabled || selected === values.length - 1} onClick={() => select((selected ?? -1) + 1)}>下一点</Button>
+          <Button type="button" className="bd-ctrl" disabled={local.disabled || selected === 0} onClick={() => stepTo((selected ?? values.length) - 1)}>上一点</Button>
+          <Button type="button" className="bd-ctrl" disabled={local.disabled || selected === values.length - 1} onClick={() => stepTo((selected ?? -1) + 1)}>下一点</Button>
         </div>}
       </div>
       {rows && <div className="bd-subtable"><Grid compactLayout="table" title={`${title} 数据表`} columns={chartColumns} rows={rows} path={path} local={local} /></div>}

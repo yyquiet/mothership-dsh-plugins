@@ -66,14 +66,27 @@ export function lineAxis(values: number[], includeZero = false) {
   return { offset, ticks, ratio: (v: number) => ((v - offset) / step - first) / (last - first) }
 }
 
+// The CSS track and PNG canvas use the same fractions, including zero-width bars.
+export function horizontalBarScale(values: number[]) {
+  const min = Math.min(0, ...values), max = Math.max(0, ...values), span = max - min || 1
+  return {
+    zero: -min / span,
+    mixed: min < 0 && max > 0,
+    left: (v: number) => (Math.min(0, v) - min) / span,
+    width: (v: number) => Math.abs(v) / span,
+  }
+}
+
 export function useContainerWidth(initial = 480) {
-  const ref = React.useRef<HTMLDivElement>(null)
+  const observer = React.useRef<ResizeObserver | null>(null)
   const [width, setWidth] = React.useState(initial)
-  React.useLayoutEffect(() => {
-    if (!ref.current || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(200, Math.floor(entry.contentRect.width))))
-    observer.observe(ref.current)
-    return () => observer.disconnect()
+  // An empty chart has no plot node until its first data arrives.
+  const ref = React.useCallback((node: HTMLDivElement | null) => {
+    observer.current?.disconnect()
+    observer.current = null
+    if (!node || typeof ResizeObserver === 'undefined') return
+    observer.current = new ResizeObserver(([entry]) => setWidth(Math.max(200, Math.floor(entry.contentRect.width))))
+    observer.current.observe(node)
   }, [])
   return { ref, width }
 }

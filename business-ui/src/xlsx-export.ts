@@ -40,6 +40,7 @@ function escapeXmlCell(raw: string): string {
     .replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_')
   return safe
     .replace(/&/g, '&amp;')
+    .replace(/\r/g, '&#13;') // Literal CR and CRLF are normalized to LF by XML parsers.
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
@@ -63,7 +64,7 @@ function buildWorksheetXml(columns: string[], rows: JSONValue[][]): string {
       if (!text) return ''
       const ref = `${columnName(c)}${rowNum}`
       const escaped = escapeXmlCell(text)
-      const preserve = /^\s|\s$|\n/.test(text) ? ' xml:space="preserve"' : ''
+      const preserve = /^\s|\s$|[\r\n]/.test(text) ? ' xml:space="preserve"' : ''
       // Always store as literal inline strings (t="inlineStr"): preserves leading zeroes and prevents formula evaluation.
       return `<c r="${ref}" t="inlineStr"><is><t${preserve}>${escaped}</t></is></c>`
     }).filter(Boolean).join('')

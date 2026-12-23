@@ -2,10 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { spreadsheetPreviewCopy } from '../src/spreadsheet-archive';
+import { installSpreadsheetPreview } from '../src/spreadsheet-preview';
 import { buildTableXlsx } from '../src/xlsx-export';
 
 const path = 'xl/worksheets/sheet1.xml';
 const workbook = buildTableXlsx(['工序', '检查项'], [['装配工序 1', '检查项 1']]);
+
+for (const existing of [true, false]) test(`native Excel compatibility resumes after another preview unloads (existing=${existing})`, () => {
+  type Slots = Parameters<typeof installSpreadsheetPreview>[0];
+  type Entry = ReturnType<NonNullable<Slots['entries']>>[number];
+  const key = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel';
+  const native = { options: { key }, locale: 'sidebarExcel', inject: () => ({}), component: () => null };
+  const other = { options: { key, priority: -2 }, component: () => null };
+  const entries = new Set<Entry>(existing ? [native, other] : [native]);
+  const listeners = new Set<() => void>();
+  let abdicated = false;
+  const notify = () => listeners.forEach(listener => listener());
+  const stop = installSpreadsheetPreview({
+    entries: () => [...entries],
+    entriesOfSlot: () => [...entries].filter(entry => !abdicated || entry !== other)
+      .sort((a,b) => (a.options.priority ?? 0) - (b.options.priority ?? 0)).slice(0,1),
+    inject: (_, effect) => effect(),
+    subscribe: (_, listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+    register(options, component) {
+      const entry = { options, component };
+      entries.add(entry); notify();
+      return () => { entries.delete(entry); notify(); };
+    },
+  });
+  if (!existing) { entries.add(other); notify(); }
+  assert.deepEqual([...entries], [native, other]);
+  abdicated = true; notify();
+  assert.ok([...entries].some(entry => entry.options.priority === -1));
+  abdicated = false; notify();
+  assert.deepEqual([...entries], [native, other]);
+  entries.delete(other); notify();
+  const wrappers = [...entries].filter(entry => entry.options.priority === -1);
+  assert.equal(wrappers.length, 1);
+  assert.equal(wrappers[0].options.key, key);
+  stop();
+  assert.deepEqual([...entries], [native]);
+});
 
 test('new exports have a usable row height and need no preview rewrite', () => {
   const xml = strFromU8(unzipSync(workbook)[path]);

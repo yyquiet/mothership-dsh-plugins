@@ -12,14 +12,28 @@ const collator = new Intl.Collator(undefined, { numeric: true })
 
 // Markdown cells are strings. Keep their displayed spelling (including leading
 // zeroes), but compare grouped amounts and percentages by numeric value.
-function numericValue(value: JSONValue) {
-  if (typeof value === 'number') return value
+function numericText(value: JSONValue) {
+  if (typeof value === 'number') return String(value)
   if (typeof value !== 'string') return
   const text = value.trim()
-  if (!/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(text)) return
-  const plain = text.replaceAll(',', '')
-  const n = plain.endsWith('%') ? Number(plain.slice(0, -1)) / 100 : Number(plain)
-  return Number.isFinite(n) ? n : undefined
+  if (/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(text)) return text
+}
+
+// Compare normalized decimal digits rather than rounding long IDs through Number.
+// Keep the exponent separate: even very large powers need no zero padding.
+function decimal(text: string) {
+  const [mantissa, exponent] = text.replace(/[,%]/g, '').split(/e/i)
+  const [whole, fraction = ''] = mantissa.replace(/^[+-]/, '').split('.')
+  const digits = (whole + fraction).replace(/^0+/, '')
+  if (!digits) return { sign: 0, scale: 0n, digits: '' }
+  let end = digits.length
+  while (digits[end - 1] === '0') end--
+  return { sign: text.startsWith('-') ? -1 : 1, digits: digits.slice(0, end),
+    scale: BigInt(digits.length - fraction.length - (text.endsWith('%') ? 2 : 0)) + BigInt(exponent ?? 0) }
+}
+
+function emptyCell(value: JSONValue) {
+  return value === null || (typeof value === 'string' && !value.trim())
 }
 
 function tsvCell(value: JSONValue) {
@@ -40,9 +54,9 @@ function columnKind(rows: JSONValue[][], index: number): ColumnKind {
   let numeric = false, other = false
   for (const row of rows) {
     const value = row[index]
-    if (value === null || value === '') continue
-    if (numericValue(value) !== undefined) numeric = true
-    else if (typeof value === 'string' && value.trim()) return 'text'
+    if (emptyCell(value)) continue
+    if (numericText(value) !== undefined) numeric = true
+    else if (typeof value === 'string') return 'text'
     else other = true
   }
   return numeric && !other ? 'number' : 'other'
@@ -73,13 +87,25 @@ export function Grid({ title, columns, rows, path, local, columnIds, compactLayo
   }, [actionStatus])
   const kinds = React.useMemo(() => columns.map((_, i) => columnKind(rows, i)), [columns, rows])
   const records = compactLayout === 'list' || (compactLayout === 'auto' && recordLayout(kinds))
-  const sorted = React.useMemo(() => column < 0 ? rows : [...rows].sort((a, b) => {
-    const av = a[column], bv = b[column]
-    const emptyA = av === null || av === '', emptyB = bv === null || bv === ''
-    if (emptyA || emptyB) return Number(emptyA) - Number(emptyB)
-    const delta = kinds[column] === 'number' ? numericValue(av)! - numericValue(bv)! : collator.compare(display(av), display(bv))
-    return descending ? -delta : delta
-  }), [rows, column, kinds, descending])
+  const sorted = React.useMemo(() => {
+    if (column < 0) return rows
+    const numbers = new Map<JSONValue, ReturnType<typeof decimal>>()
+    if (kinds[column] === 'number') for (const row of rows) {
+      const value = row[column]
+      if (!emptyCell(value) && !numbers.has(value)) numbers.set(value, decimal(String(value).trim()))
+    }
+    return [...rows].sort((a, b) => {
+      const av = a[column], bv = b[column]
+      const emptyA = emptyCell(av), emptyB = emptyCell(bv)
+      if (emptyA || emptyB) return Number(emptyA) - Number(emptyB)
+      const left = descending ? bv : av, right = descending ? av : bv
+      if (kinds[column] !== 'number') return collator.compare(display(left), display(right))
+      const x = numbers.get(left)!, y = numbers.get(right)!
+      if (x.sign !== y.sign) return x.sign - y.sign
+      if (x.scale !== y.scale) return x.sign * (x.scale < y.scale ? -1 : 1)
+      return x.digits === y.digits ? 0 : x.sign * (x.digits < y.digits ? -1 : 1)
+    })
+  }, [rows, column, kinds, descending])
   const pagesPerView = inline(local) ? 1 : 3
   const size = pagesPerView * previewSize, lastPage = Math.ceil(rows.length / size) - 1
   const requested = local.values[`${path}/page`]

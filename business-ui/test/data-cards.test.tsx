@@ -4,6 +4,8 @@ import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Chart, DataTable, Table, tableStatePatch, tableTSV, type LocalState } from '../src/data-cards'
 import { updateTableState } from '../src/openui-view'
+import { strFromU8, unzipSync } from 'fflate'
+import { buildTableXlsx } from '../src/xlsx-export'
 
 const local: LocalState = { disabled: false, values: {}, update() { assert.fail('render must not mutate card state') } }
 
@@ -26,6 +28,29 @@ test('hiding the selected positive slice clears stale selection even after resto
   assert.match(restored, /class="bd-status-text">合计 10</)
   assert.match(restored, /<tbody>.*>甲<.*>乙<.*<\/tbody>/)
 })
+test('numeric ordering keeps adjacent long integers distinct and whitespace last in both directions', () => {
+  const draw = (direction: string) => renderToStaticMarkup(<Table title="" columns={['项目', '值']} rows={[
+    ['空白', ' \t　'], ['大', '9007199254740993'], ['小', '9007199254740992'], ['负', '-2'], ['零', 0], ['负大', '-10'],
+  ]} path="a" local={{ ...local, position: 'sidebar', values: { 'a/sort': 1, 'a/direction': direction } }} />)
+  assert.match(draw('asc'), /<tbody>.*>负大<.*>负<.*>零<.*>小<.*>大<.*>空白</s)
+  assert.match(draw('desc'), /<tbody>.*>大<.*>小<.*>零<.*>负<.*>负大<.*>空白</s)
+})
+
+test('mixed decimal, exponent and percent spellings keep precision beyond the safe integer range', () => {
+  const html = renderToStaticMarkup(<Table title="" columns={['值']} rows={[
+    ['100000000000000002.0'], ['100000000000000001'], ['1.000000000000000015e17'],
+    ['10000000000000000100%'], ['-0.001'], ['1e9007199254740993'], ['2e9007199254740992'],
+  ]} path="a" local={{ ...local, position:'sidebar', values: { 'a/sort': 0 } }} />)
+  assert.match(html, /<tbody>.*>2e9007199254740992<.*>1e9007199254740993</s)
+  assert.match(html, /<tbody>.*>-0\.001<.*>100000000000000001<.*>10000000000000000100%<.*>1\.000000000000000015e17<.*>100000000000000002\.0</s)
+})
+test('XLSX protects carriage returns from XML line ending normalization', () => {
+  const book = buildTableXlsx(['备注'], [['甲\r乙\r\n丙\n丁'], ['甲\r乙']])
+  const sheet = strFromU8(unzipSync(book)['xl/worksheets/sheet1.xml'])
+  assert.match(sheet, /<t xml:space="preserve">甲&#13;乙&#13;\n丙\n丁<\/t>/)
+  assert.match(sheet, /<t xml:space="preserve">甲&#13;乙<\/t>/)
+})
+
 test('descending numeric sort preserves tied source order and keeps missing values last', () => {
   const html = renderToStaticMarkup(<Table title="" columns={['项目', '净值']} rows={[
     ['缺失', null], ['甲', '2'], ['乙', 2], ['丙', '10'], ['丁', '-1.5'], ['戊', '1,000'],

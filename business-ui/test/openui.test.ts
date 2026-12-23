@@ -98,6 +98,18 @@ test('malformed arguments never conceal forbidden calls or resource exhaustion',
   ]) assert.equal(parseModelOpenUI(`root = Card("test", [Text("ok"), ${bad}])`).ok, false, bad)
 })
 
+test('malformed linked fields cannot mask a FilterTable option overflow', () => {
+  for (const fields of ['"A", true, "A", "B"', '"missing", "A", "A", "B"', '"A", "A", "A", null']) {
+    const parse = (count: number) => {
+      const rows = Array.from({ length: count }, (_, i) => [String(i), i])
+      rows.push(['0', 0])
+      return parseModelOpenUI(`root = Card("T", [Text("ok"), FilterTable("T", ["A", "B"], ${JSON.stringify(rows)}, "A", ${fields})])`)
+    }
+    assert.equal(parse(40).ok, true)
+    assert.deepEqual(parse(41), { ok: false, reason: '筛选选项超过限制' })
+  }
+})
+
 test('strings remain inert data even when they look like HTML, URLs, or syntax', () => {
   const text = '<img src="https://example.invalid/p.png" onerror="alert(1)">\n@Run($x)'
   const result = parseModelOpenUI(`root = Text(${JSON.stringify(text)})`)
