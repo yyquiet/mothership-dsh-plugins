@@ -11,8 +11,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dashboardSkill, model } from './model.mjs';
+import { checkControls } from './controls.mjs';
 
 const dev = process.argv.includes('--dev');
+const narrow = process.env.BUI_NARROW === '1';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const host = resolve(process.env.MOTHERSHIP_DIR || join(root, '../mothership'));
 const dsh = join(host, 'packages/local-workbench-launcher/node_modules/.bin/dsh');
@@ -219,7 +221,50 @@ async function checkChartDownload(figure, name) {
   if (name === 'multi-line') assert.ok(result.note > 50, 'missing baseline in PNG');
 }
 
-async function exerciseCharts(surface, click) {
+const surface = name => page.locator(`[data-business-ui-position=${name}]`);
+const button = (area,name) => area.getByRole('button',{name,exact:true});
+const click = (area,name) => button(area,name).click();
+const waitForFocus = trigger => trigger.and(page.locator(':focus')).waitFor({timeout:3000});
+
+async function expandCard(card, desktopPosition = 'sidebar') {
+  if (!narrow) {
+    await click(card,desktopPosition === 'sidebar' ? '在右侧栏打开' : '全屏');
+    return surface(desktopPosition);
+  }
+  assert.equal(await card.getByRole('button',{name:/^(在右侧栏打开|全屏)$/}).count(),0);
+  await button(card,'查看详情').tap();
+  const full = surface('fullscreen');
+  await button(full,'返回').waitFor();
+  assert.equal(await full.getByRole('button',{name:/^(退出全屏|收起)$/}).count(),0);
+  assert.equal(await surface('sidebar').count(),0);
+  return full;
+}
+
+async function waitForInline(card) {
+  await surface('fullscreen').waitFor({state:'hidden'});
+  await waitForFocus(button(card,'查看详情'));
+  assert.equal(await surface('sidebar').count(),0);
+}
+
+async function returnToCard(card, desktopPosition = 'sidebar') {
+  if (narrow) {
+    await button(surface('fullscreen'),'返回').tap();
+    await waitForInline(card);
+  } else {
+    await click(surface('fullscreen'),'退出全屏');
+    if (desktopPosition === 'sidebar') await click(surface('sidebar'),'收起');
+  }
+}
+
+async function checkScrollableTable(area) {
+  assert.ok(await area.getByRole('table').evaluate(table => {
+    const region = table.closest('[role=region]');
+    return region && ['auto','scroll'].includes(getComputedStyle(region).overflowX) &&
+      getComputedStyle(table).display === 'table' && getComputedStyle(table.rows[1]).display === 'table-row';
+  }), 'comparison rows must stay in a locally scrollable table');
+}
+
+async function exerciseCharts() {
   await chat('demo-charts');
   const charts = position => surface(position).filter({hasText:'图表核对'});
   const inline = charts('inline');
@@ -229,6 +274,7 @@ async function exerciseCharts(surface, click) {
     const fig = chart(kind);
     await fig.getByRole('button',{name:/自然: 70/}).press('Enter');
     await click(fig,'查看数据表');
+    await checkScrollableTable(fig);
     await click(fig,'自然');
     assert.equal(await fig.locator('.bd-status-text').innerText(),'合计 30');
     assert.deepEqual(await fig.locator('tbody td').allTextContents(),['投放','30']);
@@ -239,6 +285,7 @@ async function exerciseCharts(surface, click) {
   await lines.getByText(/纵轴为相对 1,?000,?000 的差值/).waitFor();
   await checkChartDownload(lines,'multi-line');
   await click(lines,'查看数据表');
+  await checkScrollableTable(lines);
   await lines.locator('th').filter({hasText:'华南'}).getByRole('button').click();
   await click(lines.locator('.bd-legend'),'华东');
   assert.equal(await lines.locator('tbody td').first().innerText(),'二月');
@@ -255,14 +302,24 @@ async function exerciseCharts(surface, click) {
     await checkChartDownload(fig,kind);
   }
   await checkChartDownload(chart('area'),'area');
-  await click(inline,'在右侧栏打开');
-  for (const [position,action] of [['sidebar','全屏'],['fullscreen','退出全屏'],['sidebar','收起'],['inline',null]]) {
+  const checkState = async position => {
     const current = charts(position);
     await current.locator('.bd-legend-item[aria-pressed=false]').nth(2).waitFor();
     assert.deepEqual(await current.locator('.bd-legend-item[aria-pressed=false]').allTextContents(),['自然','自然','华东']);
     assert.equal(await current.locator('[data-chart-kind=multi-line] tbody td').first().innerText(),'二月');
-    if (action) await click(current,action);
+  };
+  await expandCard(inline);
+  if (!narrow) {
+    await checkState('sidebar');
+    await click(charts('sidebar'),'全屏');
   }
+  await checkState('fullscreen');
+  await returnToCard(inline,'fullscreen');
+  if (!narrow) {
+    await checkState('sidebar');
+    await click(charts('sidebar'),'收起');
+  }
+  await checkState('inline');
 }
 
 async function exercise(passwords) {
@@ -294,7 +351,7 @@ async function exercise(passwords) {
   const copyGrid = grid.getByRole('button',{name:'复制表格',exact:true});
   await copyGrid.locator('svg').waitFor();
   const gridImage = await grid.screenshot();
-  if (process.env.BUI_NARROW !== '1') {
+  if (!narrow) {
     await browser.grantPermissions(['clipboard-read','clipboard-write'],{origin:app});
     await copyGrid.click();
     await grid.getByText('已复制全部行',{exact:true}).waitFor();
@@ -372,7 +429,9 @@ async function exercise(passwords) {
     {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}]);
   await chat('demo-upload');
   await users.last().getByText(/notes.txt/).first().waitFor();
-  await users.last().getByRole('button',{name:'放大会话图片 1'}).click();
+  const firstImage = button(users.last(),'放大会话图片 1');
+  if (narrow) await firstImage.tap();
+  else await firstImage.click();
   const viewer = page.getByRole('dialog',{name:'图片预览'});
   await viewer.getByRole('button',{name:'放大',exact:true}).click();
   await viewer.getByText('150%').waitFor();
@@ -381,12 +440,14 @@ async function exercise(passwords) {
   await viewer.getByRole('button',{name:'下一张'}).click();
   await viewer.getByText('2 / 2',{exact:true}).waitFor();
   await viewer.getByText('100%').waitFor();
+  await viewer.getByRole('img',{name:'会话图片 2'}).evaluate(img => img.decode());
   await page.keyboard.press('ArrowLeft');
   await viewer.getByText('1 / 2',{exact:true}).waitFor();
   await viewer.locator('img').evaluate(img => img.decode());
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'gallery.png')});
   await page.keyboard.press('Escape');
   await viewer.waitFor({state:'hidden'});
+  await waitForFocus(firstImage);
   await page.locator('.bui-progress').waitFor({state:'hidden'});
   console.log('Flow: question, approval rejection, retry, file and image uploads OK');
   await stop();
@@ -397,21 +458,35 @@ async function exercise(passwords) {
   await page.locator('.bui-progress').waitFor({state:'hidden'});
   const files = page.locator('[data-business-ui-position=inline]').filter({hasText:'工序核对'});
   const start = card => card.getByRole('button',{name:/查询工单|加载工序明细|重新查询/}).first().click();
-  const click = (area,name) => area.getByRole('button',{name,exact:true}).click();
-  const surface = name => page.locator(`[data-business-ui-position=${name}]`);
+  const choose = async (area, label) => {
+    const trigger = area.getByRole('combobox');
+    if (narrow) {
+      await trigger.tap();
+      const options = page.getByRole('dialog').getByRole('listbox');
+      await options.getByRole('option',{name:label,exact:true}).tap();
+      await options.waitFor({state:'hidden'});
+      await waitForFocus(trigger);
+    } else {
+      await trigger.click();
+      await page.getByRole('option',{name:label,exact:true}).click();
+    }
+    assert.equal(await trigger.textContent(),label);
+  };
   const toggles = page.getByRole('checkbox',{name:'Local toggle'});
   await toggles.first().check();
   assert.equal(await toggles.nth(1).isChecked(),false);
   const fence = surface('inline').filter({hasText:'Isolated card'}).first();
-  await click(fence,'全屏');
+  await expandCard(fence,'fullscreen');
   assert.equal(await surface('fullscreen').getByRole('checkbox').isChecked(),true);
-  await click(surface('fullscreen'),'退出全屏');
+  await returnToCard(fence,'fullscreen');
+  assert.equal(await toggles.first().isChecked(),true);
+  assert.equal(await toggles.nth(1).isChecked(),false);
   await chat('A17 批次早班冲压正常 16 件，晚班焊接异常 12 件、组装正常 8 件。请用可按班次和异常联动筛选的图表展示生产日报');
   const dashboard = surface('inline').filter({hasText:'班次分析'});
   await page.locator('[data-business-card=fields]').getByText('A17').waitFor();
   assert.deepEqual(dashboardSkill, { catalog:true, systemGuidance:false, loaded:true });
   const report = dashboard.locator('xpath=ancestor::section[@data-business-turn]');
-  const stepsSummary = report.locator('.bui-process summary');
+  const stepsSummary = report.locator('.bui-process .bui-disclosure');
   assert.ok(await report.locator('.bui-reply').evaluate(el=>parseFloat(getComputedStyle(el).borderTopWidth)>0 && el.scrollWidth<=el.clientWidth));
   await stepsSummary.waitFor();
   assert.match(await stepsSummary.innerText(),/处理过程 · 已完成 1 步/);
@@ -421,7 +496,7 @@ async function exercise(passwords) {
   assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
   await stepsSummary.click();
   const fieldCopy = report.getByRole('button',{name:'复制批次',exact:true});
-  if (process.env.BUI_NARROW !== '1') {
+  if (!narrow) {
     await report.locator('.bui-fields>div').filter({hasText:'A17'}).hover();
     assert.equal(await fieldCopy.evaluate(el=>getComputedStyle(el).opacity),'1');
     await fieldCopy.click();
@@ -440,14 +515,36 @@ async function exercise(passwords) {
     await page.locator('[data-business-card=fields]').scrollIntoViewIfNeeded();
     await page.screenshot({path:join(process.env.BUI_SHOTS,'fields.png')});
   }
-  await dashboard.getByRole('combobox',{name:'班次'}).selectOption({label:'晚班'});
+  const inlineShift = dashboard.getByRole('combobox',{name:'班次',exact:true});
+  const shiftSheet = page.getByRole('dialog',{name:'选择班次',exact:true});
+  const openShiftSheet = async trigger => {
+    await trigger.tap();
+    const list = shiftSheet.getByRole('listbox');
+    await list.getByRole('option',{name:'晚班',exact:true,selected:true}).waitFor();
+    await list.getByRole('option',{name:'早班',exact:true}).waitFor();
+    await page.waitForFunction(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.top > 0 && Math.abs(rect.bottom - window.innerHeight) <= 1;
+    },await shiftSheet.elementHandle(),{timeout:3000});
+  };
+  await inlineShift.waitFor();
+  await choose(dashboard,'晚班');
+  if (narrow) {
+    await openShiftSheet(inlineShift);
+    await button(shiftSheet,'关闭').tap();
+    await shiftSheet.waitFor({state:'hidden'});
+    await waitForFocus(inlineShift);
+    assert.equal(await inlineShift.textContent(),'晚班');
+  }
   await dashboard.getByRole('checkbox').check();
   await dashboard.getByText('符合条件 1 条，共 3 条').waitFor();
   assert.equal(await dashboard.locator('tbody tr').count(),1);
+  await checkScrollableTable(dashboard);
+  assert.deepEqual(await dashboard.locator('tbody td').allTextContents(),['焊接','晚班','异常','12']);
   await dashboard.getByRole('button',{name:'焊接: 12'}).click();
   await dashboard.getByRole('button',{name:'三: 4'}).click();
   await dashboard.getByRole('button',{name:'晚班: 20'}).waitFor();
-  if (process.env.BUI_NARROW !== '1') {
+  if (!narrow) {
     await click(dashboard,'复制表格');
     await dashboard.getByText('已复制全部行').waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()),'工序\t班次\t状态\t件数\n焊接\t晚班\t异常\t12');
@@ -458,27 +555,50 @@ async function exercise(passwords) {
     assert.match(markdown,/生产日报.*A17/s);
     assert.doesNotMatch(markdown,/openui|FilterTable|root =/);
   }
-  await click(dashboard,'在右侧栏打开');
-  await click(surface('sidebar'),'全屏');
+  await expandCard(dashboard);
+  if (!narrow) await click(surface('sidebar'),'全屏');
   assert.equal(await surface('fullscreen').getByRole('checkbox').isChecked(),true);
-  assert.equal(await surface('fullscreen').getByRole('combobox').inputValue(),'晚班');
+  const shift = surface('fullscreen').getByRole('combobox');
+  assert.equal(await shift.textContent(),'晚班');
+  if (narrow) await openShiftSheet(shift);
+  else {
+    await shift.press('Enter');
+    await surface('fullscreen').locator('xpath=ancestor::dialog').getByRole('listbox').waitFor();
+  }
+  if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'select.png')});
+  await page.keyboard.press('Escape');
+  await page.getByRole('listbox').waitFor({state:'hidden'});
+  if (narrow) await shiftSheet.waitFor({state:'hidden'});
+  await waitForFocus(shift);
+  assert.equal(await shift.textContent(),'晚班');
+  if (narrow) {
+    await openShiftSheet(shift);
+    await shiftSheet.getByRole('option',{name:'晚班',exact:true}).tap();
+    await shiftSheet.waitFor({state:'hidden'});
+    await waitForFocus(shift);
+  }
   assert.equal(await surface('fullscreen').getByRole('button',{pressed:true}).count(),2);
   const trend = surface('fullscreen').getByRole('figure',{name:'五日异常'});
   await checkChartDownload(trend,'line');
   await click(trend,'查看数据表');
   await trend.getByRole('table').getByText('三',{exact:true}).waitFor();
+  await checkScrollableTable(trend);
   if (process.env.BUI_SHOTS) await trend.screenshot({path:join(process.env.BUI_SHOTS,'trend.png')});
   await click(trend,'收起数据表');
   await surface('fullscreen').locator('.bui-body').evaluate(el => el.scrollTo(0,0));
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'dashboard.png')});
-  await click(surface('fullscreen'),'退出全屏');
-  await click(surface('sidebar'),'收起');
+  if (narrow) {
+    await page.keyboard.press('Escape');
+    await waitForInline(dashboard);
+  } else await returnToCard(dashboard);
   await dashboard.getByRole('button',{name:'三: 4',pressed:true}).waitFor();
-  await dashboard.getByRole('combobox').selectOption({label:'早班'});
+  assert.equal(await inlineShift.textContent(),'晚班');
+  assert.equal(await dashboard.getByRole('checkbox').isChecked(),true);
+  await choose(dashboard,'早班');
   await dashboard.getByText(/没有符合条件的记录/).waitFor();
   assert.equal(await dashboard.locator('tbody tr').count(),0);
-  console.log('Cards: Markdown fields, chart selection, inline, sidebar, fullscreen and empty filters OK');
-  await exerciseCharts(surface, click);
+  console.log('Cards: Markdown fields, chart selection, nested selector, focus and empty filters OK');
+  await exerciseCharts();
   const onlyCard = page.locator('.bui-reply').filter({has:page.locator('[data-chart-kind=stacked-bar]')});
   assert.equal(await onlyCard.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
   console.log('Charts: PNG pixels, baseline, 80 categories, legend filters and sorting across positions OK');
@@ -502,10 +622,11 @@ async function exercise(passwords) {
   assert.equal(await page.locator('[data-business-layout="work-steps"]').count(),0);
   const file = files.first();
   assert.equal(await file.locator('.ws-row-button').count(),5);
+  await checkScrollableTable(file);
   await click(file,'展开本页 50 项');
   assert.equal(await file.locator('.ws-row-button').count(),50);
   await click(file,'仅预览 5 项');
-  const toggle = file.getByLabel('仅异常');
+  const toggle = file.getByRole('checkbox',{name:'仅异常'});
   await toggle.scrollIntoViewIfNeeded();
   await toggle.focus();
   const control = await toggle.elementHandle();
@@ -519,7 +640,7 @@ async function exercise(passwords) {
   try {
     await toggle.press('Space');
     await file.getByText('正在更新核对结果…').waitFor();
-    assert.ok(await control.evaluate(el => el.isConnected && document.activeElement === el && el.checked));
+    assert.ok(await control.evaluate(el => el.isConnected && document.activeElement === el && el.getAttribute('aria-checked') === 'true'));
     assert.equal(await file.locator('.ws-row-button').count(),0);
     assert.ok(Math.abs(await control.evaluate(el => el.getBoundingClientRect().top) - top) < 3);
   } finally { gate.resolve(); }
@@ -532,32 +653,36 @@ async function exercise(passwords) {
   await click(file,'下一页');
   await file.getByText(/第 2 \//).waitFor();
   await file.locator('.ws-row-button').first().click();
-  assert.equal(await files.nth(1).getByLabel('仅异常').isChecked(),false);
-  await click(file,'在右侧栏打开');
-  const beyondPreview = surface('sidebar').locator('.ws-row-button').nth(10);
-  await beyondPreview.click();
+  assert.equal(await files.nth(1).getByRole('checkbox',{name:'仅异常'}).isChecked(),false);
+  const inspection = await expandCard(file);
+  await inspection.getByText(/第 2 \//).waitFor();
+  await checkScrollableTable(inspection);
+  const beyondPreview = inspection.locator('.ws-row-button').nth(10);
+  if (narrow) await beyondPreview.tap();
+  else await beyondPreview.click();
   const selectedRow = await beyondPreview.textContent();
-  await click(surface('sidebar'),'全屏');
+  if (!narrow) await click(surface('sidebar'),'全屏');
   await surface('fullscreen').locator('.ws-selected').waitFor();
-  await click(surface('fullscreen'),'退出全屏');
-  await click(surface('sidebar'),'收起');
+  await returnToCard(file);
+  await file.getByText(/第 2 \//).waitFor();
   await file.locator('.ws-selected').waitFor();
   assert.equal(await file.locator('.ws-selected .ws-row-button').textContent(),selectedRow);
   if (process.env.BUI_SHOTS) await file.screenshot({path:join(process.env.BUI_SHOTS,'steps.png')});
-  assert.equal(await file.getByLabel('仅异常').isChecked(),true);
-  await click(file,'全屏');
+  assert.equal(await file.getByRole('checkbox',{name:'仅异常'}).isChecked(),true);
+  await expandCard(file,'fullscreen');
+  assert.equal(await surface('fullscreen').locator('.ws-selected .ws-row-button').textContent(),selectedRow);
   const opening = page.waitForResponse(r=>r.url().includes('/api/business-ui-work-steps.open?'));
   await click(surface('fullscreen'),'打开原文件');
   assert.equal((await opening).status(),200);
   await surface('fullscreen').waitFor({state:'hidden'});
   await page.locator('[data-excel-preview]').waitFor();
   assert.equal(await file.locator('.ws-selected .ws-row-button').textContent(),selectedRow);
-  assert.equal(await file.getByLabel('仅异常').isChecked(),true);
+  assert.equal(await file.getByRole('checkbox',{name:'仅异常'}).isChecked(),true);
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'original.png')});
   await page.locator('[data-sidebar-right-panel] [data-dockkit-tab-close]:visible').click();
   await page.locator('[data-excel-preview]').waitFor({state:'detached'});
   await file.locator('.ws-selected .ws-row-button').click({trial:true});
-  console.log('M1: independent files, paging, selection, sidebar, fullscreen and Excel handoff OK');
+  console.log('M1: independent files, paging, selection, fullscreen and Excel handoff OK');
   await stop();
   pack(ticket,process.env.TICKETS_RENDERER || 'openui');
   assert.equal(hash(frozen),digest);
@@ -577,8 +702,10 @@ async function exercise(passwords) {
   await multi.getByRole('link',{name:'立即登录'}).nth(1).waitFor();
   await multi.locator('[data-business-assistant]').waitFor();
   assert.equal(await multi.locator('[data-business-layout]').count(),0);
-  await multi.locator('.bui-process summary').filter({hasText:'已完成 2 步'}).waitFor();
+  await multi.locator('.bui-process .bui-disclosure').filter({hasText:'已完成 2 步'}).waitFor();
+  await multi.locator('.bui-process .bui-disclosure').click();
   assert.equal(await multi.locator('.bui-process li').count(),2);
+  await multi.locator('.bui-process .bui-disclosure').click();
   await chat('demo-ticket');
   const link = page.getByRole('link',{name:'立即登录'}).last();
   await link.waitFor({state:'attached'});
@@ -605,10 +732,10 @@ async function exercise(passwords) {
   await login('carol',passwords);
   await click(card,'重试');
   await card.getByText('当前账号无权查看此工单。').waitFor();
-  assert.equal(await card.locator('select').count(),0);
+  assert.equal(await card.getByRole('combobox').count(),0);
   await card.getByRole('link',{name:'切换账号'}).waitFor();
   await multi.getByRole('link',{name:'切换账号'}).nth(1).waitFor();
-  assert.equal(await multi.locator('select').count(),0);
+  assert.equal(await multi.getByRole('combobox').count(),0);
   await click(card,'退出业务账号');
   await signedOut();
   await multi.getByRole('link',{name:'立即登录'}).nth(1).waitFor();
@@ -618,38 +745,44 @@ async function exercise(passwords) {
   await tab.waitForURL(tickets+'/login');
   await login('alice',passwords,tab);
   await click(card,'已登录，查询工单');
-  await card.locator('select').selectOption('bob');
+  await choose(card,'周明远');
   await multi.getByRole('link',{name:'切换账号'}).nth(1).waitFor();
-  assert.equal(await multi.locator('select').count(),0);
+  assert.equal(await multi.getByRole('combobox').count(),0);
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'ticket.png')});
   await mode().click();
   await native().first().waitFor({state:'attached'});
   assert.equal(await page.locator('[data-business-ui-position]').count(),0);
   await mode().click();
-  await card.locator('select').waitFor();
-  assert.equal(await card.locator('select').inputValue(),'bob');
-  await click(card,'在右侧栏打开');
-  await surface('sidebar').locator('textarea').fill('Local acceptance');
-  await click(surface('sidebar'),'全屏');
-  assert.equal(await surface('fullscreen').locator('select').inputValue(),'bob');
+  await card.getByRole('combobox').waitFor();
+  assert.equal(await card.getByRole('combobox').textContent(),'周明远');
+  const expandedTicket = await expandCard(card);
+  await expandedTicket.locator('textarea').fill('Local acceptance');
+  if (narrow) {
+    await returnToCard(card);
+    assert.equal(await card.getByRole('combobox').textContent(),'周明远');
+    assert.equal(await card.locator('textarea').inputValue(),'Local acceptance');
+    await expandCard(card);
+  } else await click(surface('sidebar'),'全屏');
+  assert.equal(await surface('fullscreen').getByRole('combobox').textContent(),'周明远');
+  assert.equal(await surface('fullscreen').locator('textarea').inputValue(),'Local acceptance');
   await click(surface('fullscreen'),'确认转派');
   await surface('fullscreen').locator('textarea').fill('Revised after confirmation');
   assert.equal(await surface('fullscreen').locator('[data-business-ui-confirm]').count(),0);
   await click(surface('fullscreen'),'确认转派');
   await click(surface('fullscreen'),'取消');
+  assert.equal(await surface('fullscreen').locator('textarea').inputValue(),'Revised after confirmation');
   assert.equal(transfers.length,0);
   await click(surface('fullscreen'),'确认转派');
   await click(surface('fullscreen'),'确认提交');
-  await click(surface('fullscreen'),'退出全屏');
-  await click(surface('sidebar'),'收起');
-  await card.getByText('Bob',{exact:true}).first().waitFor();
+  await returnToCard(card);
+  await card.getByText('周明远',{exact:true}).first().waitFor();
   assert.equal(transfers.length,1);
   assert.equal(db.prepare('SELECT version FROM tickets WHERE id=?').get('TKT-1001').version,2);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit').get().n,1);
   console.log('M2: real browser transfer Alice -> Bob; version 2, one audit record');
 
   // Lose the response *after* the service commits. A refresh must not resubmit it.
-  await card.locator('select').selectOption('alice');
+  await choose(card,'陈佳宁');
   await card.locator('textarea').fill('Receipt check');
   await click(card,'确认转派');
   const network = await browser.newCDPSession(page);
@@ -673,7 +806,7 @@ async function exercise(passwords) {
   assert.equal(db.prepare('SELECT version FROM tickets WHERE id=?').get('TKT-1001').version,3);
   await click(page.locator('[data-business-layout="ticket"]'),'退出业务账号');
   await signedOut();
-  assert.equal(await card.getByText('Sample equipment inspection').count(),0);
+  assert.equal(await card.getByText('3 号加工中心主轴温升异常').count(),0);
   await login('bob',passwords);
   await start(card);
   await card.getByText(/当前业务账号：bob/).waitFor();
@@ -683,13 +816,13 @@ async function exercise(passwords) {
   await card.getByText('登录已过期，请重新登录。').waitFor();
   await card.getByRole('link',{name:'重新登录'}).waitFor();
   assert.equal(await card.getByRole('button',{name:'退出业务账号'}).count(),0);
-  assert.equal(await card.getByText('Sample equipment inspection').count(),0);
+  assert.equal(await card.getByText('3 号加工中心主轴温升异常').count(),0);
   await stop();
   await boot([steps,ticket]);
   await page.locator('[data-chat-call-id]').last().waitFor({state:'attached'});
   assert.equal(await page.locator('[data-business-ui-position]').count(),0);
   const history = await page.locator('body').textContent();
-  for (const secret of ['Sample equipment inspection','Revised after confirmation','Receipt check',passwords.alice]) assert.ok(!history.includes(secret));
+  for (const secret of ['Sample equipment inspection','待维修班组排查冷却回路','3 号加工中心主轴温升异常','Revised after confirmation','Receipt check',passwords.alice]) assert.ok(!history.includes(secret));
   assert.equal(hash(frozen),digest);
   console.log('M3: receipt recovery, logout, read-only role and disabled-engine fallback OK');
   await stop();
@@ -708,7 +841,7 @@ async function exercise(passwords) {
   await firstReply.locator('table').waitFor();
   assert.equal(await page.locator('[data-business-user]').count(),1);
   console.log('Flow: native fork and return to Business UI OK');
-  if (process.env.BUI_NARROW !== '1') {
+  if (!narrow) {
     for (let i = 0; i < 26; i++) {
       const prompt = `history-${100+i}`;
       await chat(prompt);
@@ -794,12 +927,12 @@ try {
   ({server:service}=await startService({db,port:Number(new URL(tickets).port),origin:tickets,allowedOrigins:[app],tls:{cert:readFileSync(cert),key:readFileSync(key)}}));
   const chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
     '--no-proxy-server','--host-resolver-rules=MAP *.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
-  const narrow = process.env.BUI_NARROW === '1';
   browser = await chromiumBrowser.newContext({locale:'zh-CN',ignoreHTTPSErrors:true,
     ...(narrow && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
   await browser.route('**/*',route=>[app,tickets].includes(new URL(route.request().url()).origin)?route.continue():route.abort());
   if (dev) await develop(passwords);
   else {
+    await checkControls(browser);
     await exercise(passwords);
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated Business UI acceptance');
