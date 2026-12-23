@@ -43,6 +43,8 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 
 `ViewProps` 包含 `source, snapshot, draft, state, status, message, setField(name,value), setState(patch), refresh(), requestAction(id), configuration?`；snapshot 未加载时引擎展示初始/刷新入口，自带加载按钮的原生组件可用 `ownLoadControl:true` 关闭通用加载入口。组件不要把必须持久的状态存在自身，筛选页码等用 state、setState；Host 查询使用 refresh（读取最新 state）。组件不能直接提交动作。动作 `actions` 字典每项 `fields:string[]`, `validate(fields,snapshot):boolean`, `describe(confirmation,snapshot): {title, lines:string[]}`, `submit(confirmation,signal):Promise<ActionResult>`, 可选 `recover(confirmationRef,signal):Promise<ActionResult>`。确认快照不可变 `{source,identity,target,version,actionId,fields,idempotencyKey}`；恢复引用 `{sourceId,identity,target,actionId,idempotencyKey}` 由当前已授权快照与会话存储中的身份、动作 ID、幂等键组合，不存目标详情、草稿或凭据；引擎不会自动重发写请求。业务 identity 可另外提供非凭据的 `sessionId`，用于绑定业务登录代次。结果 `{status:'success'|'rejected'|'conflict'|'unknown'|'unauthorized',message?:string}`；success/conflict/rejected 重新 load，unknown 只能核对；unauthorized 清除。最终 submit 由业务服务复核身份、版本、动作和参数；recover 也必须校验身份和目标。引擎不透传业务异常或结果消息。
 
+提交和回执核对共用同一套结果展示规则。收到明确结果后，重新查询期间 `status` 为 `loading`，暂时禁止写入，不提前展示旧结果。新快照的来源、目标、客户、账号和业务登录代次都相同时才展示本次结果，允许对象版本正常变化。目标或身份变化时，新快照按自身状态展示。读取失败时 `snapshot` 为空、`status` 为 `error`，引擎在 `message` 中同时提示已知结果和读取失败。连续读取失败会保留提示，重新查询成功、更换来源、确认身份变更或撤销授权后清除旧提示。恢复前台会替换尚未完成的查询，即使原快照已经过期。
+
 引擎 `0.2.1` 起，`api.supportsAccessPanel` 为真时，可信业务包可提供 `accessPanel({source,status,authorized,refresh})`，在内嵌、侧栏、全屏共用账号与查询操作。`authorized` 仅表示该实例已有通过校验的快照，不代表有写权限。面板替换默认查询按钮和通用读取失败提示，不接收异常或服务响应；提交结果、未知回执和确认仍由引擎展示。无此面板的视图沿用原加载方式。
 
 同一来源可能先后对应多个业务对象。引擎按来源和 `target` 的 SHA-256 指纹分开保存待核对键，版本变化不改变目标。重新授权给对象 B 时不使用或覆盖 A 的键；回到 A 后仍可核对。旧版未绑定目标的记录不能据当前快照推断目标，请到业务系统人工核对。指纹只用于区分对象，不能替代服务端鉴权。

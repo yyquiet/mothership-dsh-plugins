@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine } from '../src/core';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { Sidebar } from '../src/ui';
 import type { Confirmation, Snapshot, Source, ViewDefinition, ActionResult } from '../src/contract';
 import { validateConfiguration } from '../src/validation';
 
@@ -368,4 +371,308 @@ test('strict low-code binding, required and option validation, adapter removal a
 
 test('identity changes invalidate confirmation and no credentials or sensitive return messages enter control status',async()=>{
   const s=setup();let ident='u';s.def.load=async()=>({...data(100000),identity:{accountId:ident,customerId:'c'}});const{inst}=initialize(s);await loaded(inst);const p=edit(inst);ident='new';await inst.refresh();await inst.confirm(p);assert.equal(s.submissions,0);assert.deepEqual(inst.draft,{});
+});
+
+test('submit and recovery outcomes follow the original target and business login, across version changes only', async () => {
+  const original = {accountId:'u', customerId:'c', sessionId:'login-1'};
+  const changes = [
+    {target:'other'},
+    {identity:{...original, accountId:'other'}},
+    {identity:{...original, customerId:'other'}},
+    {identity:{...original, sessionId:'login-2'}},
+  ];
+  for (const recovery of [false, true]) for (const status of ['success', 'conflict', 'rejected'] as const) {
+    for (const change of [null, ...changes]) {
+      const s = setup();
+      let snapshot = {...data(100000), identity:original};
+      s.def.load = async () => snapshot;
+      s.result = {status: recovery ? 'unknown' : status};
+      s.def.actions!.change.recover = async () => ({status});
+      const {inst} = initialize(s);
+      await loaded(inst);
+      if (recovery) {
+        await inst.confirm(edit(inst));
+        await inst.refresh();
+      }
+      const displayed: string[] = [];
+      const stop = inst.subscribe(() => {
+        if (inst.snapshot?.version === 2) displayed.push(inst.status);
+      });
+      snapshot = {...snapshot, version:2, ...change};
+      if (recovery) await inst.recover();
+      else await inst.confirm(edit(inst));
+      stop();
+      assert.equal(inst.snapshot?.version, 2);
+      assert.equal(inst.status, change ? 'ready' : status);
+      assert.deepEqual(displayed, [inst.status]);
+      assert.equal(!!inst.message, !change);
+      assert.equal(s.submissions, 1);
+      assert.equal(s.storage.length, 0);
+      if (change || status === 'success') assert.deepEqual(inst.draft, {});
+      else if (!recovery) assert.equal(inst.draft.reason, 'why');
+    }
+  }
+});
+
+test('failed read after a definitive receipt preserves a public result even with an access panel', async () => {
+  for (const recovery of [false, true]) for (const status of ['success', 'rejected', 'conflict'] as const) {
+    const s = setup();
+    let fail = false;
+    s.def.load = async () => { if (fail) throw Error('private load failure'); return data(100000); };
+    s.result = {status:recovery ? 'unknown' : status, message:'private result'};
+    s.def.actions!.change.recover = async () => ({status, message:'private result'});
+    s.def.accessPanel = ({authorized}) => createElement('aside', null, authorized ? '已授权' : '重新授权');
+    const {inst} = initialize(s);
+    await loaded(inst);
+    if (recovery) {
+      await inst.confirm(edit(inst));
+      await inst.refresh();
+    }
+    inst.setState({query:'private'});
+    fail = true;
+    if (recovery) await inst.recover();
+    else await inst.confirm(edit(inst));
+    assert.equal(inst.status, 'error');
+    assert.equal(inst.snapshot, null);
+    assert.equal(inst.writable, false);
+    assert.deepEqual(inst.state, {});
+    assert.deepEqual(inst.draft, {});
+    assert.equal(s.storage.length, 0);
+    assert.equal(s.submissions, 1);
+    s.engine.host = {openSidebar:()=>true, closeSidebar:()=>{}};
+    s.engine.expand(inst, 'sidebar');
+    const html = renderToStaticMarkup(createElement(Sidebar, {engine:s.engine, sessionId:'session-a'}));
+    assert.match(html, {success:/操作已成功/, rejected:/操作被拒绝/, conflict:/业务版本已变化/}[status]);
+    assert.match(html, /最新数据加载失败，请重新查询。.*重新授权/);
+    assert.doesNotMatch(html, /private|核对原操作结果|当前业务账号/);
+    const previous = inst.message;
+    await inst.refresh();
+    assert.equal(inst.message, previous);
+    assert.equal(inst.failedAfterAction, true);
+    assert.equal(inst.snapshot, null);
+    fail = false;
+    await inst.refresh();
+    assert.equal(inst.message, '');
+    assert.equal(inst.failedAfterAction, false);
+    assert.equal(s.submissions, 1);
+  }
+});
+
+test('replacement reads, rebinding and invalidation cannot revive an old result', async () => {
+  for (const replacement of ['same', 'target', 'source', 'invalidate', 'session']) {
+    const s = setup();
+    const delayed = Promise.withResolvers<Snapshot>();
+    const started = Promise.withResolvers<void>();
+    let loads = 0;
+    s.def.load = async () => {
+      if (++loads === 2) { started.resolve(); return delayed.promise; }
+      return {...data(100000, loads), target:loads === 3 && replacement === 'target' ? 'other' : 'object'};
+    };
+    const {inst, reg} = initialize(s);
+    await loaded(inst);
+    const submit = inst.confirm(edit(inst));
+    await started.promise;
+    assert.equal(inst.writable, false);
+    if (replacement === 'invalidate') s.engine.invalidate(reg);
+    else if (replacement === 'session') s.engine.setSession('another');
+    else if (replacement === 'source') {
+      s.engine.acquire(reg, {...source(), reference:{id:'other'}});
+      await loaded(inst);
+    } else await inst.refresh();
+    delayed.resolve(data(100000, 2));
+    await submit;
+    if (replacement === 'session' || replacement === 'invalidate') {
+      assert.equal(inst.snapshot, null);
+      assert.equal(inst.writable, false);
+    } else {
+      assert.equal(inst.snapshot?.version, 3);
+      assert.equal(inst.status, replacement === 'same' ? 'success' : 'ready');
+      assert.equal(!!inst.message, replacement === 'same');
+    }
+    assert.equal(s.submissions, 1);
+  }
+});
+
+test('expiry during the post-action read hides old data but keeps the confirmed result', async () => {
+  const s = setup();
+  const delayed = Promise.withResolvers<Snapshot>();
+  const started = Promise.withResolvers<void>();
+  s.def.load = async () => {
+    if (!s.submissions) return {...data(100000), expiresAt:101000};
+    started.resolve();
+    return delayed.promise;
+  };
+  const {inst} = initialize(s);
+  await loaded(inst);
+  const submitting = inst.confirm(edit(inst));
+  await started.promise;
+  s.advance(1100);
+  s.engine.tick();
+  assert.equal(inst.snapshot, null);
+  assert.equal(inst.status, 'loading');
+  assert.equal(inst.writable, false);
+  delayed.reject(Error('unavailable'));
+  await submitting;
+  assert.equal(inst.status, 'error');
+  assert.match(inst.message, /操作已成功，最新数据加载失败/);
+  assert.equal(s.submissions, 1);
+});
+
+test('manual-load cards clear the previous message on rebinding, even before the next load', async () => {
+  const s = setup();
+  s.def.autoLoad = false;
+  const {inst, reg} = initialize(s);
+  await inst.refresh();
+  await inst.confirm(edit(inst));
+  assert.equal(inst.status, 'success');
+  s.engine.acquire(reg, {...source(), reference:{id:'new'}});
+  assert.equal(inst.snapshot, null);
+  assert.equal(inst.message, '');
+  assert.equal(inst.status, 'idle');
+});
+
+test('resume after expiry replaces an in-flight receipt read and never shows a result before validation', async () => {
+  for (const recovery of [false, true]) for (const status of ['success', 'conflict', 'rejected'] as const) {
+    const s = setup();
+    const stale = Promise.withResolvers<Snapshot>();
+    const fresh = Promise.withResolvers<Snapshot>();
+    const started = Promise.withResolvers<AbortSignal>();
+    let delay = false;
+    s.def.load = async ({signal}) => {
+      if (!delay) return {...data(100000), expiresAt:101000};
+      if (inst.revalidating) return fresh.promise;
+      started.resolve(signal);
+      return stale.promise;
+    };
+    s.result = {status:recovery ? 'unknown' : status};
+    s.def.actions!.change.recover = async () => ({status});
+    const {inst} = initialize(s);
+    await loaded(inst);
+    if (recovery) {
+      await inst.confirm(edit(inst));
+      await inst.refresh();
+    }
+    delay = true;
+    const submitting = recovery ? inst.recover() : inst.confirm(edit(inst));
+    const signal = await started.promise;
+    assert.equal(inst.status, 'loading');
+    assert.equal(inst.message, '');
+    inst.inViewport = false;
+    s.advance(1100);
+    s.engine.tick();
+    assert.equal(inst.snapshot, null);
+    assert.equal(inst.message, '');
+    inst.inViewport = true;
+    s.engine.revalidate();
+    assert.ok(signal.aborted);
+    stale.resolve(data(101100, 2));
+    await submitting;
+    assert.equal(inst.snapshot, null);
+    assert.equal(inst.writable, false);
+    assert.equal(inst.message, '');
+    fresh.resolve({...data(101100, 3), target:'another', allowedActions:[]});
+    await loaded(inst);
+    assert.equal(inst.status, 'ready');
+    assert.equal(inst.message, '');
+    inst.requestAction('change');
+    assert.equal(inst.pending, null);
+    assert.equal(s.submissions, 1);
+  }
+});
+
+test('an invalid response for another owner discards the previous receipt even if cloning fails', async () => {
+  for (const change of [{target:'another'}, {identity:{accountId:'u', customerId:'c', sessionId:'new'}}]) {
+    const s = setup();
+    s.def.load = async () => !s.submissions ? data(100000) :
+      {...data(100000), ...change, data:{current:'x'.repeat(1000001)}};
+    const {inst} = initialize(s);
+    await loaded(inst);
+    await inst.confirm(edit(inst));
+    assert.equal(inst.status, 'error');
+    assert.equal(inst.message, '数据不可用，请重新查询。');
+    assert.equal(inst.failedAfterAction, false);
+    assert.equal(inst.snapshot, null);
+  }
+});
+
+test('equivalent reordered sources preserve confirmation and post-action results', async () => {
+  const s = setup();
+  const delayed = Promise.withResolvers<Snapshot>();
+  const started = Promise.withResolvers<void>();
+  s.def.load = async () => {
+    if (!s.submissions) return data(100000);
+    started.resolve();
+    return delayed.promise;
+  };
+  const reg = s.engine.register(s.def)!;
+  const original = {...source(), reference:{id:'object', tags:['a','b']}};
+  const reordered = {reference:{tags:['a','b'], id:'object'}, writable:true, context:original.context, kind:'reference', id:'one'};
+  const inst = s.engine.acquire(reg, original)!;
+  await loaded(inst);
+  const confirmation = edit(inst);
+  s.engine.acquire(reg, reordered);
+  assert.equal(inst.pending, confirmation);
+  const submit = inst.confirm(confirmation);
+  await started.promise;
+  s.engine.acquire(reg, original);
+  delayed.resolve(data(100000, 2));
+  await submit;
+  assert.equal(inst.status, 'success');
+  assert.equal(inst.message, '操作成功。');
+  assert.equal(s.submissions, 1);
+});
+
+test('resume replaces unfinished login reads even without a prior snapshot or a receipt', async () => {
+  const s = setup();
+  const stale = Promise.withResolvers<Snapshot>();
+  const fresh = Promise.withResolvers<Snapshot>();
+  const signals: AbortSignal[] = [];
+  s.def.load = ({signal}) => {
+    signals.push(signal);
+    return [Promise.resolve(data(100000)), stale.promise, fresh.promise][signals.length - 1];
+  };
+  const {reg, inst} = initialize(s);
+  await loaded(inst);
+  s.engine.invalidate(reg, true);
+  const login = inst.refresh();
+  s.engine.revalidate();
+  assert.equal(signals.length, 3);
+  assert.ok(signals[1].aborted);
+  stale.resolve(data(100000));
+  await login;
+  assert.equal(inst.writable, false);
+  assert.equal(inst.snapshot, null);
+  fresh.reject(Error('expired'));
+  await loaded(inst);
+  assert.equal(inst.status, 'error');
+  assert.equal(inst.snapshot, null);
+  assert.equal(inst.pending, null);
+});
+
+test('observing a new login permanently discards a result before asynchronous receipt lookup', async () => {
+  const s = setup();
+  const observed = Promise.withResolvers<void>();
+  let reads = 0;
+  s.def.load = async () => {
+    if (++reads === 1) return data(100000);
+    if (reads === 3) return {...data(100000), identity:{accountId:'u', customerId:'c', sessionId:'new'}};
+    throw Error('unavailable');
+  };
+  s.def.validateSnapshot = snapshot => {
+    if (snapshot.identity?.sessionId === 'new') observed.resolve();
+    return true;
+  };
+  const {inst} = initialize(s);
+  await loaded(inst);
+  await inst.confirm(edit(inst));
+  assert.match(inst.message, /操作已成功/);
+  const retry = inst.refresh();
+  await observed.promise;
+  s.engine.revalidate();
+  await retry;
+  await loaded(inst);
+  assert.equal(reads, 4);
+  assert.equal(inst.snapshot, null);
+  assert.equal(inst.message, '数据不可用，请重新查询。');
+  assert.equal(inst.failedAfterAction, false);
 });

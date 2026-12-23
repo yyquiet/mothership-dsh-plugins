@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { buildTableXlsx } from '../../src/xlsx-export.ts';
 import { dashboardSkill, model } from './model.mjs';
 import { checkControls } from './controls.mjs';
+import { checkActions } from './actions.mjs';
 
 const dev = process.argv.includes('--dev');
 const narrow = process.env.BUI_NARROW === '1';
@@ -733,6 +734,7 @@ try {
   if (dev) await develop();
   else {
     await checkControls(browser);
+    await checkActions(browser);
     await exercise();
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated Business UI acceptance');
