@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 
 // Run the package's real build, but never write endpoint-bound bundles into the release tree.
-export async function buildDevPackage(src, dest, env, args = []) {
+export async function buildDevPackage(src, dest, env) {
   for (const file of ['src','scripts','package.json','cordis.patch.yml']) {
     cpSync(join(src,file),join(dest,file),{recursive:true});
   }
@@ -16,7 +16,7 @@ export async function buildDevPackage(src, dest, env, args = []) {
   const deps = join(dest,'node_modules');
   symlinkSync(join(src,'node_modules'),deps,'junction');
   try {
-    await run(process.execPath,['scripts/build.mjs',...args],{cwd:dest,env});
+    await run(process.execPath,['scripts/build.mjs'],{cwd:dest,env});
   } finally { unlinkSync(deps); }
 }
 

@@ -92,7 +92,7 @@ async function start() {
     const stage = mkdtempSync(join(tmpdir(),'bui-linked-'));
     try {
       const dest = join(stage,'build');
-      await buildDevPackage(src,dest,process.env,name==='@local/business-ui' ? ['--linked'] : []);
+      await buildDevPackage(src,dest,process.env);
       const pkg = JSON.parse(readFileSync(join(dest,'package.json'),'utf8'));
       if (pkg.name!==name) throw Error('包名变更，请重新启动联调');
       const files = clientFiles(dest).map(file=>[file,readFileSync(join(dest,file),'utf8')]);

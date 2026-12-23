@@ -17,8 +17,6 @@ export const REGISTRY_SLOT = 'business-ui.registry.v2';
 export const ENTRY_ID = 'business-ui.engine.v2';
 export const TAB_KIND = 'business-ui';
 const TAB_ID = '@local/business-ui';
-declare const __BUI_LINKED__: boolean;
-const linked = typeof __BUI_LINKED__ !== 'undefined' && __BUI_LINKED__;
 interface Observable<T> { getSnapshot(): T; subscribe(fn: () => void): () => void }
 interface Tab { sessionId: string; tabId: string; kind: string; contentId: string }
 interface SlotDefinition { name: string; id?: string; order?: number; priority?: number; key?: string; children?: Record<string, {kind: 'list'; scope: 'root'}>; inject?: (sessionId: string) => Record<string, unknown> }
@@ -177,11 +175,10 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   }
   function Switch() {
     const enabled = React.useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => !!stopFlow);
-    return <Button type="button" className="bui-mode" aria-pressed={enabled} aria-label={linked ? 'Business UI 会话显示，本地联调中' : 'Business UI 会话显示'}
+    return <Button type="button" className="bui-mode" aria-pressed={enabled} aria-label="Business UI 会话显示"
       title={`工作台会话显示：切换至${enabled ? '原版' : 'Business UI'}`} onClick={() => setMode(!enabled)}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M5 6h6M5 10h4"/></svg>
       <span>{enabled ? 'Business UI' : '原版'}</span>
-      {linked && <strong>联调</strong>}
     </Button>;
   }
   const declare = (extension?: Extension) => {

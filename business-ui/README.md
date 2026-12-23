@@ -78,7 +78,7 @@ npm run dev:linked -- --workbench "$WORKBENCH"
 
 联调默认要求同版本；使用仓库源码预览下一补丁版前，可按[热加载指南](docs/dev-linked.md)用 `--installed` 逐包锁定已核对的安装版本。
 
-适用于本机 Docker 版 Mothership 的 `http://<工作台 UUID>.localhost:3011` 地址，需要本机 Docker 权限。看到会话标题栏的「联调」后，保存 `src/` 即可原页更新。`Ctrl+C` 恢复安装版。临时客户端代码对该工作台所有页面生效，使用真实登录、模型与业务服务，不用于共享或生产环境。原生 DSH Web、联调业务包及异常恢复见[完整操作步骤](docs/dev-linked.md)。
+适用于本机 Docker 版 Mothership 的 `http://<工作台 UUID>.localhost:3011` 地址，需要本机 Docker 权限。终端出现 `已同步 @local/business-ui` 后，保存 `src/` 即可原页更新，标题栏只显示当前模式。`Ctrl+C` 恢复安装版。临时客户端代码对该工作台所有页面生效，使用真实登录、模型与业务服务，不用于共享或生产环境。原生 DSH Web、联调业务包及异常恢复见[完整操作步骤](docs/dev-linked.md)。
 
 ### 隔离工作台热加载（完整仓库）
 
