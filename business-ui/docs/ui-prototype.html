@@ -1,0 +1,1748 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Business UI — 消息分类器基础卡片原型图</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d55c6'/%3E%3Crect x='7' y='8' width='18' height='16' rx='3' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3Cpath d='M11 14h10M11 19h6' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
+<style>
+/* ==========================================================================
+   Business UI · Message Classifier Basic Cards Design Tokens
+   定位：融入会话正文的轻量精密基础卡片（与 DSH --dsw-alias-* 变量一一对齐）
+   覆盖范围：fields / table / images / file / image-file / openui / process / notice
+   ========================================================================== */
+:root {
+  color-scheme: light;
+  /* Surfaces */
+  --bg-page: #f5f6f8;
+  --bg-chat: #ffffff;
+  --bg-card: #ffffff;
+  --bg-layer-1: #f8f9fb;
+  --bg-layer-2: #f1f3f7;
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-active: rgba(15, 23, 42, 0.08);
+
+  /* Ink */
+  --ink-primary: #141820;
+  --ink-secondary: #566175;
+  --ink-tertiary: #8490a3;
+  --ink-inverse: #ffffff;
+
+  /* Borders */
+  --border-l1: #eef0f4;
+  --border-l2: #e2e6ee;
+  --border-l3: #cfd6e3;
+
+  /* Brand & Semantic */
+  --brand: #1d55c6;
+  --brand-hover: #1745a3;
+  --brand-soft: #eef4fe;
+  --brand-border: #c6d9fa;
+
+  --success: #157a4b;
+  --success-soft: #ebf8f1;
+  --success-border: #bce5cf;
+
+  --warning: #a25d08;
+  --warning-soft: #fef6e7;
+  --warning-border: #f3d69b;
+
+  --danger: #c32e39;
+  --danger-soft: #fdf0f1;
+  --danger-border: #f3c1c6;
+
+  /* Elevation & Radius */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.035);
+  --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --r-card: 11px;
+  --r-panel: 8px;
+  --r-ctrl: 6px;
+  --r-tag: 5px;
+
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-page: #0d1015;
+  --bg-chat: #12161e;
+  --bg-card: #171c26;
+  --bg-layer-1: #1d2330;
+  --bg-layer-2: #242b3a;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.1);
+
+  --ink-primary: #edf1f7;
+  --ink-secondary: #98a4b8;
+  --ink-tertiary: #69758a;
+  --ink-inverse: #ffffff;
+
+  --border-l1: #212836;
+  --border-l2: #2a3344;
+  --border-l3: #3b475d;
+
+  --brand: #6397f7;
+  --brand-hover: #7eaaf9;
+  --brand-soft: rgba(99, 151, 247, 0.14);
+  --brand-border: rgba(99, 151, 247, 0.32);
+
+  --success: #48c98a;
+  --success-soft: rgba(72, 201, 138, 0.13);
+  --success-border: rgba(72, 201, 138, 0.3);
+
+  --warning: #ebb555;
+  --warning-soft: rgba(235, 181, 85, 0.13);
+  --warning-border: rgba(235, 181, 85, 0.32);
+
+  --danger: #f37079;
+  --danger-soft: rgba(243, 112, 121, 0.14);
+  --danger-border: rgba(243, 112, 121, 0.32);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 20px 52px rgba(0, 0, 0, 0.55);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-primary);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+code, .mono { font-family: var(--font-mono); font-size: 0.87em; }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* ==========================================================================
+   Prototype Chrome (Top Header + Main Column + Right Sidebar + Fullscreen)
+   ========================================================================== */
+.app { display: flex; flex-direction: column; height: 100dvh; }
+
+.topbar {
+  flex: none;
+  height: 52px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-chat);
+  border-bottom: 1px solid var(--border-l1);
+  z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-dot {
+  width: 26px; height: 26px; border-radius: 7px;
+  background: var(--brand); color: #fff;
+  display: grid; place-items: center; flex: none;
+}
+.brand-text strong { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.brand-text span { display: block; font-size: 11.5px; color: var(--ink-tertiary); line-height: 1.2; }
+
+.seg-nav {
+  display: flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 8px;
+  background: var(--bg-layer-1); border: 1px solid var(--border-l1);
+  overflow-x: auto;
+}
+.seg-btn {
+  border: 0; background: transparent; color: var(--ink-secondary);
+  font-size: 12.5px; font-weight: 500; padding: 4px 10px; border-radius: 6px;
+  cursor: pointer; white-space: nowrap; transition: background 140ms, color 140ms;
+}
+.seg-btn:hover { color: var(--ink-primary); }
+.seg-btn[aria-pressed="true"] {
+  background: var(--bg-card); color: var(--ink-primary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.top-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.tool-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 30px; padding: 0 9px; border-radius: var(--r-ctrl);
+  border: 1px solid var(--border-l2); background: var(--bg-card);
+  color: var(--ink-secondary); font-size: 12px; font-weight: 500;
+  cursor: pointer; white-space: nowrap; transition: all 140ms;
+}
+.tool-btn:hover { background: var(--bg-hover); color: var(--ink-primary); border-color: var(--border-l3); }
+.tool-btn[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-border); }
+
+.workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative; }
+.scroll-area {
+  flex: 1; min-width: 0; overflow-y: auto;
+  padding: 24px 20px 88px; display: flex; justify-content: center;
+}
+.column {
+  width: 100%; max-width: 760px;
+  display: flex; flex-direction: column; gap: 26px;
+  transition: max-width 220ms var(--ease);
+}
+
+/* Mobile Narrow Preview */
+.workspace[data-viewport="mobile"] .scroll-area { background: var(--bg-page); padding: 18px 12px 48px; }
+.workspace[data-viewport="mobile"] .column {
+  max-width: 390px; background: var(--bg-chat);
+  border: 1px solid var(--border-l2); border-radius: 22px;
+  padding: 18px 14px 36px; box-shadow: var(--shadow-md); height: fit-content;
+}
+
+/* Right Sidebar */
+.sidebar {
+  width: 0; flex: none; background: var(--bg-chat);
+  border-left: 0 solid var(--border-l1);
+  display: flex; flex-direction: column; overflow: hidden;
+  transition: width 220ms var(--ease);
+}
+.sidebar.open { width: min(48vw, 560px); border-left-width: 1px; }
+.sidebar-inner { width: min(48vw, 560px); height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.sidebar-bar {
+  flex: none; height: 42px; padding: 0 12px;
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--bg-layer-1); border-bottom: 1px solid var(--border-l1);
+  font-size: 12.5px; font-weight: 600; color: var(--ink-primary);
+}
+.sidebar-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.sidebar-body .bui-card { border: 0; border-radius: 0; box-shadow: none; flex: 1; display: flex; flex-direction: column; }
+.sidebar-body .bui-card-body { flex: 1; }
+
+/* Fullscreen Dialog */
+.fs-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(10, 14, 22, 0.54); backdrop-filter: blur(4px);
+  display: none; padding: 20px;
+}
+.fs-backdrop.open { display: flex; justify-content: center; align-items: stretch; }
+.fs-sheet {
+  width: 100%; max-width: 1280px; background: var(--bg-card);
+  border: 1px solid var(--border-l2); border-radius: 13px; box-shadow: var(--shadow-md);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.fs-sheet .bui-card { border: 0; border-radius: 0; box-shadow: none; height: 100%; display: flex; flex-direction: column; }
+.fs-sheet .bui-card-body { flex: 1; overflow-y: auto; padding: 20px 24px 28px; }
+
+/* Spec Section Wrapper */
+.spec-section { display: flex; flex-direction: column; gap: 12px; }
+.spec-section[hidden] { display: none; }
+.spec-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding-bottom: 8px; border-bottom: 1px solid var(--border-l2);
+}
+.spec-head-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spec-head h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
+.spec-kind {
+  padding: 2px 7px; border-radius: 5px;
+  background: var(--bg-layer-2); color: var(--ink-secondary);
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 500;
+}
+.spec-desc { font-size: 12px; color: var(--ink-tertiary); }
+
+.sub-label {
+  font-size: 11.5px; font-weight: 600; color: var(--ink-tertiary);
+  margin: 4px 0 -4px; display: flex; align-items: center; gap: 6px;
+}
+
+/* Chat Frame (shows how cards live inside real prose) */
+.chat-stage {
+  background: var(--bg-chat);
+  border: 1px solid var(--border-l1);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-xs);
+}
+.workspace[data-viewport="mobile"] .chat-stage { padding: 14px 12px; border-radius: 12px; }
+
+.prose { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink-primary); }
+.prose strong { font-weight: 600; }
+.prose code {
+  padding: 1px 5px; border-radius: 4px;
+  background: var(--bg-layer-1); border: 1px solid var(--border-l1);
+  color: var(--ink-primary);
+}
+
+/* Shared Micro Badges & Buttons */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 7px; border-radius: var(--r-tag);
+  font-size: 12px; font-weight: 550; line-height: 1.38;
+  border: 1px solid transparent; white-space: nowrap;
+}
+.badge-neutral { background: var(--bg-layer-2); color: var(--ink-secondary); border-color: var(--border-l1); }
+.badge-accent  { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-border); }
+.badge-success { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
+.badge-warning { background: var(--warning-soft); color: var(--warning); border-color: var(--warning-border); }
+.badge-danger  { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+.badge-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+.mini-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 28px; padding: 0 9px; border-radius: var(--r-ctrl);
+  border: 1px solid transparent; background: transparent;
+  color: var(--ink-secondary); font-size: 12px; font-weight: 500;
+  cursor: pointer; white-space: nowrap; transition: all 130ms;
+}
+.mini-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--ink-primary); }
+.mini-btn.outlined { border-color: var(--border-l2); background: var(--bg-card); }
+.mini-btn.outlined:hover:not(:disabled) { border-color: var(--border-l3); background: var(--bg-layer-1); }
+.mini-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+/* ==========================================================================
+   BASIC CARD 1: data-business-card="fields" (结构化信息字段卡)
+   从扁平 Markdown 键值列表自动提升，自然嵌入正文，无多余标题栏
+   ========================================================================== */
+.bui-fields {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: var(--r-card);
+  border: 1px solid var(--border-l2);
+  background: var(--bg-card);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+}
+.bui-fields[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bui-field {
+  position: relative;
+  padding: 11px 14px;
+  display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  border-right: 1px solid var(--border-l1);
+  border-bottom: 1px solid var(--border-l1);
+  transition: background 130ms;
+}
+.bui-field:hover { background: var(--bg-layer-1); }
+.bui-fields:not([data-cols="2"]) .bui-field:nth-child(3n) { border-right: 0; }
+.bui-fields:not([data-cols="2"]) .bui-field:nth-last-child(-n + 3) { border-bottom: 0; }
+.bui-fields[data-cols="2"] .bui-field:nth-child(2n) { border-right: 0; }
+.bui-fields[data-cols="2"] .bui-field:nth-last-child(-n + 2) { border-bottom: 0; }
+.bui-field dt {
+  font-size: 11.5px; color: var(--ink-tertiary); font-weight: 500;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.bui-field dd {
+  margin: 0; font-size: 13.5px; font-weight: 550; color: var(--ink-primary);
+  overflow-wrap: anywhere; line-height: 1.45;
+}
+.bui-field dd code {
+  display: inline-block; padding: 1px 6px; border-radius: 5px;
+  background: var(--bg-layer-1); border: 1px solid var(--border-l2);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 500;
+}
+.field-copy {
+  opacity: 0; border: 0; background: transparent; color: var(--ink-tertiary);
+  padding: 1px 4px; border-radius: 4px; font-size: 11px; cursor: pointer;
+  transition: opacity 130ms, color 130ms;
+}
+.bui-field:hover .field-copy, .field-copy:focus-visible { opacity: 1; }
+.field-copy:hover { color: var(--brand); }
+
+.workspace[data-viewport="mobile"] .bui-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace[data-viewport="mobile"] .bui-fields .bui-field { border-right: 1px solid var(--border-l1); border-bottom: 1px solid var(--border-l1); }
+.workspace[data-viewport="mobile"] .bui-fields .bui-field:nth-child(2n) { border-right: 0; }
+.workspace[data-viewport="mobile"] .bui-fields .bui-field:nth-last-child(-n + 2) { border-bottom: 0; }
+
+/* ==========================================================================
+   EXPANDABLE CARD SHELL (.bui-card) — 用于 data-business-card="table" & "openui"
+   ========================================================================== */
+.bui-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-l2);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+  min-width: 0;
+  container-type: inline-size;
+}
+.bui-card-head {
+  min-height: 40px;
+  padding: 7px 12px;
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 6px 10px;
+  background: var(--bg-layer-1);
+  border-bottom: 1px solid var(--border-l1);
+}
+.bui-card-head-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.bui-card-title { font-size: 13px; font-weight: 600; color: var(--ink-primary); }
+.bui-card-meta { font-size: 11.5px; color: var(--ink-tertiary); }
+.bui-card-actions { display: flex; align-items: center; gap: 3px; }
+.bui-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bui-card-body.flush { padding: 0; gap: 0; }
+
+/* Placeholder when expanded to sidebar/fullscreen */
+.bui-placeholder {
+  padding: 11px 14px; border-radius: var(--r-card);
+  border: 1px dashed var(--border-l3); background: var(--bg-layer-1);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.bui-placeholder-left { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-secondary); }
+.bui-placeholder-left strong { color: var(--ink-primary); font-weight: 600; }
+
+/* ==========================================================================
+   BASIC CARD 2: data-business-card="table" (Markdown 数据表 & OpenUI Table)
+   ========================================================================== */
+.bui-table-scroll { overflow: auto; max-height: 310px; }
+.sidebar .bui-table-scroll, .fs-sheet .bui-table-scroll { max-height: 62vh; }
+
+.bui-table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: 13px; text-align: left; font-variant-numeric: tabular-nums;
+}
+.bui-table th {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--bg-layer-1); color: var(--ink-secondary);
+  font-size: 12px; font-weight: 600;
+  padding: 0; border-bottom: 1px solid var(--border-l2); white-space: nowrap;
+}
+.bui-table th.is-num, .bui-table td.is-num { text-align: right; }
+.bui-table th button {
+  width: 100%; border: 0; background: transparent;
+  padding: 8px 12px; display: inline-flex; align-items: center; gap: 5px;
+  color: inherit; font-weight: 600; cursor: pointer;
+}
+.bui-table th.is-num button { justify-content: flex-end; }
+.bui-table th button:hover { color: var(--ink-primary); background: var(--bg-hover); }
+.bui-table th .sort-mark { font-size: 11px; color: var(--ink-tertiary); }
+.bui-table th[aria-sort="ascending"] .sort-mark,
+.bui-table th[aria-sort="descending"] .sort-mark { color: var(--brand); }
+
+.bui-table td {
+  padding: 8.5px 12px; border-bottom: 1px solid var(--border-l1);
+  color: var(--ink-primary); vertical-align: top; line-height: 1.48;
+  white-space: pre-wrap;
+}
+.bui-table td.is-num { white-space: nowrap; }
+.bui-table tbody tr:last-child td { border-bottom: 0; }
+.bui-table tbody tr:hover td { background: var(--bg-hover); }
+.bui-table td.is-null { color: var(--ink-tertiary); }
+
+.bui-table-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px;
+  padding: 7px 12px; background: var(--bg-layer-1);
+  border-top: 1px solid var(--border-l1);
+  font-size: 12px; color: var(--ink-secondary);
+}
+.bar-group { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ==========================================================================
+   BASIC CARD 3: data-business-card="images" (图片画廊 & 灯箱预览)
+   ========================================================================== */
+.bui-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px;
+}
+.bui-gallery.single { grid-template-columns: minmax(0, 320px); }
+.bui-gallery.single .bui-thumb { aspect-ratio: 4 / 3; }
+
+.bui-thumb {
+  position: relative; padding: 0; border-radius: 10px;
+  border: 1px solid var(--border-l2); background: var(--bg-layer-1);
+  overflow: hidden; cursor: zoom-in; display: block; text-align: left;
+  aspect-ratio: 4 / 3; transition: border-color 140ms, transform 140ms;
+}
+.bui-thumb:hover { border-color: var(--brand); transform: translateY(-1px); }
+.bui-thumb svg { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+.thumb-zoom-pill {
+  position: absolute; right: 7px; bottom: 7px;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 7px; border-radius: 6px;
+  background: rgba(16, 20, 28, 0.72); backdrop-filter: blur(4px);
+  color: #fff; font-size: 11px; font-weight: 500;
+  opacity: 0; transition: opacity 140ms;
+}
+.bui-thumb:hover .thumb-zoom-pill, .bui-thumb:focus-visible .thumb-zoom-pill { opacity: 1; }
+
+/* Image Loading & Error States */
+.bui-img-state {
+  aspect-ratio: 4 / 3; border-radius: 10px;
+  border: 1px solid var(--border-l2); background: var(--bg-layer-1);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 12px; text-align: center;
+  font-size: 12px; color: var(--ink-tertiary);
+}
+.bui-img-state.loading {
+  background: linear-gradient(90deg, var(--bg-layer-1) 25%, var(--bg-layer-2) 50%, var(--bg-layer-1) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s infinite linear;
+}
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.bui-img-state.error { border-style: dashed; color: var(--danger); background: var(--danger-soft); border-color: var(--danger-border); }
+
+/* Lightbox Viewer */
+.bui-viewer {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(10, 14, 22, 0.82); backdrop-filter: blur(8px);
+  display: none; flex-direction: column;
+}
+.bui-viewer.open { display: flex; }
+.viewer-bar {
+  flex: none; height: 52px; padding: 0 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  color: #edf1f7; border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.viewer-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.viewer-btn {
+  height: 30px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08);
+  color: #fff; font-size: 12px; cursor: pointer;
+}
+.viewer-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.17); }
+.viewer-btn:disabled { opacity: 0.38; cursor: default; }
+.viewer-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 24px; }
+.viewer-frame { border-radius: 10px; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55); transition: width 150ms var(--ease); }
+.viewer-frame svg { width: 100%; height: auto; display: block; }
+
+/* ==========================================================================
+   BASIC CARD 4: data-business-card="file" & "image-file" (文件交付基础卡)
+   ========================================================================== */
+.file-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+.bui-file {
+  display: flex; align-items: center; gap: 11px;
+  width: 100%; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--border-l2); background: var(--bg-card);
+  text-align: left; cursor: pointer; box-shadow: var(--shadow-xs);
+  transition: border-color 140ms, background 140ms;
+}
+.bui-file:hover { border-color: var(--brand-border); background: var(--bg-layer-1); }
+.file-icon {
+  width: 34px; height: 34px; border-radius: 8px; flex: none;
+  display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand);
+}
+.file-icon.sheet { background: var(--success-soft); color: var(--success); }
+.file-icon.img   { background: var(--warning-soft); color: var(--warning); }
+.file-icon.code  { background: var(--bg-layer-2); color: var(--ink-secondary); }
+.file-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.file-name {
+  font-size: 13px; font-weight: 600; color: var(--ink-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.file-path {
+  font-size: 11.5px; color: var(--ink-tertiary); font-family: var(--font-mono);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.file-action {
+  flex: none; font-size: 12px; font-weight: 500; color: var(--brand);
+  padding: 3px 8px; border-radius: 5px; background: var(--brand-soft);
+}
+
+/* ==========================================================================
+   BASIC CARD 5: data-business-card="openui" (OpenUI 声明式组件基础卡)
+   覆盖全部模型内置原语：Metric / Status / BarChart(正负零轴) / LineChart / FilterTable / Form / 边界态
+   ========================================================================== */
+.openui-hint-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; color: var(--ink-tertiary);
+}
+.openui-hint-strip span { display: inline-flex; align-items: center; gap: 5px; }
+
+.oui-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 8px;
+}
+.oui-metric {
+  padding: 10px 12px; border-radius: var(--r-panel);
+  background: var(--bg-layer-1); border: 1px solid var(--border-l1);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.oui-metric-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ink-secondary); }
+.oui-metric-val { font-size: 21px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink-primary); }
+.oui-metric[data-tone="danger"] .oui-metric-val { color: var(--danger); }
+.oui-metric[data-tone="warning"] .oui-metric-val { color: var(--warning); }
+.oui-metric[data-tone="success"] .oui-metric-val { color: var(--success); }
+
+.oui-statuses { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.oui-block {
+  border: 1px solid var(--border-l1); border-radius: var(--r-panel);
+  background: var(--bg-card); overflow: hidden;
+}
+.oui-block-head {
+  padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-bottom: 1px solid var(--border-l1); background: var(--bg-layer-1);
+}
+.oui-block-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-primary); }
+
+/* Bidirectional Zero-Axis BarChart (supporting negative values & abnormal ink) */
+.bd-bars { padding: 8px 10px; display: grid; gap: 3px; }
+.bd-bar {
+  display: grid; grid-template-columns: minmax(78px, 26%) 1fr 62px;
+  align-items: center; gap: 10px; width: 100%;
+  padding: 6px 8px; border: 0; border-radius: 6px; background: transparent;
+  text-align: left; cursor: pointer; transition: background 130ms;
+}
+.bd-bar:hover { background: var(--bg-hover); }
+.bd-bar[aria-pressed="true"] { background: var(--brand-soft); font-weight: 600; }
+.bd-bar-label { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-track {
+  position: relative; height: 10px; border-radius: 99px;
+  background: var(--bg-layer-2);
+}
+.bd-fill {
+  position: absolute; top: 0; bottom: 0; border-radius: 99px;
+  background: var(--brand); transition: width 220ms var(--ease);
+}
+.bd-fill.neg { background: var(--warning); }
+.bd-fill.abn { background: var(--danger); }
+.bd-zero {
+  position: absolute; top: -3px; bottom: -3px; width: 1.5px;
+  background: var(--ink-tertiary); opacity: 0.6;
+}
+.bd-bar-val { text-align: right; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Line Chart */
+.bd-plot-wrap { padding: 10px 12px 4px; }
+.bd-plot { width: 100%; height: 168px; display: block; overflow: visible; }
+.bd-grid { stroke: var(--border-l1); stroke-width: 1; }
+.bd-axis { fill: var(--ink-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.bd-line { fill: none; stroke: var(--brand); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bd-cross { stroke: var(--brand); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.55; }
+.bd-pt { fill: var(--bg-card); stroke: var(--brand); stroke-width: 2; cursor: pointer; }
+.bd-pt.active { fill: var(--brand); stroke: var(--bg-card); stroke-width: 2.5; }
+.bd-pt.abn { stroke: var(--danger); }
+.bd-pt.abn.active { fill: var(--danger); }
+
+/* FilterTable + Local Form Controls */
+.oui-controls {
+  display: grid; grid-template-columns: minmax(150px, 210px) auto 1fr;
+  align-items: end; gap: 8px 12px;
+}
+@container (max-width: 480px) { .oui-controls { grid-template-columns: 1fr; } }
+
+.ctrl-field { display: grid; gap: 4px; }
+.ctrl-label { font-size: 12px; font-weight: 550; color: var(--ink-secondary); }
+.ctrl-select {
+  height: 33px; padding: 0 28px 0 10px; border-radius: var(--r-ctrl);
+  border: 1px solid var(--border-l2); background: var(--bg-card); color: var(--ink-primary);
+  font-size: 13px; appearance: none; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 16 16' fill='none' stroke='%236d788c' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center;
+}
+.ctrl-select:hover { border-color: var(--border-l3); }
+.ctrl-select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+
+.ctrl-check {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 33px; padding: 0 10px; border-radius: var(--r-ctrl);
+  border: 1px solid var(--border-l2); background: var(--bg-card);
+  font-size: 12.5px; color: var(--ink-secondary); cursor: pointer; user-select: none;
+}
+.ctrl-check input { accent-color: var(--brand); width: 14px; height: 14px; margin: 0; }
+.ctrl-check.checked { background: var(--brand-soft); border-color: var(--brand-border); color: var(--brand); font-weight: 550; }
+
+.oui-split { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.fs-sheet .oui-split { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+
+/* OpenUI Edge States (Streaming / Incomplete / Fallback) */
+.oui-state-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.oui-state-box {
+  padding: 11px 13px; border-radius: var(--r-panel);
+  border: 1px solid var(--border-l2); background: var(--bg-layer-1);
+  display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--ink-secondary);
+}
+.oui-state-box.warn { background: var(--warning-soft); border-color: var(--warning-border); color: var(--warning); }
+.oui-state-box.err  { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; flex: none;
+  border: 2px solid var(--border-l3); border-top-color: var(--brand);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ==========================================================================
+   BASIC CARD 6: Process Fold & Transcript Notices (处理过程与流基础提示)
+   ========================================================================== */
+.bui-process {
+  border: 1px solid var(--border-l2); border-radius: var(--r-panel);
+  background: var(--bg-card); overflow: hidden;
+  width: fit-content; max-width: 100%; min-width: min(100%, 280px);
+}
+.bui-process-head {
+  width: 100%; border: 0; background: transparent;
+  padding: 7px 11px; display: flex; align-items: center; gap: 8px;
+  cursor: pointer; font-size: 12.5px; color: var(--ink-secondary); text-align: left;
+}
+.bui-process-head:hover { background: var(--bg-hover); color: var(--ink-primary); }
+.bui-process-arrow { transition: transform 140ms var(--ease); color: var(--ink-tertiary); flex: none; }
+.bui-process[data-open="true"] .bui-process-arrow { transform: rotate(90deg); }
+.proc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; }
+.proc-dot.run { background: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.proc-dot.err { background: var(--danger); }
+.bui-process-steps {
+  display: none; margin: 0; padding: 7px 12px 9px 24px; list-style: none;
+  border-top: 1px solid var(--border-l1); background: var(--bg-layer-1);
+}
+.bui-process[data-open="true"] .bui-process-steps { display: grid; gap: 6px; }
+.bui-process-steps li {
+  display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-secondary);
+}
+
+.notice-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.notice-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: var(--r-panel);
+  font-size: 12.5px; border: 1px solid var(--border-l2); background: var(--bg-layer-1); color: var(--ink-secondary);
+}
+.notice-pill.error { background: var(--danger-soft); border-color: var(--danger-border); color: var(--danger); }
+
+.copy-bar { display: inline-flex; align-items: center; gap: 2px; }
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(12px);
+  opacity: 0; pointer-events: none; z-index: 200;
+  padding: 7px 13px; border-radius: 8px; background: #141820; color: #fff;
+  font-size: 12.5px; font-weight: 500; box-shadow: var(--shadow-md);
+  transition: opacity 160ms, transform 160ms var(--ease);
+}
+html[data-theme="dark"] .toast { background: #edf1f7; color: #141820; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@media (max-width: 860px) {
+  .brand-text span { display: none; }
+  .sidebar.open { position: absolute; inset: 0 0 0 auto; width: min(92vw, 460px); z-index: 40; box-shadow: var(--shadow-md); }
+  .sidebar-inner { width: 100%; }
+}
+@media (max-width: 640px) {
+  .seg-nav { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ======================== TOP BAR ======================== -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M5 6.5h6M5 9.5h4"/></svg>
+      </span>
+      <div class="brand-text">
+        <strong>消息分类器 · 基础卡片原型图</strong>
+        <span>message-classifier.ts + markdown.tsx + data-cards.tsx + image-card.tsx</span>
+      </div>
+    </div>
+
+    <nav class="seg-nav" aria-label="视图切换">
+      <button type="button" class="seg-btn" data-filter="all" aria-pressed="true">全部基础卡</button>
+      <button type="button" class="seg-btn" data-filter="fields" aria-pressed="false">信息字段</button>
+      <button type="button" class="seg-btn" data-filter="table" aria-pressed="false">数据表</button>
+      <button type="button" class="seg-btn" data-filter="images" aria-pressed="false">图片画廊</button>
+      <button type="button" class="seg-btn" data-filter="file" aria-pressed="false">文件交付</button>
+      <button type="button" class="seg-btn" data-filter="openui" aria-pressed="false">OpenUI</button>
+      <button type="button" class="seg-btn" data-filter="flow" aria-pressed="false">混合实景</button>
+    </nav>
+
+    <div class="top-tools">
+      <button type="button" class="tool-btn" id="viewportBtn" aria-pressed="false">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="1.5"/><path d="M7 12h2"/></svg>
+        <span>窄屏</span>
+      </button>
+      <button type="button" class="tool-btn" id="themeBtn" aria-pressed="false">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3Z"/></svg>
+        <span id="themeText">深色</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================== WORKSPACE ======================== -->
+  <div class="workspace" id="workspace" data-viewport="desktop">
+    <main class="scroll-area" id="scrollArea">
+      <div class="column">
+
+        <!-- ================================================================
+             1. 结构化信息字段卡 (kind: "fields" / data-business-card="fields")
+             ================================================================ -->
+        <section class="spec-section" data-group="fields">
+          <div class="spec-head">
+            <div class="spec-head-left">
+              <h2>1. 信息字段卡</h2>
+              <span class="spec-kind">data-business-card="fields"</span>
+            </div>
+            <span class="spec-desc">扁平键值列表自动提升 · 支持普通值与 inlineCode · 悬停可复制值</span>
+          </div>
+
+          <div class="chat-stage">
+            <p class="prose">当助手回复中包含规整的扁平键值列表（<code>- **标签**：值</code> 或 <code>- 编号：`A03`</code>）时，分类器自动将其渲染为对齐栅格，直接嵌入段落而不强加多余卡片标题：</p>
+
+            <div class="sub-label">标准 6 字段（3×2 均衡发丝线栅格）</div>
+            <dl class="bui-fields">
+              <div class="bui-field">
+                <dt><span>产线</span><button type="button" class="field-copy" data-copy="华东一线">复制</button></dt>
+                <dd>华东一线</dd>
+              </div>
+              <div class="bui-field">
+                <dt><span>设备编号</span><button type="button" class="field-copy" data-copy="CNC-A03">复制</button></dt>
+                <dd><code>CNC-A03</code></dd>
+              </div>
+              <div class="bui-field">
+                <dt><span>批次版本</span><button type="button" class="field-copy" data-copy="v2.4.1-rc2">复制</button></dt>
+                <dd><code>v2.4.1-rc2</code></dd>
+              </div>
+              <div class="bui-field">
+                <dt><span>采样数量</span><button type="button" class="field-copy" data-copy="120 件">复制</button></dt>
+                <dd class="num">120 件</dd>
+              </div>
+              <div class="bui-field">
+                <dt><span>公差标准</span><button type="button" class="field-copy" data-copy="±0.015 mm">复制</button></dt>
+                <dd class="num">±0.015 mm</dd>
+              </div>
+              <div class="bui-field">
+                <dt><span>核对状态</span><button type="button" class="field-copy" data-copy="已完成首件确认">复制</button></dt>
+                <dd>已完成首件确认</dd>
+              </div>
+            </dl>
+
+            <div class="sub-label">紧凑 2 字段（自动 2 列）</div>
+            <dl class="bui-fields" data-cols="2">
+              <div class="bui-field">
+                <dt><span>目标分支</span><button type="button" class="field-copy" data-copy="feat/issue-13-business-ui">复制</button></dt>
+                <dd><code>feat/issue-13-business-ui</code></dd>
+              </div>
+              <div class="bui-field">
+                <dt><span>构建产物路径</span><button type="button" class="field-copy" data-copy="business-ui/client.openui.js">复制</button></dt>
+                <dd><code>business-ui/client.openui.js</code></dd>
+              </div>
+            </dl>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             2. Markdown 数据表卡片 (kind: "table" / data-business-card="table")
+             ================================================================ -->
+        <section class="spec-section" data-group="table">
+          <div class="spec-head">
+            <div class="spec-head-left">
+              <h2>2. Markdown 数据表卡</h2>
+              <span class="spec-kind">data-business-card="table"</span>
+            </div>
+            <span class="spec-desc">列头点击排序 · 数值自动右对齐 · 内嵌 5 行 / 展开 15 行 · TSV 复制</span>
+          </div>
+
+          <div class="chat-stage">
+            <p class="prose">纯文本 GFM 表格自动升级为可排序、可分页、可一键复制 TSV 的基础数据表卡。点击右上角「右侧栏」或「全屏」可验证展开后单页自动扩容为 15 行：</p>
+
+            <div class="card-slot" data-slot="mdtable">
+              <article class="bui-card" data-card-id="mdtable" data-card-title="数据表">
+                <header class="bui-card-head">
+                  <div class="bui-card-head-left">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--ink-secondary)" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6.5 6v7.5"/></svg>
+                    <span class="bui-card-title">数据表</span>
+                    <span class="bui-card-meta">点击列头排序</span>
+                  </div>
+                  <div class="bui-card-actions" data-surface-actions="mdtable"></div>
+                </header>
+                <div class="bui-card-body flush" id="mdTableMount"></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             3. 图片画廊卡片 & 灯箱预览 (kind: "images" / data-business-card="images")
+             ================================================================ -->
+        <section class="spec-section" data-group="images">
+          <div class="spec-head">
+            <div class="spec-head-left">
+              <h2>3. 图片画廊卡与灯箱</h2>
+              <span class="spec-kind">data-business-card="images"</span>
+            </div>
+            <span class="spec-desc">连续图片自动成组 · 单图自适应宽幅 · 加载态/失败态 · 点击缩放灯箱</span>
+          </div>
+
+          <div class="chat-stage">
+            <div class="sub-label">多图连续画廊（3 张连续图片 + 点击打开灯箱预览与缩放）</div>
+            <div class="bui-gallery" id="multiGallery"></div>
+
+            <div class="sub-label">单图展示（:only-of-type 宽幅比例）</div>
+            <div class="bui-gallery single" id="singleGallery"></div>
+
+            <div class="sub-label">边界状态（正在加载中 / 加载失败回退）</div>
+            <div class="bui-gallery">
+              <div class="bui-img-state loading" role="status">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>正在加载图片…</span>
+              </div>
+              <div class="bui-img-state error" role="status">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="m7 8 6 5M13 8l-6 5" stroke-linecap="round"/></svg>
+                <span>会话图片 2 无法加载</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             4. 文件交付物基础卡片 (data-business-card="file" / "image-file")
+             ================================================================ -->
+        <section class="spec-section" data-group="file">
+          <div class="spec-head">
+            <div class="spec-head-left">
+              <h2>4. 文件与图片附件基础卡</h2>
+              <span class="spec-kind">data-business-card="file" | "image-file"</span>
+            </div>
+            <span class="spec-desc">自动区分普通文件与图片文件 · 文件名主显 / 路径次显</span>
+          </div>
+
+          <div class="chat-stage">
+            <div class="file-list">
+              <button type="button" class="bui-file" data-toast="打开文件：reports/2026-q4-summary.xlsx">
+                <span class="file-icon sheet" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M5 2.5h7l4 4V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z"/><path d="M12 2.5V7h4M7 11h6M7 14h6M10 11v3"/></svg>
+                </span>
+                <span class="file-body">
+                  <span class="file-name">2026-q4-summary.xlsx</span>
+                  <span class="file-path">reports/exports/2026-q4-summary.xlsx</span>
+                </span>
+                <span class="file-action">打开文件</span>
+              </button>
+
+              <button type="button" class="bui-file" data-toast="预览图片：artifacts/inspection-chart.png">
+                <span class="file-icon img" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.4"/><path d="m3.5 14.5 4-4 3 2.8 3.2-3.8 2.8 5"/></svg>
+                </span>
+                <span class="file-body">
+                  <span class="file-name">inspection-chart.png</span>
+                  <span class="file-path">artifacts/charts/inspection-chart.png</span>
+                </span>
+                <span class="file-action">预览图片</span>
+              </button>
+
+              <button type="button" class="bui-file" data-toast="打开文件：docs/architecture/transcript-renderer.zh.md">
+                <span class="file-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M5 2.5h7l4 4V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z"/><path d="M12 2.5V7h4M7.5 10.5h5M7.5 13.5h3.5"/></svg>
+                </span>
+                <span class="file-body">
+                  <span class="file-name">transcript-renderer.zh.md</span>
+                  <span class="file-path">business-ui/docs/transcript-renderer.zh.md</span>
+                </span>
+                <span class="file-action">打开文件</span>
+              </button>
+
+              <button type="button" class="bui-file" data-toast="打开文件：logs/very/long/nested/workspace/trace-20261221.json">
+                <span class="file-icon code" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7 4.5 10l3 3M12.5 7l3 3-3 3M11 6l-2 8"/></svg>
+                </span>
+                <span class="file-body">
+                  <span class="file-name">trace-20261221.json</span>
+                  <span class="file-path">logs/very/long/nested/workspace/trace-20261221.json</span>
+                </span>
+                <span class="file-action">打开文件</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             5. OpenUI 基础声明式卡片 (kind: "openui" / data-business-card="openui")
+             覆盖：Metric / Status / BarChart(含负值零轴) / LineChart / FilterTable / Form / 边界态
+             ================================================================ -->
+        <section class="spec-section" data-group="openui">
+          <div class="spec-head">
+            <div class="spec-head-left">
+              <h2>5. OpenUI 基础组件卡</h2>
+              <span class="spec-kind">data-business-card="openui"</span>
+            </div>
+            <span class="spec-desc">Metric · Status · BarChart（支持负值零轴）· LineChart · FilterTable · Form</span>
+          </div>
+
+          <div class="chat-stage">
+            <div class="card-slot" data-slot="openui">
+              <article class="bui-card" data-card-id="openui" data-card-title="OpenUI">
+                <header class="bui-card-head">
+                  <div class="bui-card-head-left">
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M5 10.5V8M8 10.5V5.5M11 10.5V7"/></svg>
+                    <span class="bui-card-title">OpenUI</span>
+                    <span class="bui-card-meta">模型生成 · 只读本地交互</span>
+                  </div>
+                  <div class="bui-card-actions" data-surface-actions="openui"></div>
+                </header>
+
+                <div class="bui-card-body">
+                  <!-- Metric & Status Primitives -->
+                  <div class="oui-metrics">
+                    <dl class="oui-metric" data-tone="neutral">
+                      <dt class="oui-metric-head"><span>样本总数</span></dt>
+                      <dd class="oui-metric-val num" style="margin:0">248</dd>
+                    </dl>
+                    <dl class="oui-metric" data-tone="success">
+                      <dt class="oui-metric-head"><span>达标率</span><span class="badge badge-success">正常</span></dt>
+                      <dd class="oui-metric-val num" style="margin:0">96.4%</dd>
+                    </dl>
+                    <dl class="oui-metric" data-tone="warning">
+                      <dt class="oui-metric-head"><span>波动区间</span><span class="badge badge-warning">注意</span></dt>
+                      <dd class="oui-metric-val num" style="margin:0">±1.8%</dd>
+                    </dl>
+                    <dl class="oui-metric" data-tone="danger">
+                      <dt class="oui-metric-head"><span>异常项</span><span class="badge badge-danger">风险</span></dt>
+                      <dd class="oui-metric-val num" style="margin:0">9</dd>
+                    </dl>
+                  </div>
+
+                  <div class="oui-statuses">
+                    <span class="badge badge-neutral">neutral · 基准分组</span>
+                    <span class="badge badge-success"><span class="badge-dot"></span>正常 · 校验通过</span>
+                    <span class="badge badge-warning"><span class="badge-dot"></span>注意 · 存在轻微漂移</span>
+                    <span class="badge badge-danger"><span class="badge-dot"></span>风险 · 超出阈值上限</span>
+                  </div>
+
+                  <!-- BarChart with Positive + Negative Zero-Axis & Abnormal Ink -->
+                  <div class="oui-block" id="barChartMount"></div>
+
+                  <!-- LineChart with Interactive Crosshair + Stepper + Data Table Toggle -->
+                  <div class="oui-block" id="lineChartMount"></div>
+
+                  <!-- FilterTable (Dropdown + Flag Checkbox + Synced Table & Bars) -->
+                  <div style="display:grid;gap:10px;padding-top:4px;border-top:1px solid var(--border-l1)">
+                    <div class="openui-hint-strip">
+                      <strong style="color:var(--ink-primary);font-size:13px">FilterTable · 筛选联动示例</strong>
+                      <span id="ftCount"></span>
+                    </div>
+                    <div class="oui-controls">
+                      <label class="ctrl-field">
+                        <span class="ctrl-label">区域</span>
+                        <select class="ctrl-select" id="ftSelect">
+                          <option value="">全部</option>
+                          <option value="华东">华东</option>
+                          <option value="华南">华南</option>
+                          <option value="华北">华北</option>
+                        </select>
+                      </label>
+                      <label class="ctrl-check" id="ftCheckWrap">
+                        <input type="checkbox" id="ftCheck" />
+                        <span>只看状态为“异常”的记录</span>
+                      </label>
+                      <div style="justify-self:end">
+                        <button type="button" class="mini-btn" id="ftReset" style="display:none">重置</button>
+                      </div>
+                    </div>
+                    <div class="oui-split">
+                      <div class="oui-block" id="ftTableMount"></div>
+                      <div class="oui-block" id="ftBarMount"></div>
+                    </div>
+                  </div>
+
+                  <!-- Local-Only Form Primitive -->
+                  <fieldset style="border:0;margin:0;padding:10px 0 0;border-top:1px solid var(--border-l1);display:grid;gap:8px">
+                    <div class="openui-hint-strip">
+                      <strong style="color:var(--ink-primary);font-size:13px">Form · 本地选项记录</strong>
+                      <span>仅记录本地选择，不筛选其他数据，也不发送</span>
+                    </div>
+                    <div class="oui-controls">
+                      <label class="ctrl-field">
+                        <span class="ctrl-label">对比口径</span>
+                        <select class="ctrl-select" id="localFormSelect">
+                          <option value="">请选择</option>
+                          <option value="日均值" selected>日均值</option>
+                          <option value="周汇总">周汇总</option>
+                          <option value="月度同比">月度同比</option>
+                        </select>
+                      </label>
+                      <label class="ctrl-check checked" id="localFormCheckWrap">
+                        <input type="checkbox" id="localFormCheck" checked />
+                        <span>高亮超限记录</span>
+                      </label>
+                    </div>
+                  </fieldset>
+                </div>
+              </article>
+            </div>
+
+            <div class="sub-label">OpenUI 边界状态（流式生成中 / 未闭合 / 组件参数回退）</div>
+            <div class="oui-state-grid">
+              <div class="oui-state-box" role="status">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>正在生成 OpenUI…</span>
+              </div>
+              <div class="oui-state-box warn" role="status">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2 14.5 13.5h-13Z"/><path d="M8 6v3m0 2.2v.1" stroke-linecap="round"/></svg>
+                <span>这段 OpenUI 内容不完整，无法显示。</span>
+              </div>
+              <div class="oui-state-box err" role="status">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4" stroke-linecap="round"/></svg>
+                <span>无法显示 Metric：组件参数不匹配。</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             6. 混合实景：一轮完整消息经分类器切分后的实际排版节奏
+             ================================================================ -->
+        <section class="spec-section" data-group="flow">
+          <div class="spec-head">
+            <div class="spec-head-left">
+              <h2>6. 混合消息流实景（单轮完整排版）</h2>
+              <span class="spec-kind">Transcript + classifyMessage + classifyMarkdown</span>
+            </div>
+            <span class="spec-desc">验证正文、处理过程、字段卡、数据表、图片画廊与附件混排时的视觉呼吸感</span>
+          </div>
+
+          <div class="chat-stage">
+            <!-- Process Fold -->
+            <div class="bui-process" data-open="false">
+              <button type="button" class="bui-process-head" aria-expanded="false">
+                <svg class="bui-process-arrow" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg>
+                <span class="proc-dot" aria-hidden="true"></span>
+                <span>处理过程 · 已完成 2 步</span>
+              </button>
+              <ol class="bui-process-steps">
+                <li><code>read_metrics</code> <span>已完成</span> <button type="button" class="mini-btn outlined" style="margin-left:auto;height:22px" data-toast="打开 read_metrics 检查">检查</button></li>
+                <li><code>render_chart</code> <span>已完成</span> <button type="button" class="mini-btn outlined" style="margin-left:auto;height:22px" data-toast="打开 render_chart 检查">检查</button></li>
+              </ol>
+            </div>
+
+            <p class="prose">
+              已整理本次基准测试结果。先列出核心环境参数，再附上各指标对比表与导出图表文件：
+            </p>
+
+            <!-- Inline Fields -->
+            <dl class="bui-fields">
+              <div class="bui-field"><dt><span>测试环境</span></dt><dd><code>darwin-arm64</code></dd></div>
+              <div class="bui-field"><dt><span>并发请求</span></dt><dd class="num">64 req/s</dd></div>
+              <div class="bui-field"><dt><span>结论</span></dt><dd>P99 延迟下降 28%</dd></div>
+            </dl>
+
+            <p class="prose">
+              下面是各接口分位耗时明细（未触发外框干扰的紧凑预览，需要全量核对时可点右侧栏展开）：
+            </p>
+
+            <!-- Compact Inline Table -->
+            <article class="bui-card">
+              <header class="bui-card-head">
+                <div class="bui-card-head-left">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--ink-secondary)" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6.5 6v7.5"/></svg>
+                  <span class="bui-card-title">数据表</span>
+                </div>
+                <div class="bui-card-actions">
+                  <button type="button" class="mini-btn" data-toast="点击上方「数据表」卡片可体验真实右侧栏/全屏迁移">右侧栏</button>
+                  <button type="button" class="mini-btn" data-toast="点击上方「数据表」卡片可体验真实右侧栏/全屏迁移">全屏</button>
+                </div>
+              </header>
+              <div class="bui-card-body flush">
+                <div class="bui-table-scroll">
+                  <table class="bui-table">
+                    <thead><tr><th><button type="button">接口 <span class="sort-mark">↕</span></button></th><th class="is-num"><button type="button">P50 (ms) <span class="sort-mark">↕</span></button></th><th class="is-num"><button type="button">P99 (ms) <span class="sort-mark">↓</span></button></th><th class="is-num"><button type="button">变化 <span class="sort-mark">↕</span></button></th></tr></thead>
+                    <tbody>
+                      <tr><td><code>/api/query</code></td><td class="is-num">18.4</td><td class="is-num">64.2</td><td class="is-num" style="color:var(--success);font-weight:600">-28.4%</td></tr>
+                      <tr><td><code>/api/export</code></td><td class="is-num">42.1</td><td class="is-num">148.0</td><td class="is-num" style="color:var(--success);font-weight:600">-19.2%</td></tr>
+                      <tr><td><code>/api/sync</code></td><td class="is-num">9.6</td><td class="is-num">23.5</td><td class="is-num" style="color:var(--ink-secondary)">-2.1%</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="bui-table-bar">
+                  <span class="num">共 3 行</span>
+                  <button type="button" class="mini-btn outlined" data-toast="已复制全部 3 行（TSV）">复制表格</button>
+                </div>
+              </div>
+            </article>
+
+            <!-- Delivered File -->
+            <button type="button" class="bui-file" style="max-width:380px" data-toast="打开文件：bench/latency-report.csv">
+              <span class="file-icon sheet" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M5 2.5h7l4 4V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1Z"/><path d="M12 2.5V7h4M7 11h6M7 14h6"/></svg>
+              </span>
+              <span class="file-body">
+                <span class="file-name">latency-report.csv</span>
+                <span class="file-path">bench/2026-12/latency-report.csv</span>
+              </span>
+              <span class="file-action">打开文件</span>
+            </button>
+
+            <!-- Notice & Copy Action Bar -->
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:2px">
+              <div class="copy-bar">
+                <button type="button" class="mini-btn" data-toast="已复制公开 Markdown 正文">复制</button>
+                <button type="button" class="mini-btn" data-toast="已插入引用">引用</button>
+                <button type="button" class="mini-btn" data-toast="已从此处分叉">从此处分叉</button>
+              </div>
+              <div class="notice-row">
+                <span class="notice-pill">已整理会话上下文</span>
+                <span class="notice-pill error">认证失败，请检查 API 密钥</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- ======================== RIGHT SIDEBAR ======================== -->
+    <aside class="sidebar" id="rightSidebar" aria-label="右侧栏业务视图">
+      <div class="sidebar-inner">
+        <div class="sidebar-bar">
+          <span>右侧栏 · 视图展开</span>
+          <button type="button" class="mini-btn" id="closeSidebarBtn" aria-label="关闭右侧栏">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+        <div class="sidebar-body" id="sidebarMount"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- ======================== FULLSCREEN MODAL ======================== -->
+<div class="fs-backdrop" id="fsBackdrop" role="dialog" aria-modal="true" aria-label="全屏视图">
+  <div class="fs-sheet" id="fsMount"></div>
+</div>
+
+<!-- ======================== IMAGE LIGHTBOX ======================== -->
+<div class="bui-viewer" id="viewer" role="dialog" aria-modal="true" aria-label="图片预览">
+  <div class="viewer-bar">
+    <strong id="viewerTitle" style="font-size:13px;font-weight:600"></strong>
+    <div class="viewer-actions">
+      <button type="button" class="viewer-btn" id="vPrev">上一张</button>
+      <span id="vCount" class="num" style="font-size:12px;color:#b4bfd4;padding:0 4px">1 / 3</span>
+      <button type="button" class="viewer-btn" id="vNext">下一张</button>
+      <button type="button" class="viewer-btn" id="vOut">缩小</button>
+      <button type="button" class="viewer-btn num" id="vReset">100%</button>
+      <button type="button" class="viewer-btn" id="vIn">放大</button>
+      <button type="button" class="viewer-btn" id="vClose">关闭</button>
+    </div>
+  </div>
+  <div class="viewer-stage">
+    <div class="viewer-frame" id="viewerFrame" style="width:720px"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ==========================================================================
+   Toast & Copy Helpers
+   ========================================================================== */
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-toast]');
+  if (t) { showToast(t.dataset.toast); return; }
+  const c = e.target.closest('[data-copy]');
+  if (c) {
+    try { await navigator.clipboard.writeText(c.dataset.copy); showToast(`已复制：${c.dataset.copy}`); }
+    catch { showToast(`值：${c.dataset.copy}`); }
+  }
+});
+
+/* ==========================================================================
+   Topbar: Theme, Viewport, Section Filter, Process Fold
+   ========================================================================== */
+const themeBtn = document.getElementById('themeBtn');
+const themeText = document.getElementById('themeText');
+themeBtn.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  themeBtn.setAttribute('aria-pressed', String(next === 'dark'));
+  themeText.textContent = next === 'dark' ? '浅色' : '深色';
+});
+
+const workspace = document.getElementById('workspace');
+const viewportBtn = document.getElementById('viewportBtn');
+viewportBtn.addEventListener('click', () => {
+  const mobile = workspace.dataset.viewport !== 'mobile';
+  workspace.dataset.viewport = mobile ? 'mobile' : 'desktop';
+  viewportBtn.setAttribute('aria-pressed', String(mobile));
+  if (mobile && expanded.cardId && expanded.position === 'sidebar') returnInline();
+});
+
+document.querySelectorAll('.seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const f = btn.dataset.filter;
+    document.querySelectorAll('.seg-btn').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    document.querySelectorAll('.spec-section').forEach(sec => {
+      sec.hidden = f !== 'all' && sec.dataset.group !== f;
+    });
+    document.getElementById('scrollArea').scrollTop = 0;
+  });
+});
+
+document.querySelectorAll('.bui-process-head').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const box = btn.closest('.bui-process');
+    const open = box.dataset.open !== 'true';
+    box.dataset.open = String(open);
+    btn.setAttribute('aria-expanded', String(open));
+  });
+});
+
+/* ==========================================================================
+   Inline <-> Sidebar <-> Fullscreen Migration (for Table & OpenUI Cards)
+   ========================================================================== */
+const rightSidebar = document.getElementById('rightSidebar');
+const sidebarMount = document.getElementById('sidebarMount');
+const fsBackdrop = document.getElementById('fsBackdrop');
+const fsMount = document.getElementById('fsMount');
+const expanded = { cardId: null, position: 'inline', el: null };
+
+function renderSurfaceButtons(id, pos) {
+  const box = document.querySelector(`[data-surface-actions="${id}"]`);
+  if (!box) return;
+  if (pos === 'inline') {
+    box.innerHTML = `
+      <button type="button" class="mini-btn" data-expand="${id}:sidebar">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.8"/><path d="M10 2.5v11"/></svg>
+        <span>右侧栏</span>
+      </button>
+      <button type="button" class="mini-btn" data-expand="${id}:fullscreen">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10"/></svg>
+        <span>全屏</span>
+      </button>`;
+  } else if (pos === 'sidebar') {
+    box.innerHTML = `
+      <button type="button" class="mini-btn outlined" data-expand="${id}:fullscreen">全屏</button>
+      <button type="button" class="mini-btn outlined" data-collapse="true">收起</button>`;
+  } else {
+    box.innerHTML = `
+      <button type="button" class="mini-btn outlined" data-expand="${id}:sidebar">右侧栏</button>
+      <button type="button" class="mini-btn outlined" data-collapse="true">退出全屏</button>`;
+  }
+}
+
+function returnInline() {
+  if (!expanded.cardId || !expanded.el) return;
+  const { cardId, el } = expanded;
+  const home = document.querySelector(`.card-slot[data-slot="${cardId}"]`);
+  home.innerHTML = '';
+  home.appendChild(el);
+  rightSidebar.classList.remove('open');
+  fsBackdrop.classList.remove('open');
+  expanded.cardId = null; expanded.position = 'inline'; expanded.el = null;
+  renderSurfaceButtons(cardId, 'inline');
+  renderMdTable();
+}
+
+function expandCard(id, pos) {
+  if (expanded.cardId && expanded.cardId !== id) returnInline();
+  const el = expanded.cardId === id ? expanded.el : document.querySelector(`.bui-card[data-card-id="${id}"]`);
+  if (!el) return;
+  const home = document.querySelector(`.card-slot[data-slot="${id}"]`);
+  const title = el.dataset.cardTitle || '视图';
+
+  rightSidebar.classList.remove('open');
+  fsBackdrop.classList.remove('open');
+  if (pos === 'sidebar') { sidebarMount.innerHTML = ''; sidebarMount.appendChild(el); rightSidebar.classList.add('open'); }
+  else { fsMount.innerHTML = ''; fsMount.appendChild(el); fsBackdrop.classList.add('open'); }
+
+  home.innerHTML = `
+    <div class="bui-placeholder">
+      <div class="bui-placeholder-left">
+        <span class="badge badge-accent">${pos === 'fullscreen' ? '全屏查看中' : '右侧栏查看中'}</span>
+        <strong>${title}</strong>
+      </div>
+      <button type="button" class="mini-btn outlined" data-collapse="true">返回原卡片</button>
+    </div>`;
+
+  expanded.cardId = id; expanded.position = pos; expanded.el = el;
+  renderSurfaceButtons(id, pos);
+  renderMdTable();
+}
+
+document.addEventListener('click', (e) => {
+  const exp = e.target.closest('[data-expand]');
+  if (exp) { const [id, pos] = exp.dataset.expand.split(':'); expandCard(id, pos); return; }
+  if (e.target.closest('[data-collapse]') || e.target.id === 'closeSidebarBtn') returnInline();
+});
+fsBackdrop.addEventListener('click', (e) => { if (e.target === fsBackdrop) returnInline(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (viewer.classList.contains('open')) closeViewer();
+    else if (expanded.position === 'fullscreen') returnInline();
+  }
+});
+
+/* ==========================================================================
+   2. Markdown Table (Sortable, Numeric Right-Align, 5/15 Page Size, TSV Copy)
+   ========================================================================== */
+const mdCols = [
+  { name: '区域', num: false },
+  { name: '编号', num: false },
+  { name: '抽检数', num: true },
+  { name: '偏差净值', num: true },
+  { name: '达标率', num: true },
+  { name: '备注', num: false },
+];
+const mdRows = [
+  ['华东', '001', 120, '+0.004', '99.2%', '基准线稳定'],
+  ['华东', '002', 95,  '-0.012', '96.8%', '轻微负偏'],
+  ['华南', '003', 140, '+0.019', '93.5%', '需复检校准'],
+  ['华北', '004', 80,  '+0.002', '99.6%', null],
+  ['西南', '005', 110, '-0.006', '98.1%', '已归档'],
+  ['华东', '006', 105, '+0.008', '97.9%', '夜班抽检'],
+  ['华南', '007', 64,  '-0.018', '92.4%', '待更换夹具'],
+  ['华北', '008', 132, '+0.001', '99.8%', '全检合格'],
+  ['华中', '009', 88,  '+0.005', '98.9%', null],
+  ['西南', '010', 76,  '-0.003', '99.1%', '复核完成'],
+  ['华东', '011', 150, '+0.007', '98.4%', '常规抽检'],
+  ['华南', '012', 92,  '+0.014', '95.6%', '接近上限'],
+];
+const mdState = { col: 3, desc: true, page: 0 };
+
+function parseNum(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v !== 'string') return NaN;
+  const s = v.replaceAll(',', '').trim();
+  return s.endsWith('%') ? parseFloat(s) / 100 : parseFloat(s);
+}
+
+function renderMdTable() {
+  const mount = document.getElementById('mdTableMount');
+  const sorted = mdState.col < 0 ? mdRows : [...mdRows].sort((a, b) => {
+    const av = a[mdState.col], bv = b[mdState.col];
+    if (av === null || av === '') return 1;
+    if (bv === null || bv === '') return -1;
+    const d = mdCols[mdState.col].num ? parseNum(av) - parseNum(bv) : String(av).localeCompare(String(bv), 'zh-CN', { numeric: true });
+    return mdState.desc ? -d : d;
+  });
+  const isInline = expanded.cardId !== 'mdtable';
+  const pageSize = isInline ? 5 : 15;
+  const pageCount = Math.ceil(sorted.length / pageSize);
+  const page = Math.min(mdState.page, pageCount - 1);
+  const slice = sorted.slice(page * pageSize, (page + 1) * pageSize);
+
+  mount.innerHTML = `
+    <div class="bui-table-scroll">
+      <table class="bui-table" aria-label="数据表">
+        <thead>
+          <tr>
+            ${mdCols.map((c, i) => `
+              <th class="${c.num ? 'is-num' : ''}" aria-sort="${mdState.col === i ? (mdState.desc ? 'descending' : 'ascending') : 'none'}">
+                <button type="button" data-md-sort="${i}">
+                  <span>${c.name}</span>
+                  <span class="sort-mark">${mdState.col === i ? (mdState.desc ? '↓' : '↑') : '↕'}</span>
+                </button>
+              </th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${slice.map(r => `<tr>${r.map((v, j) => {
+            if (v === null) return `<td class="${mdCols[j].num ? 'is-num ' : ''}is-null">—</td>`;
+            return `<td class="${mdCols[j].num ? 'is-num' : ''}">${v}</td>`;
+          }).join('')}</tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="bui-table-bar">
+      <div class="bar-group">
+        ${pageCount > 1 ? `
+          <button type="button" class="mini-btn outlined" id="mdPrev" ${page === 0 ? 'disabled' : ''}>上一页</button>
+          <span class="num">第 ${page + 1} / ${pageCount} 页，共 ${sorted.length} 行</span>
+          <button type="button" class="mini-btn outlined" id="mdNext" ${page + 1 >= pageCount ? 'disabled' : ''}>下一页</button>
+        ` : `<span class="num">共 ${sorted.length} 行</span>`}
+      </div>
+      <div class="bar-group">
+        <span id="mdCopyState" role="status"></span>
+        <button type="button" class="mini-btn outlined" id="mdCopyBtn">复制表格</button>
+      </div>
+    </div>`;
+
+  mount.querySelectorAll('[data-md-sort]').forEach(b => {
+    b.onclick = () => {
+      const i = Number(b.dataset.mdSort);
+      if (mdState.col === i) mdState.desc = !mdState.desc;
+      else { mdState.col = i; mdState.desc = false; }
+      mdState.page = 0; renderMdTable();
+    };
+  });
+  document.getElementById('mdPrev')?.addEventListener('click', () => { mdState.page = Math.max(0, page - 1); renderMdTable(); });
+  document.getElementById('mdNext')?.addEventListener('click', () => { mdState.page = Math.min(pageCount - 1, page + 1); renderMdTable(); });
+  document.getElementById('mdCopyBtn').onclick = async () => {
+    const tsv = [mdCols.map(c => c.name).join('\t'), ...sorted.map(r => r.map(v => v ?? '—').join('\t'))].join('\n');
+    try { await navigator.clipboard.writeText(tsv); showToast('已按当前排序复制全部行（TSV）'); }
+    catch { showToast('TSV 已生成'); }
+  };
+}
+
+/* ==========================================================================
+   3. Image Gallery & Lightbox (Offline Clean SVG Sample Images)
+   ========================================================================== */
+const sampleImages = [
+  {
+    title: '会话图片 1 · 响应分布直方图',
+    svg: `<svg viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+      <rect width="640" height="480" fill="#151b26"/>
+      <text x="44" y="54" fill="#eef2f8" font-size="18" font-weight="600" font-family="sans-serif">响应延迟分布（ms）</text>
+      <g stroke="#263146" stroke-width="1"><line x1="44" y1="120" x2="596" y2="120"/><line x1="44" y1="220" x2="596" y2="220"/><line x1="44" y1="320" x2="596" y2="320"/><line x1="44" y1="400" x2="596" y2="400"/></g>
+      <rect x="70" y="250" width="58" height="150" rx="6" fill="#4f86f3"/>
+      <rect x="148" y="150" width="58" height="250" rx="6" fill="#4f86f3"/>
+      <rect x="226" y="110" width="58" height="290" rx="6" fill="#6397f7"/>
+      <rect x="304" y="190" width="58" height="210" rx="6" fill="#4f86f3"/>
+      <rect x="382" y="285" width="58" height="115" rx="6" fill="#eab555"/>
+      <rect x="460" y="340" width="58" height="60" rx="6" fill="#f37079"/>
+      <text x="70" y="432" fill="#8996ad" font-size="13" font-family="monospace">10ms   25ms   50ms   80ms  120ms  200ms+</text>
+    </svg>`
+  },
+  {
+    title: '会话图片 2 · 系统拓扑节点图',
+    svg: `<svg viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+      <rect width="640" height="480" fill="#151b26"/>
+      <text x="44" y="54" fill="#eef2f8" font-size="18" font-weight="600" font-family="sans-serif">消息分类与渲染管线</text>
+      <g stroke="#394b6b" stroke-width="2" fill="none"><path d="M190 240 H265"/><path d="M405 240 C440 240, 440 165, 475 165"/><path d="M405 240 H475"/><path d="M405 240 C440 240, 440 315, 475 315"/></g>
+      <rect x="48" y="206" width="142" height="68" rx="10" fill="#1e2738" stroke="#4f86f3" stroke-width="1.8"/>
+      <text x="119" y="245" fill="#eef2f8" font-size="14" text-anchor="middle" font-family="sans-serif">Markdown 流</text>
+      <rect x="265" y="206" width="140" height="68" rx="10" fill="#1e2738" stroke="#48c98a" stroke-width="1.8"/>
+      <text x="335" y="245" fill="#eef2f8" font-size="14" text-anchor="middle" font-family="sans-serif">Classifier</text>
+      <rect x="475" y="138" width="118" height="54" rx="9" fill="#1e2738" stroke="#394b6b"/>
+      <text x="534" y="170" fill="#cbd5e6" font-size="13" text-anchor="middle" font-family="monospace">fields</text>
+      <rect x="475" y="213" width="118" height="54" rx="9" fill="#1e2738" stroke="#394b6b"/>
+      <text x="534" y="245" fill="#cbd5e6" font-size="13" text-anchor="middle" font-family="monospace">table</text>
+      <rect x="475" y="288" width="118" height="54" rx="9" fill="#1e2738" stroke="#394b6b"/>
+      <text x="534" y="320" fill="#cbd5e6" font-size="13" text-anchor="middle" font-family="monospace">openui</text>
+    </svg>`
+  },
+  {
+    title: '会话图片 3 · 温度采样热区',
+    svg: `<svg viewBox="0 0 640 480" xmlns="http://www.w3.org/2000/svg">
+      <rect width="640" height="480" fill="#151b26"/>
+      <text x="44" y="54" fill="#eef2f8" font-size="18" font-weight="600" font-family="sans-serif">腔体表面热分布采样</text>
+      <rect x="74" y="112" width="492" height="270" rx="16" fill="#1c2536" stroke="#33435e" stroke-width="2"/>
+      <circle cx="200" cy="245" r="76" fill="#48c98a" fill-opacity="0.18" stroke="#48c98a" stroke-width="2"/>
+      <circle cx="345" cy="235" r="64" fill="#ebb555" fill-opacity="0.2" stroke="#ebb555" stroke-width="2"/>
+      <circle cx="468" cy="252" r="56" fill="#f37079" fill-opacity="0.24" stroke="#f37079" stroke-width="2"/>
+      <text x="200" y="250" fill="#48c98a" font-size="15" font-weight="600" text-anchor="middle" font-family="monospace">36.2°C</text>
+      <text x="345" y="240" fill="#ebb555" font-size="15" font-weight="600" text-anchor="middle" font-family="monospace">41.8°C</text>
+      <text x="468" y="257" fill="#f37079" font-size="15" font-weight="600" text-anchor="middle" font-family="monospace">48.5°C</text>
+    </svg>`
+  }
+];
+
+function renderGalleries() {
+  const thumbHtml = (img, i) => `
+    <button type="button" class="bui-thumb" data-open-viewer="${i}" aria-label="放大${img.title}">
+      ${img.svg}
+      <span class="thumb-zoom-pill">放大</span>
+    </button>`;
+  document.getElementById('multiGallery').innerHTML = sampleImages.map(thumbHtml).join('');
+  document.getElementById('singleGallery').innerHTML = thumbHtml(sampleImages[1], 1);
+  document.querySelectorAll('[data-open-viewer]').forEach(btn => {
+    btn.onclick = () => openViewer(Number(btn.dataset.openViewer));
+  });
+}
+
+const viewer = document.getElementById('viewer');
+const vState = { idx: 0, zoom: 100 };
+function syncViewer() {
+  const img = sampleImages[vState.idx];
+  document.getElementById('viewerTitle').textContent = img.title;
+  document.getElementById('vCount').textContent = `${vState.idx + 1} / ${sampleImages.length}`;
+  document.getElementById('vReset').textContent = `${vState.zoom}%`;
+  document.getElementById('vOut').disabled = vState.zoom <= 100;
+  document.getElementById('vIn').disabled = vState.zoom >= 300;
+  const frame = document.getElementById('viewerFrame');
+  frame.innerHTML = img.svg;
+  frame.style.width = `${Math.round(720 * vState.zoom / 100)}px`;
+}
+function openViewer(i) { vState.idx = i; vState.zoom = 100; syncViewer(); viewer.classList.add('open'); }
+function closeViewer() { viewer.classList.remove('open'); }
+document.getElementById('vPrev').onclick = () => { vState.idx = (vState.idx - 1 + sampleImages.length) % sampleImages.length; vState.zoom = 100; syncViewer(); };
+document.getElementById('vNext').onclick = () => { vState.idx = (vState.idx + 1) % sampleImages.length; vState.zoom = 100; syncViewer(); };
+document.getElementById('vOut').onclick = () => { vState.zoom = Math.max(100, vState.zoom - 50); syncViewer(); };
+document.getElementById('vReset').onclick = () => { vState.zoom = 100; syncViewer(); };
+document.getElementById('vIn').onclick = () => { vState.zoom = Math.min(300, vState.zoom + 50); syncViewer(); };
+document.getElementById('vClose').onclick = closeViewer;
+
+/* ==========================================================================
+   5. OpenUI BarChart (Bidirectional Zero-Axis) + LineChart + FilterTable
+   ========================================================================== */
+const barData = [
+  { label: '常规达标', value: 42 },
+  { label: '复检通过', value: 18 },
+  { label: '轻微负偏', value: -9 },
+  { label: '超时',     value: 14 }, // triggers abnormal red ink as in data-cards.tsx
+  { label: '波动回落', value: -16 },
+];
+const barState = { selected: null, showTable: false };
+const abnormalRe = /^(?:异常|告警|故障|超时|逾期|超限|超标|失败|不合格|未通过|高风险)$/i;
+
+function renderBarChart() {
+  const mount = document.getElementById('barChartMount');
+  const vals = barData.map(d => d.value);
+  const min = Math.min(0, ...vals), max = Math.max(0, ...vals), span = max - min || 1;
+  const zeroPct = (-min / span) * 100;
+  const sel = barState.selected;
+
+  mount.innerHTML = `
+    <div class="oui-block-head">
+      <h4>BarChart · 双向零轴条形图（含负值与异常语义色）</h4>
+      <button type="button" class="mini-btn outlined" id="barToggleTbl">${barState.showTable ? '收起数据表' : '查看数据表'}</button>
+    </div>
+    <div class="bd-bars">
+      ${barData.map((d, i) => {
+        const left = ((Math.min(0, d.value) - min) / span) * 100;
+        const width = (Math.abs(d.value) / span) * 100;
+        const cls = abnormalRe.test(d.label) ? 'abn' : d.value < 0 ? 'neg' : '';
+        return `<button type="button" class="bd-bar" data-bar="${i}" aria-pressed="${sel === i}">
+          <span class="bd-bar-label">${d.label}</span>
+          <span class="bd-track" aria-hidden="true">
+            <span class="bd-fill ${cls}" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></span>
+            <span class="bd-zero" style="left:${zeroPct.toFixed(1)}%"></span>
+          </span>
+          <span class="bd-bar-val">${d.value > 0 ? '+' : ''}${d.value}</span>
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="bui-table-bar">
+      <span class="num">${sel !== null ? `${barData[sel].label}：${barData[sel].value}` : `最低 ${Math.min(...vals)} · 最高 ${Math.max(...vals)}`}</span>
+      <span>支持正负双向与异常项语义着色</span>
+    </div>
+    ${barState.showTable ? `
+      <table class="bui-table" style="border-top:1px solid var(--border-l1)">
+        <thead><tr><th><button type="button">项目</button></th><th class="is-num"><button type="button">数值</button></th></tr></thead>
+        <tbody>${barData.map(d => `<tr><td>${d.label}</td><td class="is-num">${d.value}</td></tr>`).join('')}</tbody>
+      </table>` : ''}`;
+
+  mount.querySelectorAll('[data-bar]').forEach(b => {
+    b.onclick = () => { const i = Number(b.dataset.bar); barState.selected = barState.selected === i ? null : i; renderBarChart(); };
+  });
+  document.getElementById('barToggleTbl').onclick = () => { barState.showTable = !barState.showTable; renderBarChart(); };
+}
+
+/* LineChart */
+const lineLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const lineValues = [94.2, 95.8, 96.5, 91.8, 94.6, 97.1, 96.4];
+const lineState = { selected: 3, hover: null, showTable: false };
+
+function renderLineChart() {
+  const mount = document.getElementById('lineChartMount');
+  const active = lineState.hover ?? lineState.selected;
+  const W = 640, H = 168, padL = 38, padR = 16, padT = 14, padB = 24;
+  const min = 90, max = 98, span = max - min;
+  const x = i => padL + i * ((W - padL - padR) / (lineValues.length - 1));
+  const y = v => padT + (1 - (v - min) / span) * (H - padT - padB);
+  const ticks = [90, 92, 94, 96, 98];
+  const pts = lineValues.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const area = `${x(0).toFixed(1)},${(H - padB).toFixed(1)} ${pts} ${x(lineValues.length - 1).toFixed(1)},${(H - padB).toFixed(1)}`;
+
+  mount.innerHTML = `
+    <div class="oui-block-head">
+      <h4>LineChart · 趋势折线图</h4>
+      <div class="bar-group">
+        <button type="button" class="mini-btn outlined" id="lnPrev" ${lineState.selected === 0 ? 'disabled' : ''}>上一点</button>
+        <button type="button" class="mini-btn outlined" id="lnNext" ${lineState.selected === lineValues.length - 1 ? 'disabled' : ''}>下一点</button>
+        <button type="button" class="mini-btn outlined" id="lnToggleTbl">${lineState.showTable ? '收起数据表' : '查看数据表'}</button>
+      </div>
+    </div>
+    <div class="bd-plot-wrap">
+      <svg class="bd-plot" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="lnGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--brand)" stop-opacity="0.16"/>
+            <stop offset="100%" stop-color="var(--brand)" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        ${ticks.map(t => `<line class="bd-grid" x1="${padL}" x2="${W - padR}" y1="${y(t)}" y2="${y(t)}"/><text class="bd-axis" x="${padL - 7}" y="${y(t) + 3.5}" text-anchor="end">${t}%</text>`).join('')}
+        <polygon points="${area}" fill="url(#lnGrad)"/>
+        <polyline class="bd-line" points="${pts}"/>
+        <line class="bd-cross" x1="${x(active)}" x2="${x(active)}" y1="${padT}" y2="${H - padB}"/>
+        ${lineValues.map((v, i) => `
+          <g data-ln-pt="${i}" style="cursor:pointer">
+            <rect x="${x(i) - 32}" y="0" width="64" height="${H}" fill="transparent"/>
+            <circle class="bd-pt ${v < 93 ? 'abn' : ''} ${i === active ? 'active' : ''}" cx="${x(i)}" cy="${y(v)}" r="${i === active ? 5 : 3.5}"/>
+            <text class="bd-axis" x="${x(i)}" y="${H - 5}" text-anchor="middle" style="${i === active ? 'fill:var(--ink-primary);font-weight:600' : ''}">${lineLabels[i]}</text>
+          </g>`).join('')}
+      </svg>
+    </div>
+    <div class="bui-table-bar">
+      <span class="num" style="color:var(--ink-primary);font-weight:600">${lineLabels[active]}：${lineValues[active]}%</span>
+      <span class="num">最低 ${Math.min(...lineValues)}% · 最高 ${Math.max(...lineValues)}%</span>
+    </div>
+    ${lineState.showTable ? `
+      <table class="bui-table" style="border-top:1px solid var(--border-l1)">
+        <thead><tr><th><button type="button">项目</button></th><th class="is-num"><button type="button">数值</button></th></tr></thead>
+        <tbody>${lineLabels.map((l, i) => `<tr style="${i === active ? 'background:var(--brand-soft)' : ''}"><td>${l}</td><td class="is-num">${lineValues[i]}%</td></tr>`).join('')}</tbody>
+      </table>` : ''}`;
+
+  mount.querySelectorAll('[data-ln-pt]').forEach(g => {
+    const idx = Number(g.dataset.lnPt);
+    g.onclick = () => { lineState.selected = idx; lineState.hover = null; renderLineChart(); };
+    g.onpointerenter = () => { lineState.hover = idx; renderLineChart(); };
+  });
+  mount.querySelector('svg').onpointerleave = () => { if (lineState.hover !== null) { lineState.hover = null; renderLineChart(); } };
+  document.getElementById('lnPrev').onclick = () => { lineState.selected = Math.max(0, lineState.selected - 1); renderLineChart(); };
+  document.getElementById('lnNext').onclick = () => { lineState.selected = Math.min(lineValues.length - 1, lineState.selected + 1); renderLineChart(); };
+  document.getElementById('lnToggleTbl').onclick = () => { lineState.showTable = !lineState.showTable; renderLineChart(); };
+}
+
+/* FilterTable */
+const ftRows = [
+  { area: '华东', item: '节点 A', status: '异常', val: 14 },
+  { area: '华南', item: '节点 B', status: '异常', val: 9 },
+  { area: '华东', item: '节点 C', status: '正常', val: 5 },
+  { area: '华北', item: '节点 D', status: '正常', val: 3 },
+  { area: '华南', item: '节点 E', status: '正常', val: 2 },
+];
+const ftState = { area: '', flag: false, selected: null };
+
+function renderFilterTable() {
+  const rows = ftRows.filter(r => (!ftState.area || r.area === ftState.area) && (!ftState.flag || r.status === '异常'));
+  document.getElementById('ftCount').textContent = `符合条件 ${rows.length} 条，共 ${ftRows.length} 条`;
+  document.getElementById('ftCheckWrap').classList.toggle('checked', ftState.flag);
+  document.getElementById('ftReset').style.display = (ftState.area || ftState.flag) ? 'inline-flex' : 'none';
+
+  const tMount = document.getElementById('ftTableMount');
+  const bMount = document.getElementById('ftBarMount');
+  if (!rows.length) {
+    tMount.innerHTML = `<div style="padding:18px;text-align:center;color:var(--ink-secondary);font-size:12.5px">没有符合条件的记录</div>`;
+    bMount.innerHTML = `<div style="padding:18px;text-align:center;color:var(--ink-secondary);font-size:12.5px">暂无数据</div>`;
+    return;
+  }
+  tMount.innerHTML = `
+    <table class="bui-table">
+      <thead><tr><th><button type="button">区域</button></th><th><button type="button">项目</button></th><th><button type="button">状态</button></th><th class="is-num"><button type="button">计数</button></th></tr></thead>
+      <tbody>${rows.map((r, i) => `<tr style="${ftState.selected === i ? 'background:var(--brand-soft)' : ''}">
+        <td>${r.area}</td><td>${r.item}</td>
+        <td>${r.status === '异常' ? '<span class="badge badge-danger">异常</span>' : '<span class="badge badge-success">正常</span>'}</td>
+        <td class="is-num">${r.val}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+  const max = Math.max(1, ...rows.map(r => r.val));
+  bMount.innerHTML = `
+    <div class="oui-block-head"><h4>项目 · 计数</h4></div>
+    <div class="bd-bars">
+      ${rows.map((r, i) => `<button type="button" class="bd-bar" data-ft-bar="${i}" aria-pressed="${ftState.selected === i}">
+        <span class="bd-bar-label">${r.item}</span>
+        <span class="bd-track"><span class="bd-fill ${r.status === '异常' ? 'abn' : ''}" style="left:0;width:${(r.val / max * 100).toFixed(1)}%"></span></span>
+        <span class="bd-bar-val">${r.val}</span>
+      </button>`).join('')}
+    </div>`;
+  bMount.querySelectorAll('[data-ft-bar]').forEach(b => {
+    b.onclick = () => { const i = Number(b.dataset.ftBar); ftState.selected = ftState.selected === i ? null : i; renderFilterTable(); };
+  });
+}
+
+document.getElementById('ftSelect').onchange = e => { ftState.area = e.target.value; ftState.selected = null; renderFilterTable(); };
+document.getElementById('ftCheck').onchange = e => { ftState.flag = e.target.checked; ftState.selected = null; renderFilterTable(); };
+document.getElementById('ftReset').onclick = () => {
+  ftState.area = ''; ftState.flag = false; ftState.selected = null;
+  document.getElementById('ftSelect').value = ''; document.getElementById('ftCheck').checked = false;
+  renderFilterTable();
+};
+document.getElementById('localFormCheck').onchange = e => {
+  document.getElementById('localFormCheckWrap').classList.toggle('checked', e.target.checked);
+};
+
+/* Boot */
+['mdtable', 'openui'].forEach(id => renderSurfaceButtons(id, 'inline'));
+renderMdTable();
+renderGalleries();
+renderBarChart();
+renderLineChart();
+renderFilterTable();
+</script>
+</body>
+</html>

@@ -2,6 +2,10 @@
 
 这些规则适用于本仓库内的所有插件和文档变更。
 
+## Business UI 开发入口
+
+修改 `business-ui/`、任何 `business-ui-*/` 或新增 Business UI 业务包的界面前，必须先读 [视觉规范与验收](business-ui/docs/design-system.md) 和 [组件目录与用法](business-ui/docs/components.md)，对照[原型](business-ui/docs/ui-prototype.html)中对应场景。先说明复用哪个组件，再写代码；基础控件统一使用引擎提供的 Radix 封装；允许定制主题、卡片层级和视觉顺序。交付时列明验证结果及未验证项。
+
 ## 插件目录与说明
 
 1. 每个一级插件目录是独立的 DSH bundle，必须有自己的 `package.json` 和 `README.md`。统一使用大写文件名 `README.md`，确保 Linux 路径和文档链接大小写一致。
