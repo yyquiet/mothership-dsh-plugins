@@ -796,6 +796,7 @@ async function exercise(passwords) {
   await card.getByText(/结果尚未确定/).waitFor();
   await network.detach();
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit').get().n,2);
+  db.prepare('UPDATE accounts SET name=? WHERE id=?').run('陈佳宁','bob');
   await page.reload();
   await link.waitFor({state:'attached'});
   await ticketLayout.waitFor();
@@ -804,6 +805,19 @@ async function exercise(passwords) {
   await card.getByText('操作成功。',{exact:true}).waitFor();
   assert.equal(transfers.length,2);
   assert.equal(db.prepare('SELECT version FROM tickets WHERE id=?').get('TKT-1001').version,3);
+  await choose(card,'[bob] 陈佳宁');
+  await card.locator('textarea').fill('同名人员核对');
+  await click(card,'确认转派');
+  const confirmation = card.locator('[data-business-ui-confirm]');
+  await confirmation.getByText('当前处理人：[alice] 陈佳宁',{exact:true}).waitFor();
+  await confirmation.getByText('接手人：[bob] 陈佳宁',{exact:true}).waitFor();
+  await page.waitForFunction(el => {
+    const {left, top, width, height} = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  }, await button(confirmation,'确认提交').elementHandle());
+  if (process.env.BUI_SHOTS) await confirmation.screenshot({path:join(process.env.BUI_SHOTS,'assignees.png')});
+  await click(confirmation,'取消');
+  assert.equal(transfers.length,2);
   await click(page.locator('[data-business-layout="ticket"]'),'退出业务账号');
   await signedOut();
   assert.equal(await card.getByText('3 号加工中心主轴温升异常').count(),0);
