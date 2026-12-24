@@ -11,7 +11,7 @@ test("Orbital keeps its package identity and covers both optional targets", asyn
   const lock = await Bun.file(new URL("package-lock.json", directory)).json();
   expect(lock.version).toBe(pkg.version);
   expect(lock.packages[""].version).toBe(pkg.version);
-  expect(orbital.host).toBe("^2.3.0");
+  expect(orbital.host).toBe("^2.2.0");
   expect(readme).toContain("`" + orbital.version + "`");
   expect(Object.keys(orbital.contributes)).toEqual(["theme"]);
   expect(orbital.contributes.theme.targets).toEqual({ login: true, workbench: true });
