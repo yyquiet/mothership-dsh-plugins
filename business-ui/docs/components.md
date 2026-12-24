@@ -71,7 +71,7 @@ function Filters({ controls, state, setState }: ViewProps) {
 | 3 图片画廊 | [ImageCard](../src/image-card.tsx) | 真实会话图片才进画廊。单图宽至多 320，多图默认 4:3、间距 8；预留加载与失败位置。灯箱支持缩放、前后切换和 Esc。模型路径不是图片授权。 |
 | 4 文件交付 | [FileCard](../src/file-card.tsx)；交付物贡献使用 `input.FileCard` 和 `input.openFile` | 文件类型图标、名称、可选路径、打开或预览。列表按约 260 宽自适应，间距 8；窄于此值不能溢出。自有业务视图接在原文件入口后，不再造下载卡或丢失原文件。 |
 | 5 OpenUI | [ModelOpenUI](../src/openui-view.tsx) + [单系列图](../src/single-chart.tsx)和[多系列图](../src/multi-series-chart.tsx) | `Metric` 表示关键数值，`Status` 表示状态。`Form` 只做本地选择，联动用同一数据源的 `FilterTable`。图表保留单位、精确值与数据表。流式、未闭合、参数错误按围栏规则降级，绝不赋予业务动作。 |
-| 6 混合实景 | [Transcript](../src/flow.tsx)、[ReplyStatus](../src/reply-status.tsx)、[视图容器](../src/ui.tsx) | 引擎提供默认排列和外框。唯一可信匹配可用专属 `layout` 重排同轮展示，完整呈现 `children` 一次。多来源退回通用布局，不自行拼第二条时间线。 |
+| 6 混合实景 | [Transcript](../src/flow.tsx)、[ReplyStatus](../src/reply-status.tsx)、[视图容器](../src/ui.tsx) | 引擎统一提供回复外框和处理过程。唯一可信匹配可用专属 `layout` 重排卡内展示，完整呈现 `children` 一次。多来源退回通用布局，不自行拼第二条时间线。 |
 
 等待回复时显示 `ReplyStatus`。当前助手开始流式展示正文或图片时收起等待提示；内部推理和隐藏的推荐围栏不算正文。需要用户回答或审批时，优先提示「请在输入区处理请求」。
 

@@ -1,12 +1,14 @@
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { readMessage } from './streams.mjs';
 
 // Local model transport only. DSH owns the real tool execution, history and UI.
 let failedOnce = false;
 export const dashboardSkill = { catalog: false, systemGuidance: false, loaded: false };
 export const suggestionsSkill = { catalog: false, systemGuidance: false, loaded: false };
+export const developmentPrompt = '给班次日报交付文件开发一个可展开的业务卡片插件';
 export let conversationCalls = 0;
 export let submittedReply;
 const suggest = (body, ...labels) => [body, '', '```suggested-replies', JSON.stringify(labels), '```'].join('\n');
@@ -29,7 +31,33 @@ export const model = createServer(async (req, res) => {
     // Exclude background requests such as session titles, which have no agent tools.
     if (names.length) conversationCalls++;
     const results = Array.isArray(last) && last.some(block => block.type === 'tool_result');
-    if (names.length && prompt.includes('demo-suggestions')) {
+    const previous = results && messages.findLast(m => m.role === 'assistant')?.content.find(b => b.type === 'tool_use');
+    if (names.includes('skill') && prompt.includes(developmentPrompt)) {
+      // Simulate selection from the published catalog. DSH performs the actual loads.
+      const catalog = messages.filter(m => m.role === 'user').map(m => JSON.stringify(m.content)).join('\n');
+      const choice = catalog.match(/`([\w-]+)`: [^`\n]*?业务卡片插件[^`\n]*?优先加载/);
+      if (choice) content.push(use('skill',{name:choice[1]}));
+      else content.push(text('Development skill unavailable'));
+    } else if (previous?.name === 'skill' && previous.input.name === 'business-ui-development') {
+      const result = last.find(b => b.type === 'tool_result' && !b.is_error)?.content;
+      const instructions = typeof result === 'string' ? result : result?.map(b => b.text).join('\n');
+      const root = instructions?.match(/Base directory for this skill: ([^\r\n]+)/)?.[1];
+      const template = instructions?.match(/`(skills\/business-ui-development\/template\/)`/)?.[1];
+      if (root && template && names.includes('read')) {
+        for (const path of ['docs/integration.md', 'src/contract.ts', template + 'package.json']) {
+          content.push(use('read',{file_path:join(root,path)}));
+        }
+      } else content.push(text('Skill resources unavailable'));
+    } else if (previous?.name === 'read') {
+      const reads = last.filter(b => b.type === 'tool_result' && !b.is_error).map(b => JSON.stringify(b.content));
+      if (reads.length === 3 && ['业务包接入指南','interface EngineAPI','@local/shift-report'].every(term => reads.some(s => s.includes(term)))) {
+        content.push(text('已读取接入指南、类型和日报卡模板。'));
+      } else content.push(text('Skill resource read failed'));
+    } else if (names.includes('present') && prompt === '交付班次日报') {
+      content.push(use('present',{files:[{path:'shift-report.csv'}]}));
+    } else if (previous?.name === 'present' && previous.input.files[0]?.path === 'shift-report.csv') {
+      content.push(text(last.some(b => b.is_error) ? '交付失败。' : suggest('本班日报已交付。', '对比上个班次')));
+    } else if (names.length && prompt.includes('demo-suggestions')) {
       const instructions = JSON.stringify([system, ...messages.filter(m => m.role === 'system')]);
       suggestionsSkill.systemGuidance = /suggested-replies|对比昨日数据/.test(instructions);
       suggestionsSkill.catalog = messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes('`suggested-replies`'));

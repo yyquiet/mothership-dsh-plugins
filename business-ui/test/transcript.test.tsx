@@ -173,6 +173,19 @@ test('one trusted file wraps a complete reply in event order; conflicting or bro
   assert.doesNotMatch(reply(),/private|sheet/);
 });
 
+test('a failed business layout keeps process, file and answer in one engine reply', () => {
+  const {add,render,contents} = fixture([attachment]);
+  add('tool','tool-call',1,{root:{kind:'tool-result',name:'present',callId:'p',call:{name:'present',argsRaw:'{}'},seq:1,isError:false,content:[]}});
+  add('answer','assistant-step',4,answer('日报已交付'));
+  add('tail','turn-tail',5,{});
+  contents.register({id:'report',kind:'deliverable',match:()=>true,component:()=> <i>日报附件</i>,
+    layout:()=>{throw Error('layout failed');}});
+  const html = render(['tool','answer','tail'].map(ref));
+  assert.equal(html.match(/class="bui-reply"/g)?.length,1);
+  assert.match(html,/class="bui-reply".*处理过程.*日报附件.*日报已交付/s);
+  assert.equal(html.match(/日报附件/g)?.length,1);
+});
+
 test('a visible tail places each file once in source order across standalone events', () => {
   const later = {...attachment, seq:7};
   const {add,render,contents} = fixture([later,attachment,attachment], [{path:attachment.path},{path:'extra.csv'}]);

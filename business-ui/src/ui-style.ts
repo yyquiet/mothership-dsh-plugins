@@ -75,8 +75,9 @@ ${dataCardStyle}
 .bui-process li :is(span,button){flex:none}
 .bui-process li button{margin-inline-start:auto}
 
-/* Only siblings at the message level count, not controls inside a single card. */
-.bui-reply>div:empty{display:none}
+/* Custom layouts can nest or reorder blocks. Only the default layout infers a mixed reply from siblings. */
+.bui-reply>div:empty,.bui-reply [data-chat-flow-kind]:empty{display:none}
+.bui-reply[data-business-layout],
 .bui-reply:has(
   .bui-message-body>[data-business-card]:not(:only-child),
   .bui-message-body>div>[data-business-card]:not(:only-child),

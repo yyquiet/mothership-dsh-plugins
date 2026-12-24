@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { buildDevPackage, clientFiles, watchSources } from '../../scripts/dev-build.mjs';
 import { createInterface } from 'node:readline';
 import { createRequire } from 'node:module';
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTableXlsx } from '../../src/xlsx-export.ts';
-import { conversationCalls, dashboardSkill, model, submittedReply, suggestionsSkill } from './model.mjs';
+import { conversationCalls, dashboardSkill, developmentPrompt, model, submittedReply, suggestionsSkill } from './model.mjs';
 import { checkChartDownload, checkScrollableTable, exerciseCharts, checkDenseLines } from './charts.mjs';
 import { checkControls } from './controls.mjs';
 import { checkActions } from './actions.mjs';
@@ -101,23 +101,28 @@ async function develop() {
   }
 }
 
-function pack() {
-  const filename = run('npm',['pack','--ignore-scripts','--silent','--pack-destination',temp],{cwd:src}).trim();
+function packBundle(name, cwd) {
+  const filename = run('npm',['pack','--ignore-scripts','--silent','--pack-destination',temp],{cwd}).trim();
   const archive = join(temp,filename);
   run('bun',['-e', `import {inspectPluginArchive} from './packages/plugins/src/services/archive.ts';
     import {pluginCompatibility as compatibility} from './packages/dsh-integration/plugin-compatibility.ts';
     await inspectPluginArchive(await Bun.file(process.argv[1]).bytes(), {compatibility, dshVersion:compatibility.dshVersion})`,archive], {cwd:host});
-  mkdirSync(installed,{recursive:true});
-  run('tar',['-xzf',archive,'--strip-components=1','-C',installed]);
-  assert.equal(readJSON(join(installed,'package.json')).name,engine);
+  const dest = join(profile,'node_modules',name);
+  mkdirSync(dest,{recursive:true});
+  run('tar',['-xzf',archive,'--strip-components=1','-C',dest]);
+  assert.equal(readJSON(join(dest,'package.json')).name,name);
+  base.dependencies[name] = `file:${archive}`;
+  console.log('archive OK:',name);
+  return archive;
+}
+
+function pack() {
+  const archive = packBundle(engine,src);
   const notices = readFileSync(join(installed,'THIRD_PARTY_NOTICES.txt'),'utf8');
   for (const pkg of ['fflate', 'micromark', 'mdast-util-from-markdown', '@radix-ui/react-primitive']) {
     assert.ok(notices.includes('\n' + pkg + '@'), `Missing bundled license for ${pkg}`);
   }
-  base.dependencies[engine] = `file:${archive}`;
-  const digest = hash(archive);
-  console.log('archive OK:',engine,digest);
-  return {archive,digest};
+  return {archive,digest:hash(archive)};
 }
 
 async function stop() {
@@ -160,10 +165,7 @@ async function chat(prompt) {
   const input = page.locator('[data-conversation-session] [contenteditable=true]').first();
   await page.getByText(/DeepSeek-V4/).first().waitFor();
   await waitForIdle();
-  await input.click();
-  await input.press('ControlOrMeta+a');
-  await input.press('Backspace');
-  await input.pressSequentially(prompt);
+  await input.fill(prompt);
   await input.getByText(prompt,{exact:true}).first().waitFor();
   await page.getByRole('button',{name:'发送消息',exact:true}).click();
   await input.getByText(prompt,{exact:true}).first().waitFor({state:'hidden'});
@@ -276,6 +278,81 @@ async function checkSuggestions(editor, users, upload) {
     await answer.getByText('已复制',{exact:true}).waitFor();
     assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trim(),'今日共生产 1,260 件，发现 12 件异常，主要集中在晚班焊接工序。');
   }
+}
+
+async function checkReplyFrame(turn, custom) {
+  const frame = turn.locator(':scope > .bui-reply');
+  await frame.getByText('本班日报已交付。',{exact:true}).waitFor();
+  assert.equal(await turn.locator('.bui-reply').count(),1);
+  assert.equal(await frame.locator('.bui-process').count(),1);
+  assert.equal(await frame.locator('[data-business-file]').count(),1);
+  assert.equal(await frame.getByRole('heading',{name:'日报交付'}).count(),custom ? 1 : 0);
+  assert.equal(await frame.locator('[data-business-ui-position=inline]').count(),custom ? 1 : 0);
+  assert.equal(await frame.locator('.bui-assistant-icon:visible').count(),0);
+  assert.equal(await frame.locator('.bui-answer').evaluate(el => getComputedStyle(el).borderTopWidth),'0px');
+  assert.ok(await frame.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return parseFloat(getComputedStyle(el).borderTopWidth) > 0 && el.scrollWidth <= el.clientWidth &&
+      [...el.querySelectorAll('.bui-process,h2,[data-business-file],.bui-card,.bui-answer')].every(child => {
+        const rect = child.getBoundingClientRect();
+        return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left && rect.right <= box.right;
+      });
+  }), 'All reply content must fit inside one visible frame');
+  const group = await expectSuggestions(turn,['对比上个班次']);
+  const box = await frame.boundingBox();
+  assert.ok((await group.boundingBox()).y >= box.y + box.height);
+}
+
+async function checkDevelopment(ws) {
+  pack();
+  const name = '@local/shift-report';
+  const copy = join(ws,'shift-report');
+  cpSync(join(installed,'skills/business-ui-development/template'),copy,{recursive:true});
+  writeFileSync(join(ws,'shift-report.csv'),'班次,产量\n早班,760\n');
+  await boot([engine]);
+  await chat(developmentPrompt);
+  const answer = page.locator('[data-business-assistant]:not([data-streaming])').last();
+  await answer.waitFor();
+  assert.equal((await answer.innerText()).trim(),'已读取接入指南、类型和日报卡模板。');
+  await chat('交付班次日报');
+  const files = page.getByRole('button',{name:/shift-report\.csv.*打开文件/});
+  await files.first().waitFor();
+  await waitForIdle();
+  assert.equal(await button(page,'查看坐标').count(),0);
+  await stop();
+  packBundle(name,copy);
+  await boot([name,engine]);
+  const card = surface('inline').filter({hasText:'班次日报'}).first();
+  await button(card,'查看坐标').waitFor();
+  await page.getByRole('button',{name:/shift-report\.csv.*打开文件/}).waitFor();
+  await page.getByRole('heading',{name:'日报交付'}).waitFor();
+  await checkReplyFrame(page.locator('.bui-turn').last(),true);
+  if (narrow) await button(card,'查看坐标').tap();
+  else await button(card,'查看坐标').press('Enter');
+  const coords = /^交付坐标：\d+:\d+$/;
+  await card.getByText(coords).waitFor();
+  const area = await expandCard(card);
+  await area.getByText(coords).waitFor();
+  if (!narrow) {
+    await click(area,'全屏');
+    await surface('fullscreen').getByText(coords).waitFor();
+  }
+  await returnToCard(card);
+  await card.getByText(coords).waitFor();
+  await chat('交付班次日报');
+  await button(page,'查看坐标').waitFor();
+  assert.equal(await button(page,'收起坐标').count(),1);
+  assert.equal(await page.getByRole('button',{name:/shift-report\.csv.*打开文件/}).count(),2);
+  const latest = page.locator('.bui-turn').last();
+  await checkReplyFrame(latest,true);
+  if (process.env.BUI_SHOTS) await latest.screenshot({path:join(process.env.BUI_SHOTS,'development.png')});
+  await stop();
+  await boot([engine]);
+  await page.getByRole('button',{name:/shift-report\.csv.*打开文件/}).nth(1).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'日报交付'}).count(),0);
+  await checkReplyFrame(page.locator('.bui-turn').last(),false);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: installed skill resources, standalone card, independent deliveries and fallback');
 }
 
 async function exercise(originalWorkbook) {
@@ -816,6 +893,7 @@ try {
     ...(narrow && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
   await browser.route('**/*',route=>new URL(route.request().url()).origin===app?route.continue():route.abort());
   if (dev) await develop();
+  else if (process.argv.includes('--development')) await checkDevelopment(ws);
   else {
     await checkControls(browser);
     await checkActions(browser);

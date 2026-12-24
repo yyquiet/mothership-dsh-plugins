@@ -247,11 +247,14 @@ const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment
   const replies: ReactNode[] = [];
   let groupKey = 'initial';
   let steps: Map<string, Step> | undefined;
-  function flushReply() {
+  function flushReply(owner?: ContentDefinition) {
     if (steps || body.length) {
-      replies.push(<div className="bui-reply" key={groupKey}>
+      const Layout = owner?.layout;
+      replies.push(<div className="bui-reply" key={groupKey} data-business-layout={Layout ? owner.id : undefined}>
         {steps && <Process steps={steps} inspect={ctx.inspectCall}/>}
-        {body}
+        {Layout ? <Boundary key={owner.id} fallback={body}>
+          <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
+        </Boundary> : body}
       </div>);
     }
     steps = undefined;
@@ -332,8 +335,8 @@ const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment
     }
     if (group.length) body.push(<div className="bui-files" key="produced">{group}</div>);
   }
-  const Layout = !range && !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0].layout : undefined;
-  if (!Layout) flushReply();
+  const owner = !range && !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0] : undefined;
+  flushReply(owner);
   const showSuggestions = suggestions && tail && assistant && segment.outcome === 'ended' && !!parsed?.suggestions.length &&
     (matches.length > 0 || !!deliveries?.presented?.length || !!deliveries?.produced?.length ||
       parsed.blocks.some(b => b.kind === 'text' ? b.text?.trim() : b.kind === 'image' && b.attachment));
@@ -343,10 +346,7 @@ const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment
   return <section data-business-turn={segment.turn ?? 'notice'} className="bui-turn" data-chat-turn={segment.turn}
     data-chat-anchor-key={anchor} data-chat-node-key={anchor} data-chat-paging-anchor={anchor ? '' : undefined}>
     {head}
-    {Layout && steps && <Process steps={steps} inspect={ctx.inspectCall}/>}
-    {Layout ? <Boundary key={matches[0].id} fallback={body}>
-      <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
-    </Boundary> : replies}
+    {replies}
     {segment.outcome && outcome && <NoticePill error={reason === 'error'}>{outcome}</NoticePill>}
     {showSuggestions && <Suggestions session={suggestions} tail={tail} assistant={assistant} labels={parsed.suggestions}/>}
   </section>;
