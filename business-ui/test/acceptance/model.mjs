@@ -25,7 +25,7 @@ export const model = createServer(async (req, res) => {
     if (names.includes('subagent') && prompt.trim() === 'demo-split') {
       content.push(use('subagent',{description:'核对会话分屏', name:'reader', prompt:'child-reply'}));
     } else if (names.length && prompt.includes('child-reply')) {
-      content.push(text('```openui\nroot = Text("独立的子会话正文")\n```'));
+      content.push(text('```openui\nroot = Form("独立的子会话正文", [Checkbox("子会话选择")])\n```'));
     } else if (names.length && prompt.includes('demo-question')) {
       content.push(use('ask_user_question',{questions:[{id:'scope',question:'选择核对范围',options:[{label:'仅本批次'},{label:'全部批次'}]}]}));
     } else if (names.length && prompt.includes('demo-approval')) {
@@ -59,7 +59,8 @@ export const model = createServer(async (req, res) => {
       ].join('\n')));
     } else if (prompt.includes('demo-nested') && names.length) {
       content.push(text(['[前文][ref]', '', '10. 步骤', '    ```openui', '    root = Text("嵌套卡片")',
-        '    ```', '    **继续操作**', '', '> [ref]: https://example.org/ref', '', '[后文][ref]'].join('\n')));
+        '    ```', '    **继续操作**', '', '> [ref]: https://example.org/ref', '', '[后文][ref] 备注[^a]', '',
+        '[^a]: 补充说明', '', '    ```openui', '    root = Text("脚注卡片")', '    ```'].join('\n')));
     } else if (prompt.includes('demo-dense') && names.length) {
       const counts = Array.from({length:40}, (_, i) => i + 1);
       const categories = counts.map(i => 'D' + i);

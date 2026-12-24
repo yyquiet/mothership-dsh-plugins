@@ -200,7 +200,7 @@ async function returnToCard(card, desktopPosition = 'sidebar') {
   }
 }
 
-async function exercise() {
+async function exercise(originalWorkbook) {
   const {archive,digest} = pack();
   await boot([]);
   await chat('plain-markdown');
@@ -507,6 +507,7 @@ async function exercise() {
   const item = nested.locator('ol[start="10"] li');
   await item.locator('[data-business-card=openui]').filter({hasText:'嵌套卡片'}).waitFor();
   await item.locator('strong').filter({hasText:'继续操作'}).waitFor();
+  await nested.locator('[data-business-card=openui]').filter({hasText:'脚注卡片'}).waitFor();
   assert.deepEqual(await nested.locator('a[href="https://example.org/ref"]').allTextContents(),['前文','后文']);
   assert.doesNotMatch(await nested.innerText(), /root =/);
   await chat('demo-files');
@@ -545,6 +546,13 @@ async function exercise() {
     await excel.getByText(text,{exact:true}).first().waitFor();
   }
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'original.png')});
+  if (!narrow) {
+    await page.locator('[data-textpreview-path]').filter({hasText:'summary.xlsx'}).click({button:'right'});
+    const [download] = await Promise.all([page.waitForEvent('download'),page.getByText('下载',{exact:true}).click()]);
+    assert.equal(download.suggestedFilename(),'summary.xlsx');
+    assert.ok(readFileSync(await download.path()).equals(originalWorkbook),'Native download must preserve the original workbook bytes');
+    console.log('Excel: native preview context menu downloaded the byte-identical original');
+  }
   await page.locator('[data-sidebar-right-panel] [data-dockkit-tab-close]:visible').click();
   await page.locator('[data-excel-preview]').waitFor({state:'detached'});
   console.log('Flow: two tool calls, file cards and native Excel preview OK');
@@ -628,6 +636,9 @@ async function exercise() {
     assert.ok(Math.abs((await middle.boundingBox()).y - prior) < 10, 'stream must not steal scroll');
     await page.getByRole('button',{name:'停止生成'}).first().click();
     await page.locator('.bui-progress').waitFor({state:'hidden'});
+    await chat('demo-ui');
+    const mainToggle = page.getByRole('checkbox',{name:'Local toggle'}).first();
+    await mainToggle.check();
     await chat('demo-split');
     await page.locator('.bui-turn').filter({hasText:'demo-split'}).locator('[data-business-assistant]:not([data-streaming])').first().waitFor();
     await page.locator('.bui-progress').waitFor({state:'hidden'});
@@ -640,12 +651,28 @@ async function exercise() {
     const side = page.locator('[data-sidebar-chat]');
     await side.locator('[data-slot="conversation.chat.node"]').first().waitFor({state:'attached'});
     await mode().first().click();
-    await side.getByText('独立的子会话正文',{exact:true}).waitFor();
+    const childCard = side.locator('[data-business-ui-position=inline]').filter({hasText:'独立的子会话正文'});
+    const childToggle = childCard.getByRole('checkbox',{name:'子会话选择'});
+    await childToggle.waitFor();
+    assert.equal(await childToggle.isChecked(),false);
+    assert.equal(await mainToggle.isChecked(),true);
+    assert.equal(await button(childCard,'在右侧栏打开').count(),0);
+    await childToggle.check();
+    await mainToggle.uncheck();
+    const fullChild = await expandCard(childCard,'fullscreen');
+    assert.equal(await fullChild.getByRole('checkbox',{name:'子会话选择'}).isChecked(),true);
+    await returnToCard(childCard,'fullscreen');
+    await waitForFocus(button(childCard,'全屏'));
+    assert.equal(await childToggle.isChecked(),true);
+    assert.equal(await mainToggle.isChecked(),false);
+    if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'split.png')});
     await mode().first().click();
     await side.locator('[data-slot="conversation.chat.node"]').first().waitFor({state:'attached'});
     assert.equal(await page.locator('[data-business-assistant]').count(),0);
     await mode().first().click();
-    await side.getByText('独立的子会话正文',{exact:true}).waitFor();
+    await childToggle.waitFor();
+    assert.equal(await childToggle.isChecked(),true);
+    assert.equal(await mainToggle.isChecked(),false);
     assert.equal(await side.locator('[data-business-assistant]').getByRole('button',{name:'复制',exact:true}).count(),0);
     await page.locator('[data-business-user]').filter({hasText:'demo-split'}).first().waitFor();
     console.log('Flow: split-session switch and reading during generation OK');
@@ -670,7 +697,8 @@ try {
   const sheetXml = strFromU8(legacy[sheetPath]).replace(/<sheetFormatPr\b[^>]*\/>/, '');
   assert.doesNotMatch(sheetXml, /defaultRowHeight/);
   legacy[sheetPath] = strToU8(sheetXml);
-  writeFileSync(join(ws,'summary.xlsx'),zipSync(legacy));
+  const originalWorkbook = zipSync(legacy);
+  writeFileSync(join(ws,'summary.xlsx'),originalWorkbook);
   writeFileSync(join(ws,'report.txt'),'已完成 12 件，待复核 3 件。\n');
   const chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
     '--no-proxy-server','--host-resolver-rules=MAP workbench.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
@@ -685,7 +713,7 @@ try {
     await checkPrototype(browser);
     await checkImageCard(browser);
     await checkTranscript(browser);
-    await exercise();
+    await exercise(originalWorkbook);
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated Business UI acceptance');
   }
