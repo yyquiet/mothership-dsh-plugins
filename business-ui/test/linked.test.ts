@@ -77,6 +77,100 @@ for (const crash of [false,true]) test(`linked client preserves shared store and
   assert.equal(readFileSync(chunk,'utf8'),'original chunk');
 });
 
+for (const timing of ['before-claim','after-claim','crash-after-install']) test(`publication preserves a concurrent installation: ${timing}`,async t=>{
+  const {entry,store,journal,child,exit,run} = fixture(t,`
+    fs.renameSync = (from,to)=>{
+      // Never inject the install during the subsequent shutdown restore.
+      if (basename(from)!=='client.js' || fs.readFileSync(from,'utf8')!=='original') return renameSync(from,to);
+      const install = ()=>{
+        writeFileSync(from+'.upgrade','upgraded');
+        renameSync(from+'.upgrade',from);
+      };
+      if ('${timing}'!=='after-claim') install();
+      renameSync(from,to);
+      if ('${timing}'==='crash-after-install') crash();
+      if ('${timing}'==='after-claim') install();
+    };`);
+  child.stdin.end(JSON.stringify(build)+'\n');
+  const [code,signal] = await exit;
+  if (timing==='crash-after-install') assert.equal(signal,'SIGKILL');
+  else {
+    assert.equal(code,1);
+    assert.equal(readFileSync(entry,'utf8'),'upgraded');
+  }
+  assert.match(run('restore').stderr,/停止覆盖/);
+  assert.equal(readFileSync(entry,'utf8'),'upgraded');
+  assert.equal(readFileSync(store,'utf8'),'original');
+  assert.ok(existsSync(journal));
+});
+
+test('a conflicting chunk cannot strand an installer entry claimed during a later publish',async t=>{
+  const {entry,chunk,child,exit,start,run} = fixture(t,`
+    fs.renameSync = (from,to)=>{
+      if (basename(from)!=='client.js' || fs.readFileSync(from,'utf8')!=='new entry') return renameSync(from,to);
+      for (const file of ['client.openui.js','client.js']) {
+        writeFileSync(file+'.upgrade','installed '+file);
+        renameSync(file+'.upgrade',file);
+      }
+      renameSync(from,to);
+      crash();
+    };`);
+  await start();
+  child.stdin.end(JSON.stringify({...build,files:[['client.openui.js','second chunk'],['client.js','second entry']]})+'\n');
+  assert.equal((await exit)[1],'SIGKILL');
+  assert.equal(existsSync(entry),false);
+  assert.match(run('restore').stderr,/停止覆盖/);
+  assert.equal(readFileSync(entry,'utf8'),'installed client.js');
+  assert.equal(readFileSync(chunk,'utf8'),'installed client.openui.js');
+  rmSync(entry);
+  assert.equal(run('restore').status,1);
+  assert.equal(existsSync(entry),false);
+});
+
+for (const timing of ['before','after','both']) test(`superseded claims never resurrect removed chunks: ${timing}`,async t=>{
+  const {chunk,child,exit,start,run,backup} = fixture(t,`
+    fs.renameSync = (from,to)=>{
+      if (basename(from)!=='client.openui.js' || fs.readFileSync(from,'utf8')!=='new chunk') return renameSync(from,to);
+      const install = value=>{
+        writeFileSync(from+'.upgrade',value);
+        renameSync(from+'.upgrade',from);
+      };
+      if ('${timing}'!=='after') install('${timing}'==='both'?'intervening chunk':'installed chunk');
+      renameSync(from,to);
+      if ('${timing}'!=='before') install('installed chunk');
+    };`);
+  await start();
+  child.stdin.end(JSON.stringify({...build,files:[['client.openui.js','second chunk'],['client.js','second entry']]})+'\n');
+  assert.equal((await exit)[0],1);
+  assert.equal(readFileSync(chunk,'utf8'),'installed chunk');
+  if (timing==='both') assert.equal(readFileSync(join(backup,'0.previous.conflict'),'utf8'),'intervening chunk');
+  rmSync(chunk);
+  assert.equal(run('restore').status,1);
+  assert.equal(existsSync(chunk),false);
+});
+
+for (const timing of ['after-claim','after-link']) test(`restore resumes an interrupted publication with a late chunk: ${timing}`,async t=>{
+  const {entry,chunk,store,child,exit,start,run} = fixture(t,`
+    fs.renameSync = (from,to)=>{
+      renameSync(from,to);
+      if ('${timing}'==='after-claim' && basename(from)==='client.openui.js') crash();
+    };
+    fs.linkSync = (from,to)=>{
+      linkSync(from,to);
+      if ('${timing}'==='after-link' && basename(to)==='client.openui.js') crash();
+    };`);
+  const originalChunk = statSync(chunk).ino;
+  await start({...build,files:[['client.js','first entry']]});
+  child.stdin.end(JSON.stringify(build)+'\n');
+  assert.equal((await exit)[1],'SIGKILL');
+  if (timing==='after-claim') assert.equal(existsSync(chunk),false);
+  else assert.equal(readFileSync(chunk,'utf8'),'new chunk');
+  assert.equal(readFileSync(entry,'utf8'),'first entry');
+  assert.equal(run('restore').status,0);
+  assert.equal(statSync(chunk).ino,originalChunk);
+  assert.equal(statSync(entry).ino,statSync(store).ino);
+});
+
 test('linked shutdown does not overwrite a concurrent installation',async t=>{
   const {entry,child,exit,start,run} = fixture(t);
   await start();
@@ -155,6 +249,9 @@ for (const race of ['before','after','crash']) test(`restore never clobbers an i
     assert.equal(result.status,1);
     assert.match(run('restore').stderr,/停止覆盖/);
     assert.equal(readFileSync(entry,'utf8'),'upgraded');
+    rmSync(entry);
+    assert.equal(run('restore').status,1);
+    assert.equal(existsSync(entry),false);
   }
 });
 test('restore does not revive a removed chunk during a failed preflight',async t=>{
