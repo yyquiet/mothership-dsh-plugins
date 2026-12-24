@@ -6,7 +6,7 @@ const plain = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 
 const fieldName = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(v) && !blocked.has(v)
 const pathName = (v: unknown): v is string => typeof v === 'string' && v.length <= 320 && v.split('.').every(fieldName)
 const exact = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).every(k => keys.includes(k))
-const optionalLabel = (v: unknown) => v === undefined || typeof v === 'string' && v.length <= 300
+const label = (v: unknown, max = 300): v is string => typeof v === 'string' && v.length <= max && !!v.trim()
 
 // Additional adapter bounds only. The engine matches paths and actions against
 // the *registered view* before this configuration can ever reach the adapter.
@@ -16,7 +16,7 @@ export function validateTrustedConfiguration(value: unknown): value is Configura
     !Array.isArray(value.fields) || value.fields.length > 32 || !Array.isArray(value.actions) || value.actions.length > 8) return false
   const usedFields = new Set<string>()
   for (const f of value.fields) {
-    if (!plain(f) || !optionalLabel(f.label)) return false
+    if (!plain(f) || f.label !== undefined && !label(f.label)) return false
     if (f.component === 'Text') {
       if (!exact(f, ['component', 'bind', 'label']) || !pathName(f.bind)) return false
       continue
@@ -30,7 +30,7 @@ export function validateTrustedConfiguration(value: unknown): value is Configura
   const actions = new Set<string>()
   for (const a of value.actions) {
     if (!plain(a) || !exact(a, ['action', 'label']) || typeof a.action !== 'string' || !a.action || a.action.length > 160 ||
-      blocked.has(a.action) || actions.has(a.action) || typeof a.label !== 'string' || !a.label || a.label.length > 300) return false
+      blocked.has(a.action) || actions.has(a.action) || !label(a.label)) return false
     actions.add(a.action)
   }
   return true
@@ -66,7 +66,7 @@ export function resolveTrustedFields(config: Configuration, data: Data): Resolve
       const options: Option[] = [], seen = new Set<string>()
       for (const option of raw) {
         if (!plain(option) || typeof option.value !== 'string' || !option.value || option.value.length > 1_000 || seen.has(option.value) ||
-          typeof option.label !== 'string' || option.label.length > 1_000) return null
+          !label(option.label, 1_000)) return null
         seen.add(option.value)
         options.push({ value: option.value, label: option.label })
       }

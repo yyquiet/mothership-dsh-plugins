@@ -41,6 +41,18 @@ test('malformed children stay local; metrics and status have text and historical
   assert.doesNotMatch(html, /private marker|ignored|秘密/)
 })
 
+test('blank model labels fall back locally instead of rendering unnamed controls', () => {
+  for (const label of ['', ' \t\n　']) {
+    const literal = JSON.stringify(label)
+    const result = parseModelOpenUI(`root = Form("选项", [Select(${literal}, ["地区"]), Checkbox(${literal}), Checkbox("归档")])`)
+    if (!result.ok) assert.fail(result.reason)
+    const html = renderToStaticMarkup(<ModelOpenUI controls={controls} reference={{ root: result.root, streaming: false }} state={{}} setState={inert} />)
+    assert.match(html, /无法显示 Select.*无法显示 Checkbox.*归档/)
+    assert.doesNotMatch(html, /role="combobox"/)
+    assert.equal(html.match(/role="checkbox"/g)?.length, 1)
+  }
+})
+
 test('FilterTable scopes both predicates to its rows and shares state across surfaces, independent of Form', () => {
   const parsed = parseModelOpenUI(`root = Stack([Form("偏好", [Select("区域", ["南", "北"]), Checkbox("异常")]),
     FilterTable("库存", ["产品", "数量", "状态", "区域"], [["书", 3, "正常", "北"], ["纸", -1, "异常", "北"], ["笔", 9, "正常", "南"]], "区域", "状态", "异常", "产品", "数量")])`)

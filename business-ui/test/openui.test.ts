@@ -198,6 +198,16 @@ test('trusted template resolves only explicit paths and validates required field
   assert.equal(resolveTrustedFields(reordered, snapshot)?.[0].component, 'Textarea')
 })
 
+test('trusted fields may omit labels but explicit field, action and option labels must be readable', () => {
+  const implicit: Configuration = { ...config, fields: [{ component: 'Text', bind: 'ticket.currentAssignee' }, ...config.fields.slice(1)] }
+  assert.deepEqual(resolveTrustedFields(implicit, snapshot)?.map(f => f.label), ['currentAssignee', 'assigneeId', 'reason'])
+  for (const label of ['', ' \t\n　']) {
+    for (const field of config.fields) assert.equal(validateTrustedConfiguration({ ...config, fields: [{ ...field, label }] }), false)
+    assert.equal(validateTrustedConfiguration({ ...config, actions: [{ action: 'ticket.transfer', label }] }), false)
+    assert.equal(resolveTrustedFields(config, { ticket: { currentAssignee: 'A', availableAssignees: [{ value: 'b', label }] } }), null)
+  }
+})
+
 test('trusted configuration cannot include script, dynamic path, request URL, or prototype traversal', () => {
   for (const bad of [
     { ...config, renderer: 'native' }, { ...config, schemaVersion: '2.0' },

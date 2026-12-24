@@ -236,8 +236,8 @@ function createValidator() {
       case 'Form': return children(p.fields, true) && text(p.title)
       case 'Select':
         if (size(p.options) > lim.options) reject('选择选项超过限制')
-        return text(p.label) && Array.isArray(p.options) && p.options.length > 0 && p.options.every(label) && new Set(p.options).size === p.options.length
-      case 'Checkbox': return text(p.label)
+        return label(p.label) && Array.isArray(p.options) && p.options.length > 0 && p.options.every(label) && new Set(p.options).size === p.options.length
+      case 'Checkbox': return label(p.label)
     }
   }
 }
