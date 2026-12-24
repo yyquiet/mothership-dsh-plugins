@@ -1,3 +1,8 @@
+// Theme copy can change while the active language stays the same.
+export function localeRevision({ active, revision = 0 }) {
+  return `${active}:${revision}`
+}
+
 export const zh = {
   general: '通用助手', assistant: '助手',
   welcome: '欢迎登舰，{name}', hello: '欢迎登舰', home: '返回控制台',

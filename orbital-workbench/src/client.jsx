@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from 'react'
-import { zh, en } from './locale'
+import { zh, en, localeRevision } from './locale'
 import { Icon, MothershipMark, Wing } from './icons'
 import { alignDockHeader } from './header'
 import { Fleet } from './fleet'
@@ -56,7 +56,7 @@ export function apply(ctx) {
   })
   const subscribeLocale = listener => ctx.locale.subscribe(listener)
   function usePresentation() {
-    useSyncExternalStore(subscribeLocale, () => ctx.locale.getSnapshot().active)
+    useSyncExternalStore(subscribeLocale, () => localeRevision(ctx.locale.getSnapshot()))
     return useSyncExternalStore(subscribe, snapshot)
   }
   function Tools({ hero }) {

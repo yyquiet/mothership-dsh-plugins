@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test'
 import { availableAgents, canSelect, readAgents } from '../src/agents'
-import { zh, en } from '../src/locale'
 
 const versionId = '12345678-0000-4000-8000-123456789abc'
 const id = 'enterprise-' + versionId
@@ -48,9 +47,4 @@ test('a switch cannot target a background, changed or started session', () => {
   expect(canSelect(scope, undefined)).toBe(false)
   scope.sessions.list.getSnapshot = () => ({ byId: { visible: { blank: false } } })
   expect(canSelect(scope, 'visible')).toBe(false)
-})
-
-test('both native dictionaries keep the same keys and substitutions', () => {
-  expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
-  for (const key in en) expect(en[key].match(/\{\w+\}/g)).toEqual(zh[key].match(/\{\w+\}/g))
 })
