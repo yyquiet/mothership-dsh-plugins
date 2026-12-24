@@ -251,6 +251,20 @@ test('a successful host preview releases fullscreen without reloading, restoring
   assert.equal(s.loads, 1);
 });
 
+test('opening a child tab during a host handoff still uncovers the new tab',async()=>{
+  const s = setup(); const {inst} = initialize(s); await loaded(inst);
+  s.engine.expand(inst,'fullscreen');
+  const handoff = s.engine.bindHostHandoff(inst,()=>inst.active && inst.position==='fullscreen');
+  const opened = await handoff(()=>{
+    s.engine.setSession('session-a',new Set(['child']));
+    return true;
+  });
+  assert.equal(opened,true);
+  assert.equal(inst.position,'inline');
+  assert.equal(s.engine.expanded,null);
+  assert.equal(inst.snapshot?.data.current,'A');
+});
+
 test('a stale host preview cannot open over a new view or collapse its replacement', async () => {
   const s = setup(); const {reg, inst} = initialize(s);
   const other = s.engine.acquire(reg, source('two'))!; await loaded(inst,other);
@@ -486,6 +500,71 @@ for (const timing of ['confirm','background','foreground']) test(`an older login
   assert.equal(other.hasUncertainOperation,true);
 });
 
+test('a view with actions admits data-only snapshots only for read-only sources', async () => {
+  const s = setup();
+  let response: Snapshot = {data:{current:'只读明细'}};
+  s.def.load = async () => response;
+  const {reg,inst} = initialize(s);
+  const implicit = source('implicit');
+  delete implicit.writable;
+  const cards = [implicit, {...source('explicit'),writable:false}].map(raw => s.engine.acquire(reg,raw)!);
+  await loaded(inst,...cards);
+  assert.equal(inst.status,'error');
+  assert.equal(inst.snapshot,null);
+  for (const card of cards) {
+    assert.equal(card.status,'ready');
+    assert.equal(card.snapshot?.data.current,'只读明细');
+    card.setField('reason','unexpected');
+    card.requestAction('change');
+    await card.recover();
+    assert.equal(card.pending,null);
+    assert.deepEqual(card.draft,{});
+    assert.equal(card.writable,false);
+  }
+  assert.equal(s.recovered,0);
+  const bound = s.engine.acquire(reg,{...implicit,context:{...implicit.context,accountId:'expected'}})!;
+  await loaded(bound);
+  for (const invalid of [{expiresAt:100000},{identity:{accountId:'other',customerId:'c'}},{allowedActions:['unknown']}]) {
+    response = {data:{current:'不可见'},...invalid};
+    await bound.refresh();
+    assert.equal(bound.snapshot,null);
+    assert.equal(bound.status,'error');
+  }
+});
+
+test('closing a split child revokes its view but not the parent or another child', async () => {
+  const s = setup();
+  const {reg,inst} = initialize(s);
+  await loaded(inst);
+  const pending = edit(inst);
+  const {engine} = s;
+  engine.setSession('session-a',new Set(['child','other']));
+  const child = source('one','child');
+  assert.equal(engine.acquire(reg,child),null);
+  const card = engine.acquire(reg,{...child,writable:false})!;
+  const sibling = engine.acquire(reg,{...source('one','other'),writable:false})!;
+  await loaded(card,sibling);
+  card.setState({filter:'A'});
+  sibling.setState({filter:'B'});
+  card.requestAction('change');
+  assert.equal(card.pending,null);
+  assert.equal(engine.expand(card,'sidebar'),false);
+  assert.equal(engine.expand(card,'fullscreen'),true);
+  assert.deepEqual(card.state,{filter:'A'});
+  assert.deepEqual(inst.state,{});
+  engine.setSession('session-a',new Set(['other']));
+  assert.equal(engine.expanded,null);
+  assert.equal(card.snapshot,null);
+  assert.equal(engine.acquire(reg,{...child,writable:false}),null);
+  assert.deepEqual(sibling.state,{filter:'B'});
+  assert.equal(inst.pending,pending);
+  engine.setSession('other');
+  assert.equal(sibling.active,false);
+  assert.equal(sibling.snapshot,null);
+  await inst.confirm(pending);
+  assert.equal(s.submissions,0);
+});
+
 test('an authorized read-only source does not require receipt storage', async () => {
   const s = setup();
   s.storage.getItem = () => { throw Error('offline'); };
@@ -718,6 +797,8 @@ test('strict low-code binding, required and option validation, adapter removal a
   assert.equal(validateConfiguration(def),true);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,fields:[{component:'Text',bind:'__proto__'}]}}),false);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,actions:[{action:'missing',label:'X'}]}}),false);
+  assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,actions:[{action:'change',label:'  '}]}}),false);
+  assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,fields:[{component:'Input',field:'reason',label:''}]}}),false);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,fields:[{component:'Text',bind:'secret'}]}}),false);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,fields:[{component:'Script'} as never]}}),false);
   assert.equal(validateConfiguration({...def,configuration:{...def.configuration!,url:'https://invalid'} as never}),false);

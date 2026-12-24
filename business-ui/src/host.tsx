@@ -3,7 +3,7 @@ import React from 'react';
 import { Engine } from './core';
 import { controls } from './controls';
 import type { Instance, StorageFace } from './core';
-import { createAPI, Fullscreen, installStyle, Sidebar } from './ui';
+import { createAPI, Fullscreen, installStyle, Sidebar, TranscriptSession } from './ui';
 import type { BusinessControls, EngineAPI, ViewDefinition, ViewHandle } from './contract';
 import { Contents } from './contents';
 import { installSpreadsheetPreview } from './spreadsheet-preview';
@@ -120,7 +120,19 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     finally { moving = false; }
   };
   engine.host = { openSidebar, closeSidebar };
-  const syncSession = () => engine.setSession(right.mounted.getSnapshot());
+  const syncSession = () => {
+    const main = right.mounted.getSnapshot();
+    const children = new Set<string>();
+    // rc.5 inventories saved layouts too. Only tabs owned by the current main
+    // session can admit another transcript; a card's own context cannot do so.
+    if (main) for (const tab of right.openTabs.getSnapshot()) {
+      if (tab.sessionId !== main || tab.kind !== 'subagentchat') continue;
+      const match = /^dsh-resource:\/\/subagentchat\/session\/([^/?#]+)\?/.exec(tab.contentId);
+      if (!match) continue;
+      try { children.add(decodeURIComponent(match[1])); } catch { /* malformed saved resource */ }
+    }
+    engine.setSession(main, children);
+  };
   syncSession();
   const stopSession = right.mounted.subscribe(syncSession);
   const stopStyle = installStyle();
@@ -130,7 +142,10 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     engine.tick();
     if (engine.expanded?.position === 'sidebar' && (!right.isExpanded() || right.active()?.kind !== TAB_KIND)) engine.closeExpanded(true);
   };
-  const stopInventory = right.openTabs.subscribe(() => queueMicrotask(reconcile));
+  const stopInventory = right.openTabs.subscribe(() => {
+    syncSession();
+    queueMicrotask(reconcile);
+  });
   // Sidebar collapse changes presentation without changing tab membership.
   const timer = setInterval(reconcile, 200);
   const visibility = () => {
@@ -175,7 +190,9 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   type BusinessFlowProps = FlowProps & {groupedChat(): Groups | undefined};
   function BusinessTranscript({groupedChat, ...props}: BusinessFlowProps) {
     return <MarkdownHostContext.Provider value={markdownHost}>
-      <Transcript {...props} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
+      <TranscriptSession.Provider value={props.sessionId}>
+        <Transcript {...props} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
+      </TranscriptSession.Provider>
     </MarkdownHostContext.Provider>;
   }
   function BusinessFlow(props: BusinessFlowProps) {

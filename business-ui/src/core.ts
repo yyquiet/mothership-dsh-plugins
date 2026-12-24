@@ -79,18 +79,28 @@ export class Engine extends RevisionStore {
   readonly registrations = new Map<string, Registration>();
   readonly renderers = new Map<string, RendererAdapter>();
   session: string | undefined;
+  private children: ReadonlySet<string> = new Set();
   expanded: Instance | null = null;
+  private expansionRevision = 0;
   host: PositionHost | undefined;
   private live = true;
   constructor(readonly storage?: StorageFace, readonly clock = () => Date.now(), readonly newKey: () => string = () => crypto.randomUUID()) { super(); }
-  setSession(session?: string) {
-    if (session === this.session) return;
+  hasSession(id: string) {
+    return !!this.session && (id === this.session || this.children.has(id));
+  }
+  setSession(session?: string, children: ReadonlySet<string> = new Set()) {
+    const navigated = session !== this.session;
+    if (!navigated && children.size === this.children.size && [...children].every(id => this.children.has(id))) return;
     this.session = session;
-    this.closeExpanded(false);
-    // A navigation invalidates the old context, including in-flight callbacks.
+    this.children = children;
+    // Parent navigation revokes every binding, even when promoting a child to main.
+    // Closing one child tab leaves the other panes' drafts and confirmations alone.
     for (const reg of this.registrations.values()) {
-      for (const instance of reg.instances.values()) instance.dispose(false);
-      reg.instances.clear();
+      for (const [key, instance] of reg.instances) {
+        if (!navigated && this.hasSession(instance.source.context.sessionId)) continue;
+        reg.instances.delete(key);
+        instance.dispose(false);
+      }
     }
     // Receipt keys remain scoped to their original session until re-authorized.
     this.notify();
@@ -147,7 +157,8 @@ export class Engine extends RevisionStore {
   acquire(reg: Registration, raw: Source): Instance | null {
     try {
       if (!this.live || !reg.live || !raw || !safeKey(raw.kind) || !reg.def.sourceKinds.includes(raw.kind) || typeof raw.id !== 'string' || !raw.id || raw.id.length > 512 ||
-          !raw.context || !this.session || raw.context.sessionId !== this.session || (reg.def.configuration && reg.def.configuration.source !== raw.kind)) return null;
+          !raw.context || !this.hasSession(raw.context.sessionId) || (raw.context.sessionId !== this.session && raw.writable === true) ||
+          (reg.def.configuration && reg.def.configuration.source !== raw.kind)) return null;
       const source = immutable(raw);
       if (!contextTuple(source.context).every(value => typeof value === 'string' && value.length <= 512) || !reg.def.validateSource(source)) return null;
       const key = sessionKey(reg.def, source);
@@ -202,32 +213,33 @@ export class Engine extends RevisionStore {
     } catch { /* storage unavailable */ }
   }
   expand(instance: Instance, position: Exclude<Position, 'inline'>): boolean {
-    if (!instance.live || instance.source.context.sessionId !== this.session) return false;
+    if (!instance.active || instance.engine !== this || (position === 'sidebar' && instance.source.context.sessionId !== this.session)) return false;
     if (this.expanded && this.expanded !== instance) { this.expanded.cancel(); this.closeExpanded(false); }
     if (position === 'sidebar' && !this.host?.openSidebar(instance)) return false;
     if (position === 'fullscreen') instance.returnPosition = instance.position === 'sidebar' ? 'sidebar' : 'inline';
     instance.position = position;
     this.expanded = instance;
+    this.expansionRevision++;
     this.notify();
     return true;
   }
   bindHostHandoff(instance: Instance, allowed: () => boolean) {
     // Even returning to the same position after opening another view retires this callback.
-    const revision = this.getRevision();
+    const revision = this.expansionRevision;
     return async (open: () => boolean | Promise<boolean>) => {
-      if (this.getRevision() !== revision || !allowed()) return false;
+      if (this.expansionRevision !== revision || !allowed()) return false;
       const result = open();
-      // Synchronous host tabs notify inventory observers in a microtask. Relinquish
-      // the business tab first so reconciliation won't restore conversation focus.
+      // Opening a child tab may synchronously change session membership without
+      // replacing this surface. Only changes of expansion invalidate the handoff.
       const opened = typeof result === 'boolean' ? result : await result;
-      if (opened && this.expanded === instance && this.getRevision() === revision && allowed()) this.closeExpanded(false);
+      if (opened && this.expanded === instance && this.expansionRevision === revision && allowed()) this.closeExpanded(false);
       return opened;
     };
   }
   back(instance: Instance) {
     if (this.expanded !== instance) return;
     if (instance.position === 'fullscreen' && instance.returnPosition === 'sidebar' && this.host?.openSidebar(instance)) {
-      instance.position = 'sidebar'; this.notify(); return;
+      instance.position = 'sidebar'; this.expansionRevision++; this.notify(); return;
     }
     this.closeExpanded(true);
   }
@@ -235,6 +247,7 @@ export class Engine extends RevisionStore {
     const old = this.expanded;
     if (!old) return;
     this.expanded = null;
+    this.expansionRevision++;
     old.position = 'inline'; old.returnPosition = 'inline';
     if (closeHost) this.host?.closeSidebar(old);
     this.notify();
@@ -305,7 +318,7 @@ export class Instance extends RevisionStore {
     this.fields = new Set(actions.flatMap(action => action.fields));
   }
   get def() { return this.registration.def; }
-  get active() { return this.live && this.registration.live && this.source.context.sessionId === this.engine.session; }
+  get active() { return this.live && this.registration.live && this.engine.hasSession(this.source.context.sessionId); }
   get writable() {
     return this.active && this.status !== 'loading' && !this.revalidating && this.source.writable === true &&
       !!this.snapshot && this.engine.clock() < this.expires && (!this.actionBearing || !!this.recordKey) &&
@@ -410,18 +423,19 @@ export class Instance extends RevisionStore {
       const next = immutable(raw);
       if (this.outcome && changedOwner(this.outcome, next)) this.outcome = undefined;
       if (!next || !next.data || Array.isArray(next.data) || typeof next.data !== 'object' || !this.def.validateSnapshot(next)) throw new Error('Invalid snapshot');
-      const actionBearing = this.actionBearing;
-      if (actionBearing && (!safeIdentity(next.identity) || !validTarget(next) || !Number.isFinite(next.expiresAt) || !Array.isArray(next.allowedActions) || !next.allowedActions.every(id => typeof id === 'string' && Object.hasOwn(this.def.actions!, id)))) throw new Error('Unbound action snapshot');
+      const mayWrite = this.source.writable === true && this.actionBearing;
+      if (mayWrite && (!safeIdentity(next.identity) || !validTarget(next) || !Number.isFinite(next.expiresAt) || next.allowedActions === undefined)) throw new Error('Unbound action snapshot');
+      if (next.allowedActions !== undefined && (!Array.isArray(next.allowedActions) || !next.allowedActions.every(id => typeof id === 'string' && Object.hasOwn(this.def.actions!, id)))) throw new Error('Invalid action list');
       let key = this.recordKey;
-      if (!this.source.writable) {
+      if (!mayWrite) {
         this.record = null;
         this.recordKey = key = undefined;
-      } else if (actionBearing && (!key || next.target !== was?.target)) {
+      } else if (!key || next.target !== was?.target) {
         key = await receiptKey(this.def, this.source, next.target!);
         if (!this.active || this.request !== request || request.signal.aborted) return;
       }
       if (next.expiresAt !== undefined && (!Number.isFinite(next.expiresAt) || next.expiresAt <= this.engine.clock())) throw new Error('Expired snapshot');
-      if (next.identity && (!safeIdentity(next.identity) || (this.source.context.accountId !== undefined && next.identity.accountId !== this.source.context.accountId) || (this.source.context.customerId !== undefined && next.identity.customerId !== this.source.context.customerId))) throw new Error('Account mismatch');
+      if (next.identity !== undefined && (!safeIdentity(next.identity) || (this.source.context.accountId !== undefined && next.identity.accountId !== this.source.context.accountId) || (this.source.context.customerId !== undefined && next.identity.customerId !== this.source.context.customerId))) throw new Error('Account mismatch');
       if (was && sameIdentity(was.identity, next.identity) && was.target === next.target && typeof was.version === 'number' && typeof next.version === 'number' && next.version < was.version) throw new Error('Stale object version');
       const confirming = !!this.pending;
       if (was && ((was.identity || next.identity) && !sameIdentity(was.identity, next.identity) || was.target !== next.target)) {

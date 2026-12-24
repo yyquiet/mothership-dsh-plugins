@@ -53,7 +53,7 @@ export function readPath(data: Data, path: string): JSONValue | undefined {
   return val as JSONValue | undefined;
 }
 const exact = (v: unknown, keys: string[]) => plain(v) && Object.keys(v).every(key => keys.includes(key));
-const label = (v: unknown) => typeof v === 'string' && v.length <= 300;
+const label = (v: unknown) => typeof v === 'string' && v.length <= 300 && !!v.trim();
 
 export function validateConfiguration(def: ViewDefinition): boolean {
   const c = def.configuration;
@@ -94,7 +94,7 @@ export function checkConfiguredFields(config: Configuration | undefined, actionF
     if (typeof value !== 'string') return false;
     if (f.component === 'Select') {
       const options = readPath(data, f.options);
-      if (!Array.isArray(options) || !options.some(o => plain(o) && o.value === value && typeof o.label === 'string')) return false;
+      if (!Array.isArray(options) || !options.some(o => plain(o) && o.value === value && typeof o.label === 'string' && o.label.trim())) return false;
     }
   }
   return true;

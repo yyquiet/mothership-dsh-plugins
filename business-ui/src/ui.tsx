@@ -10,6 +10,7 @@ import { Engine, Instance, sourceKey as keyOfSource } from './core';
 import type { Position, Registration } from './core';
 
 export const TranscriptLifetime = React.createContext<React.RefObject<boolean> | undefined>(undefined);
+export const TranscriptSession = React.createContext<string | undefined>(undefined);
 
 export function installStyle() {
   if (typeof document === 'undefined') return () => {};
@@ -122,7 +123,8 @@ function Surface({ instance, position, fallback, containerRef, trigger }: {insta
   }
   return <div className="bui-card" data-business-ui-position={position} data-view-id={instance.def.viewId} ref={containerRef} tabIndex={-1}>
     <header className="bui-head"><span className="bui-title">{instance.def.title}</span><div className="bui-actions">
-      {position === 'inline' && (phone ? expandButton('fullscreen', '查看详情') : expandButton('sidebar', '在右侧栏打开'))}
+      {position === 'inline' && phone && expandButton('fullscreen', '查看详情')}
+      {position === 'inline' && !phone && instance.source.context.sessionId === engine.session && expandButton('sidebar', '在右侧栏打开')}
       {(position === 'sidebar' || (position === 'inline' && !phone)) && expandButton('fullscreen', '全屏')}
       {position !== 'inline' && <Button onClick={() => engine.back(instance)}>{phone ? '返回' : position === 'fullscreen' ? '退出全屏' : '收起'}</Button>}
     </div></header>
@@ -133,18 +135,21 @@ function focusConversation() {
   const el = document.querySelector<HTMLElement>('[data-conversation-scroll]') ?? document.querySelector<HTMLElement>('[data-chat-flow]');
   if (el) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
 }
-function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engine; reg: Registration}) {
+function InlineCard({ engine, reg, source: supplied, fallback }: CardProps & {engine: Engine; reg: Registration}) {
   const [instance, setInstance] = useState<Instance | null>(null);
   useEngine(engine, instance);
   const token = useRef(Symbol('business-ui-inline'));
   const viewport = React.useContext(TranscriptLifetime);
+  const pane = React.useContext(TranscriptSession) ?? engine.session;
+  const admitted = !!pane && pane === supplied?.context?.sessionId && engine.hasSession(pane);
+  const source = pane !== engine.session && supplied?.writable ? {...supplied, writable:false} : supplied;
   const location = useRef<HTMLDivElement>(null);
   // Expansion replaces the inline buttons with a placeholder. Remember the action, not a detached node.
   const trigger = useRef<Expansion>('sidebar');
   let sourceKey = '';
   try { sourceKey = keyOfSource(source); } catch { /* invalid source falls back */ }
   useLayoutEffect(() => {
-    const next = sourceKey ? engine.acquire(reg, source) : null;
+    const next = admitted && sourceKey ? engine.acquire(reg, source) : null;
     setInstance(next);
     if (!next) return;
     return next.attachInline(token.current, () => requestAnimationFrame(() => {
@@ -154,7 +159,7 @@ function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engi
       (el.querySelector<HTMLElement>(`[data-bui-open="${trigger.current}"]`) ?? el.querySelector<HTMLElement>('[data-bui-open]') ?? el).focus({ preventScroll: true });
     }), viewport);
     // Reacquire only on a new binding, never because the previous binding was revoked.
-  }, [engine, reg, sourceKey, engine.session, viewport]);
+  }, [engine, reg, sourceKey, engine.session, viewport, admitted]);
   const owner = instance?.inlineOwner === token.current;
   useLayoutEffect(() => {
     if (!instance?.active || !owner || instance.position !== 'inline' || !location.current || typeof IntersectionObserver === 'undefined') return;
@@ -164,7 +169,7 @@ function InlineCard({ engine, reg, source, fallback }: CardProps & {engine: Engi
     observer.observe(location.current);
     return () => observer.disconnect();
   }, [instance, owner, instance?.position, instance?.live]);
-  if (!instance?.active || keyOfSource(instance.source) !== sourceKey || !reg.live) return <>{fallback}</>;
+  if (!admitted || !instance?.active || keyOfSource(instance.source) !== sourceKey || !reg.live) return <>{fallback}</>;
   if (instance.position !== 'inline' || instance.inlineOwner !== token.current) return <div className="bui-card" ref={location} tabIndex={-1} data-business-ui-placeholder>
     <header className="bui-head"><span className="bui-title">{instance.def.title}</span><span className="bui-status">{instance.position === 'fullscreen' ? '全屏查看中' : instance.position === 'sidebar' ? '右侧栏查看中' : '已在另一处显示'}</span>
       {instance.position !== 'inline' && <Button onClick={() => engine.closeExpanded(true)}>返回原卡片</Button>}

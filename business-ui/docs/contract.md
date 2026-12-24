@@ -33,6 +33,8 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 
 ## 业务视图
 
+主会话和右侧打开的子会话按各自的 `context.sessionId` 绑定卡片。业务包使用正文传入的会话 ID，不借用主会话身份。子会话只提供内嵌和全屏，来源按只读传递，仍可用 `setState` 维护本地选择；服务端仍需核验查看权限。关闭子会话标签页释放对应实例，切换主会话释放原会话及其子会话实例。
+
 `EngineAPI.controls`、`ViewProps.controls` 和 `accessPanel` 的 `controls` 提供同一套 [BusinessControls 1.0](components.md)，只供可信代码使用。依赖该能力的业务包在注册前检查 `api.controls?.version === '1.0'`，旧引擎缺少该能力时保留通用正文。控件不改变注册 API 和动作契约的版本。
 
 `ViewProps.position` 指示当前展示位置：`inline`、`sidebar` 或 `fullscreen`。兼容未提供此字段的引擎时，按 `inline` 处理。业务包可以据此调整预览行数和布局；不要把位置放进来源键或重置用户选择。
@@ -41,7 +43,7 @@ ctx.slots.inject('business-ui.registry.v2', () => {
 
 `ViewDefinition` 包含 `packageId, viewId, contractVersion:'1.0', title, sourceKinds, renderer:{id,version:'1.0'}, validateSource(source):boolean`；`source` 为 `{kind,id,context,reference,writable?}`，context 为 `{sessionId,workspaceId?,agentId?,workbenchId?,accountId?,customerId?}`。`id` 必须稳定（工具 callId；附件 seq:index）；`reference` 仅放可信来源的最小 JSON 引用。`writable` 默认 false，必须由业务包确认归属后设 true；分叉/历史回放无法确认时不允许动作。context 缺少 host 可得字段时不要伪造。业务账号改变必须 invalidate；引擎另监视活动 session。
 
-`load({source,signal,state}) -> Promise<Snapshot>`，`validateSnapshot(snapshot):boolean`。Snapshot 为 `{data, identity?:{accountId,customerId,sessionId?}, target?:string, version?:string|number, allowedActions?:string[], expiresAt?:number}`；开放写操作必须有 identity、target、version、allowedActions 和 expiresAt（Unix 毫秒时间戳，有效期最多 60 秒）；无业务写权限的附件可省略。load 失败抛异常（引擎仅展示通用错误）。初次交互型业务登录可设 `autoLoad:false`，由包外部可信登录界面控制账号，Card 内按钮刷新/查询。`Card` props `{source, fallback?:ReactNode}`。原生组件由 `component: ComponentType<ViewProps>` 提供（可 React.lazy）；声明 renderer 使用 `configuration`。原生和声明式使用一样的 ViewProps、数据加载与动作接口。
+`load({source,signal,state}) -> Promise<Snapshot>`，`validateSnapshot(snapshot):boolean`。Snapshot 为 `{data, identity?:{accountId,customerId,sessionId?}, target?:string, version?:string|number, allowedActions?:string[], expiresAt?:number}`；开放写操作必须有 identity、target、version、allowedActions 和 expiresAt（Unix 毫秒时间戳，有效期最多 60 秒）；即使视图注册了动作，`source.writable` 省略或为 `false` 时也可仅返回 `{data}`，不读取待核对键；提供的身份、过期时间、动作列表仍须有效。受保护的只读数据应提供过期时间，或在授权变化时主动失效；无过期时间的已加载数据不会自动定时核验。load 失败抛异常（引擎仅展示通用错误）。初次交互型业务登录可设 `autoLoad:false`，由包外部可信登录界面控制账号，Card 内按钮刷新/查询。`Card` props `{source, fallback?:ReactNode}`。原生组件由 `component: ComponentType<ViewProps>` 提供（可 React.lazy）；声明 renderer 使用 `configuration`。原生和声明式使用一样的 ViewProps、数据加载与动作接口。
 
 `ViewProps` 包含 `source, snapshot, draft, state, status, message, setField(name,value), setState(patch), refresh(), requestAction(id), configuration?`；snapshot 未加载时引擎展示初始/刷新入口，自带加载按钮的原生组件可用 `ownLoadControl:true` 关闭通用加载入口。组件不要把必须持久的状态存在自身，筛选页码等用 state、setState；Host 查询使用 refresh（读取最新 state）。组件不能直接提交动作。动作 `actions` 字典每项 `fields:string[]`, `validate(fields,snapshot):boolean`, `describe(confirmation,snapshot): {title, lines:string[]}`, `submit(confirmation,signal):Promise<ActionResult>`, 可选 `recover(confirmationRef,signal):Promise<ActionResult>`。确认快照不可变 `{source,identity,target,version,actionId,fields,idempotencyKey}`；恢复引用 `{sourceId,identity,target,actionId,idempotencyKey}` 由当前已授权快照与会话存储中的身份、动作 ID、幂等键组合，不存目标详情、草稿或凭据；引擎不会自动重发写请求。业务 identity 可另外提供非凭据的 `sessionId`，用于绑定业务登录代次。
 
