@@ -97,3 +97,25 @@ test('a mounted flow follows replacements of the host grouped conversation snaps
     assert.doesNotMatch(next, /旧消息/);
   } finally { stop(); }
 });
+
+test('missing or throwing uiConversation.target degrades suggestions without breaking the flow', async () => {
+  const slots = new RegistryFixture();
+  const stop = mount({
+    slots,
+    sessions:{binding:id => ({sessionId:id} as import('../src/suggestion-session').Binding), sessionOf:() => undefined},
+    uiConversation:{binding:() => ({
+      snapshot:observer({views:{grouped:() => undefined}}),
+      target() { throw Error('target removed'); },
+    })},
+    sidebarRightTabs:{register:() => () => {}},
+    sidebarRight:{mounted:observer('a'),openTabs:observer([]),openTab(){},close(){},active:() => undefined,isExpanded:() => false},
+    effect:run => run(),
+  }, async () => ({registerOpenUI:() => null}), () => null);
+  try {
+    await flush();
+    const {options} = slots.entries('conversation.chat.flow')[0];
+    const injected = options.inject('a');
+    assert.equal(injected.suggestions, undefined);
+    assert.equal(injected.groupedChat(), undefined);
+  } finally { stop(); }
+});

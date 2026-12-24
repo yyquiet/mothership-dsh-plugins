@@ -12,7 +12,7 @@ import { MarkdownHostContext, type MarkdownHost } from './markdown';
 import type { FlowProps } from './flow';
 import type { Groups } from './transcript';
 import { SuggestionSessions, type Binding, type Chat, type SuggestionHost } from './suggestion-session';
-import { parseSubagentTabSessionId } from './host-adapter';
+import { parseSubagentTabSessionId, safeRead } from './host-adapter';
 
 export const name = 'business-ui';
 export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'uiConversation', 'uiSession', 'connection', 'remoteAccess'];
@@ -171,6 +171,7 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   } catch { /* inline and fullscreen still work if the sidebar seat is unavailable */ }
 
   const listeners = new Set<() => void>();
+  const isFlowEnabled = () => !disposed && !!stopFlow;
   function setMode(enabled: boolean) {
     if (disposed || enabled === !!stopFlow || !MarkdownText) return;
     const restore = typeof document === 'undefined' ? undefined : rememberViewport();
@@ -180,9 +181,10 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
         inject: sessionId => {
           const binding = ctx.sessions?.binding(sessionId);
           const conversation = binding && ctx.uiConversation?.binding(binding);
+          const chat = conversation ? safeRead(() => conversation.target?.('chat'), undefined) : undefined;
           return {
             groupedChat: () => conversation?.snapshot.getSnapshot().views.grouped('chat'),
-            suggestions: binding && conversation && suggestions.bind(ctx, binding, conversation.target('chat'), engine, () => !disposed && !!stopFlow),
+            suggestions: binding && chat ? suggestions.bind(ctx, binding, chat, engine, isFlowEnabled) : undefined,
           };
         },
       }, BusinessFlow));

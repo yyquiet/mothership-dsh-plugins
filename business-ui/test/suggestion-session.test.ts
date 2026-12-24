@@ -264,8 +264,30 @@ test('host adapter degrades safely on contract drift, supports explicit dispatch
   assert.equal(parseSubagentTabSessionId({sessionId:'main', kind:'business-ui', contentId:'dsh-resource://subagentchat/session/child?x=1'}, 'main'), undefined);
   assert.equal(parseSubagentTabSessionId({sessionId:'main', kind:'subagentchat', contentId:'dsh-resource://subagentchat/session/%E0%A4%A?x=1'}, 'main'), undefined);
 
-  // Throwing/drifted host surfaces fail closed without crashing the transcript.
   const f = fixture();
+  // Repeated bind with identical inputs returns the same cached SuggestionSession instance.
+  const stableEnabled = () => true;
+  const hostObj = {
+    sessions: f.sessions,
+    uiSession: { sessionStatus: f.status, provide: () => () => {} },
+    connection: { state: f.connection, generation: f.generation },
+    remoteAccess: { source: () => f.grant },
+  };
+  const cacheReg = new SuggestionSessions();
+  cacheReg.observe({ ...hostObj, uiSession: { sessionStatus: f.status, provide: d => { d.resolve(f.binding); return () => {}; } } });
+  const boundA = cacheReg.bind(hostObj, f.binding, f.chat, f.engine, stableEnabled);
+  const boundB = cacheReg.bind(hostObj, f.binding, f.chat, f.engine, stableEnabled);
+  assert.ok(boundA && boundA === boundB);
+  cacheReg.dispose();
+
+  // Throwing ctx.effect during observe fails closed without propagating.
+  const brokenReg = new SuggestionSessions();
+  const brokenBinding = { ...f.binding, ctx: { ...f.binding.ctx, effect: () => { throw Error('effect drift'); } } };
+  brokenReg.observe({ ...hostObj, uiSession: { sessionStatus: f.status, provide: d => { d.resolve(brokenBinding); return () => {}; } } });
+  assert.equal(brokenReg.bind(hostObj, brokenBinding, f.chat, f.engine, stableEnabled), undefined);
+  brokenReg.dispose();
+
+  // Throwing/drifted host surfaces fail closed without crashing the transcript.
   f.binding.ctx.get = () => { throw Error('host changed'); };
   assert.equal(f.mount(), undefined);
   f.binding.session.getSnapshot = () => { throw Error('snapshot drift'); };

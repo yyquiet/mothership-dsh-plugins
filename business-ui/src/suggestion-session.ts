@@ -34,6 +34,9 @@ const MAX_LOCK_ENTRIES = 128;
 export class SuggestionSessions {
   private readonly locks = new Map<string, Lock>();
   private readonly baselines = new Map<Binding, { generation?: number; dispose(): void }>();
+  private readonly bound = new Map<Binding, {
+    host: SuggestionHost; chat: Observable<Chat | undefined>; engine: EngineScope; enabled: () => boolean; session: SuggestionSession;
+  }>();
 
   // Observe every materialized Session, even when the original DSH flow is
   // selected. First rendering Business UI is not evidence of a fresh window.
@@ -53,23 +56,27 @@ export class SuggestionSessions {
     const { sessionId, eventSource } = binding;
     // connected precedes history replay. Only a full replacement, not an
     // older-page prepend or an incremental event, admits the new generation.
-    const record = {
+    const record: { generation?: number; dispose(): void } = {
       generation: safeRead(() => generation.getSnapshot()?.id, undefined),
-      dispose: binding.ctx.effect(() => {
-        const stop = eventSource.subscribe(() => {
-          if (safeRead(() => eventSource.getSnapshot()?.change?.kind, undefined) !== 'replace') return;
-          record.generation = safeRead(() => generation.getSnapshot()?.id, undefined);
-          const lock = this.locks.get(sessionId);
-          if (lock) for (const notify of lock.listeners) notify();
-        });
-        return () => {
-          stop();
-          this.baselines.delete(binding);
-          if (!this.locks.get(sessionId)?.current) this.locks.delete(sessionId);
-          this.pruneLocks();
-        };
-      }, 'Business UI: suggested reply history'),
+      dispose: () => {},
     };
+    const dispose = safeRead(() => binding.ctx.effect(() => {
+      const stop = eventSource.subscribe(() => {
+        if (safeRead(() => eventSource.getSnapshot()?.change?.kind, undefined) !== 'replace') return;
+        record.generation = safeRead(() => generation.getSnapshot()?.id, undefined);
+        const lock = this.locks.get(sessionId);
+        if (lock) for (const notify of lock.listeners) notify();
+      });
+      return () => {
+        stop();
+        this.baselines.delete(binding);
+        this.bound.delete(binding);
+        if (!this.locks.get(sessionId)?.current) this.locks.delete(sessionId);
+        this.pruneLocks();
+      };
+    }, 'Business UI: suggested reply history'), undefined);
+    if (typeof dispose !== 'function') return;
+    record.dispose = dispose;
     this.baselines.set(binding, record);
   }
 
@@ -101,15 +108,22 @@ export class SuggestionSessions {
   bind(host: SuggestionHost, binding: Binding, chat: Observable<Chat | undefined>, engine: EngineScope, enabled: () => boolean) {
     const baseline = this.baselines.get(binding);
     if (!baseline || !isObservable(chat)) return;
+    const cached = this.bound.get(binding);
+    if (cached && cached.host === host && cached.chat === chat && cached.engine === engine && cached.enabled === enabled) {
+      return cached.session;
+    }
     const channels = resolveSessionChannels(host, binding);
     if (!channels) return;
     const lock = this.touchLock(binding.sessionId);
-    return createSession(host as Required<SuggestionHost>, binding, channels, chat, engine, lock, baseline, enabled);
+    const session = createSession(host as Required<SuggestionHost>, binding, channels, chat, engine, lock, baseline, enabled);
+    this.bound.set(binding, { host, chat, engine, enabled, session });
+    return session;
   }
 
   dispose() {
     for (const record of this.baselines.values()) safeRead(() => record.dispose(), undefined);
     this.baselines.clear();
+    this.bound.clear();
     this.locks.clear();
   }
 }

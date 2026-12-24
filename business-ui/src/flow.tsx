@@ -176,10 +176,14 @@ function Process({steps, inspect}: {steps: Map<string, Step>; inspect: Actions['
 }
 
 function Suggestions({session, tail, assistant, labels}: {session: SuggestionSession; tail: Node; assistant: Node; labels: readonly string[]}) {
-  const read = () => session.state(tail, assistant);
-  const state = useSyncExternalStore(session.subscribe, read, read);
-  const readPending = () => session.pendingText?.(tail, assistant);
-  const pendingText = useSyncExternalStore(session.subscribe, readPending, readPending);
+  const read = () => {
+    const current = session.state(tail, assistant);
+    return current === 'sending' ? `sending\0${session.pendingText?.(tail, assistant) ?? ''}` : current;
+  };
+  const snapshot = useSyncExternalStore(session.subscribe, read, read);
+  const sending = snapshot.startsWith('sending\0');
+  const state = sending ? 'sending' : snapshot;
+  const pendingText = sending ? snapshot.slice(8) : undefined;
   if (state === 'hidden') return null;
   if (state === 'unknown') return <div className="bui-suggestions-status" data-text-interaction-exclude="">
     <NoticePill error>发送结果不明，请先核对会话记录。</NoticePill>
@@ -188,8 +192,8 @@ function Suggestions({session, tail, assistant, labels}: {session: SuggestionSes
   </div>;
   return <div role="group" aria-label="推荐回复" className="bui-suggestions" data-text-interaction-exclude="">
     {labels.map(text => {
-      const active = state === 'sending' && pendingText === text;
-      return <Button key={text} type="button" className="bui-button" disabled={state === 'sending'}
+      const active = sending && pendingText === text;
+      return <Button key={text} type="button" className="bui-button" disabled={sending}
         data-sending={active ? '' : undefined} aria-busy={active || undefined}
         onClick={() => void session.send(tail, assistant, text)}>
         {active && <span className="bui-spinner" aria-hidden="true"/>}

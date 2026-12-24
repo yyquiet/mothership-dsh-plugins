@@ -83,6 +83,8 @@ test('unsafe payloads invalidate the whole group and silently strip closed fence
     '\u034f', '\u2800', '\ud800', '继续\u{e0061}']
   const malformed = ['[', '[]', '"继续"', '{"replies":["继续"]}', '["继\0续"]',
     JSON.stringify(['', '　', '长'.repeat(31), '\u{20000}'.repeat(31), 'a'.repeat(61)]),
+    JSON.stringify(Array.from({ length: 11 }, (_, i) => `选项${i}`)),
+    JSON.stringify(['正常项', 'a'.repeat(501)]),
     ...unsafe.map(value => JSON.stringify(['对比昨日', value])),
     // Even a poisoned 4th entry must invalidate the entire group.
     ...unsafe.slice(0, 5).map(value => JSON.stringify(['一', '二', '三', value]))]

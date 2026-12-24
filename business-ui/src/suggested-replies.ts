@@ -7,6 +7,8 @@ const none: readonly string[] = Object.freeze([])
 const language = 'suggested-replies'
 const streamingPrefix = 'sugg'
 const maxSuggestions = 3
+const maxInputItems = 10
+const maxRawEntryLength = 500
 const maxVisualWidth = 60
 
 // Check before trimming: a trailing newline or invisible payload invalidates the whole group.
@@ -25,7 +27,7 @@ function inspectEntry(value: unknown): { kind: 'ok'; text: string } | { kind: 's
   if (typeof value !== 'string' || invisible.test(value)) return { kind: 'unsafe' }
   const text = value.trim()
   if (!text) return { kind: 'skip' }
-  if (/^[/!／！]|`|https?:\/\//i.test(text)) return { kind: 'unsafe' }
+  if (text.length > maxRawEntryLength || /^[/!／！]|`|https?:\/\//i.test(text)) return { kind: 'unsafe' }
   const { tree } = parseMarkdown(text)
   const paragraph = tree.children[0]
   if (tree.children.length !== 1 || paragraph.type !== 'paragraph' || paragraph.children.length !== 1 ||
@@ -37,7 +39,7 @@ function inspectEntry(value: unknown): { kind: 'ok'; text: string } | { kind: 's
 function labels(json: string): string[] | undefined {
   let values: unknown
   try { values = JSON.parse(json) } catch { return }
-  if (!Array.isArray(values) || !values.length) return
+  if (!Array.isArray(values) || !values.length || values.length > maxInputItems) return
   const result: string[] = []
   for (const value of values) {
     const entry = inspectEntry(value)
