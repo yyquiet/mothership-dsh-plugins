@@ -1,0 +1,20 @@
+{
+  "console": {
+    "zh-CN": { "identity.welcomeBack": "欢迎登舰" },
+    "en-US": { "identity.welcomeBack": "Welcome aboard" }
+  },
+  "workbench": {
+    "zh-CN": {
+      "mothership.orbital": {
+        "hello": "欢迎登舰",
+        "welcome": "欢迎登舰，{name}"
+      }
+    },
+    "en-US": {
+      "mothership.orbital": {
+        "hello": "Welcome aboard",
+        "welcome": "Welcome aboard, {name}"
+      }
+    }
+  }
+}

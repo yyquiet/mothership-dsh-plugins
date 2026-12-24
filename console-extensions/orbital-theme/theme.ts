@@ -1,5 +1,6 @@
 import { icons } from "./icons";
 import { assets } from "./art";
+import copy from "./copy.json";
 
 const light = {
   brand: "#a6470e", "brand-hover": "#96400d", "brand-active": "#81370b",
@@ -30,6 +31,7 @@ const dark = {
 
 export const visualTheme = {
   themeApiVersion: 1,
+  copy,
   light,
   dark,
   metrics: {
