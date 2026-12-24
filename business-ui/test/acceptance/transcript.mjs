@@ -36,19 +36,19 @@ export async function checkTranscript(browser) {
         const entries = ['history','group','late','last'].map(key => ({key, kind:key==='group'?'group':'node'}));
         const members = cell({members:[{kind:'node', key:'hidden', groupPart:'response'}]});
         const interaction = cell(new Map([['demo', {pendingInteraction:true}]]));
-        const cells = new Map(['history','hidden','late','last'].map(key => [key, cell(undefined)]));
+        const cells = new Map(['history','hidden','after','late','last'].map(key => [key, cell(undefined)]));
         const history = cells.get('history');
         const nodes = {source:key => cells.get(key), get:key => cells.get(key).getSnapshot()};
-        function update(key, text, turn, visibility='visible') {
+        function update(key, text, turn, visibility='visible', anchorSeq=1, kind='assistant-step') {
           cells.get(key).set(text === null ? undefined : {
-            key, kind:'assistant-step', visibility, anchorSeq:1, location:{turn:turns[turn - 1]},
+            key, kind, visibility, anchorSeq, location:{turn:turns[turn - 1]},
             data:{status:'running',blocks:[{kind:'text',text}]},
           });
         }
         update('history','历史正文',1);
         update('hidden','非公开',2,'hidden');
         update('last','末尾',2);
-        window.feed = {update, history, members, interaction};
+        window.feed = {update, history, members, interaction, files};
         createRoot(document.querySelector('main')).render(<Transcript entries={entries} pendingInputs={[]}
           sessionId="demo" contents={new Contents()} groups={{groupSource:()=>members}}
           useChat={select => select({nodes})} useSession={select => select({running:true})}
@@ -85,6 +85,52 @@ export async function checkTranscript(browser) {
     await page.evaluate(() => window.feed.update('last',null));
     await page.getByText('末尾').waitFor({state:'detached'});
     assert.deepEqual(await sections.allTextContents(), ['历史正文']);
+
+    await page.evaluate(() => {
+      const {update, members, files} = window.feed;
+      update('hidden','文件前',2,'visible',2);
+      update('after','文件后',2,'visible',4);
+      members.set({members:['hidden','after'].map(key => ({kind:'node',key}))});
+      update('late','独立事件',undefined,'visible',5);
+      update('last','',2,'visible',6,'turn-tail');
+      files.set({presented:[{path:'A.xlsx',seq:3,index:0}]});
+    });
+    const order = () => page.locator('[data-chat-flow-kind], [data-business-file]').evaluateAll(rows =>
+      rows.map(row => row.dataset.businessFile ?? row.textContent));
+    const file = page.locator('[data-business-file]');
+    await file.waitFor();
+    assert.deepEqual(await order(), ['历史正文','文件前','file:3:0','文件后','独立事件']);
+    await page.evaluate(() => window.feed.update('last','',2,'hidden',6,'turn-tail'));
+    await file.waitFor({state:'detached'});
+    await page.evaluate(() => {
+      window.feed.update('last','',2,'visible',8,'turn-tail');
+      window.feed.files.set({presented:[{path:'A.xlsx',seq:6,index:0}]});
+    });
+    await file.waitFor();
+    assert.deepEqual(await order(), ['历史正文','文件前','文件后','独立事件','file:6:0']);
+    await page.evaluate(() => window.feed.update('late','独立事件',undefined,'visible',7));
+    await sections.nth(1).locator('[data-business-file]').waitFor();
+    assert.deepEqual(await order(), ['历史正文','文件前','文件后','file:6:0','独立事件']);
+
+    await page.evaluate(() => {
+      const {update, files} = window.feed;
+      update('hidden','正文',2,'visible',1);
+      update('after','事件甲',undefined,'visible',3);
+      update('late','事件乙',undefined,'visible',5);
+      update('last','',2,'visible',6,'turn-tail');
+      files.set({presented:[{path:'A.xlsx',seq:4,index:0}]});
+    });
+    await page.locator('[data-business-turn="2"] [data-business-file="file:4:0"]').waitFor();
+    assert.deepEqual(await order(), ['历史正文','正文','事件甲','file:4:0','事件乙']);
+    await page.evaluate(() => window.feed.update('after','事件甲',undefined,'hidden',3));
+    await page.getByText('事件甲').waitFor({state:'detached'});
+    assert.deepEqual(await order(), ['历史正文','正文','file:4:0','事件乙']);
+    await page.evaluate(() => window.feed.update('after','事件甲',undefined,'visible',3));
+    await page.getByText('事件甲').waitFor();
+    assert.deepEqual(await order(), ['历史正文','正文','事件甲','file:4:0','事件乙']);
+    await page.evaluate(() => window.feed.files.set({presented:[]}));
+    await file.waitFor({state:'detached'});
+    assert.deepEqual(await sections.allTextContents(), ['历史正文','正文','事件甲','事件乙','']);
 
     await page.clock.fastForward(65_000);
     await page.evaluate(() => window.feed.interaction.set(new Map()));

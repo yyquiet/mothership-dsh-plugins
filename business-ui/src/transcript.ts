@@ -33,7 +33,10 @@ export interface Node {
   };
 }
 export interface Nodes { get(key: string): Node | undefined; source(key: string): Observable<Node | undefined> }
-export interface Segment { id: string; turn?: number; keys: string[]; outcome?: 'stopped' | 'ended' }
+export interface Segment {
+  id: string; turn?: number; keys: string[]; outcome?: 'stopped' | 'ended';
+  fileRange?: {tail: string; from: number; before: number};
+}
 
 /** The window owns the keys, even before their nodes have loaded or become visible. */
 function candidateKeys(entries: readonly Entry[], groups: Groups | undefined) {
@@ -58,14 +61,30 @@ function outcomeRole(node: Node) {
 
 export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes): Segment[] {
   const result: Segment[] = [];
-  const outcomes = new Map<number, {owner: Segment; tail?: boolean; detailed?: boolean; stopped?: boolean}>();
+  const outcomes = new Map<number, {
+    owner: Segment; tail?: string; detailed?: boolean; stopped?: boolean;
+    breaks?: {segment: Segment; before: number}[];
+  }>();
+  let interruptedTurn: number | undefined;
   for (const key of candidateKeys(entries, groups)) {
     const node = store.get(key);
     if (node?.visibility !== 'visible') continue;
     const turn = node.location.turn?.turn;
     const last = result.at(-1);
     if (turn !== undefined && last?.turn === turn) last.keys.push(key);
-    else result.push({id: key, turn, keys: [key]});
+    else {
+      if (last?.turn !== undefined) {
+        const previous = outcomes.get(last.turn)!;
+        interruptedTurn = previous.tail ? undefined : last.turn;
+        if (!previous.tail) (previous.breaks ??= []).push({segment:last, before:node.anchorSeq});
+      } else if (turn === undefined && interruptedTurn !== undefined) {
+        // Files between consecutive standalone events still belong to the interrupted turn.
+        const gap: Segment = {id:`gap:${key}`, turn:interruptedTurn, keys:[]};
+        result.push(gap);
+        outcomes.get(interruptedTurn)!.breaks!.push({segment:gap, before:node.anchorSeq});
+      }
+      result.push({id:`node:${key}`, turn, keys:[key]});
+    }
     const segment = result.at(-1)!;
     const role = outcomeRole(node);
     if (turn === undefined) {
@@ -76,12 +95,21 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
     let outcome = outcomes.get(turn);
     if (!outcome) outcomes.set(turn, outcome = {owner:segment});
     if (!outcome.tail) outcome.owner = segment;
-    if (role === 'turn-tail') outcome.tail = true;
+    if (role === 'turn-tail') outcome.tail = key;
     if (role === 'turn-error') outcome.detailed = true;
     if (role === 'stopped') outcome.stopped = true;
   }
-  for (const {owner, detailed, stopped} of outcomes.values()) {
+  for (const {owner, detailed, stopped, tail, breaks} of outcomes.values()) {
     if (!detailed) owner.outcome = stopped ? 'stopped' : 'ended';
+    // Only a visible tail releases files. Cut at the intervening event, not the next turn node.
+    if (!tail || !breaks) continue;
+    let from = -Infinity;
+    for (const {segment, before} of breaks) {
+      const cut = Math.max(from, before);
+      segment.fileRange = {tail, from, before:cut};
+      from = cut;
+    }
+    owner.fileRange = {tail, from, before:Infinity};
   }
   return result;
 }
@@ -104,11 +132,11 @@ export function select<T, U>(source: Observable<T>, pick: (value: T) => U): Obse
 }
 
 export function placements(entries: readonly Entry[], groups: Groups | undefined, store: Nodes) {
-  // Text deltas stay local; only visibility, grouping and outcome ownership affect siblings.
+  // Text deltas stay local; changing an event anchor can move a file between siblings.
   return combine(Array.from(candidateKeys(entries, groups), key => select(store.source(key), node => {
     if (node?.visibility !== 'visible') return null;
     const turn = node.location.turn?.turn, role = outcomeRole(node);
-    return role ? `${turn}:${role}` : turn;
+    return `${turn}:${role ?? ''}:${node.anchorSeq}`;
   })));
 }
 

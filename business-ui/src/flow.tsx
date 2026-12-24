@@ -169,8 +169,18 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   const nodes = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot).filter((n): n is Node => n?.visibility === 'visible');
   const tail = nodes.find(n => n.kind === 'turn-tail');
   const turn = (tail ?? nodes.at(-1))?.location.turn;
-  const files = turn?.data.source('deliverables') ?? noFiles;
+  const range = segment.fileRange;
+  const otherTail = range && !tail ? ctx.store.source(range.tail) : noFiles;
+  const sharedTail = useSyncExternalStore(otherTail.subscribe, otherTail.getSnapshot, otherTail.getSnapshot);
+  const files = (tail ?? sharedTail)?.location.turn?.data.source('deliverables') ?? noFiles;
   const deliveries = useSyncExternalStore(files.subscribe, files.getSnapshot, files.getSnapshot);
+  const fileList = useMemo(() => {
+    const presented = deliveries?.presented;
+    if (!presented?.length) return [];
+    const local = range ? presented.filter(f => f.seq >= range.from && f.seq < range.before) : [...presented];
+    return local.sort((a,b) => a.seq - b.seq || a.index - b.index);
+  }, [deliveries?.presented, range]);
+  if (!segment.keys.length && !fileList.length) return null;
   const head: ReactNode[] = [];
   let body: ReactNode[] = [];
   // Keep a stable container across streaming updates, splitting only at user interventions.
@@ -201,7 +211,6 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
       <React.Suspense fallback={fallback}><div data-text-interaction-exclude=""><def.component {...input}/></div></React.Suspense>
     </Boundary>;
   };
-  const fileList = tail ? [...deliveries?.presented ?? []].sort((a,b) => a.seq - b.seq || a.index - b.index) : [];
   const {sessionId, cwd, openFile} = ctx;
   let index = 0;
   function deliver(before: number) {
@@ -254,7 +263,7 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   }
   deliver(Infinity);
   if (tail && deliveries?.produced?.length) {
-    const paths = new Set(fileList.map(f => f.path));
+    const paths = new Set(deliveries.presented?.map(f => f.path));
     const group: ReactNode[] = [];
     for (const {path} of deliveries.produced) if (!paths.has(path)) {
       paths.add(path);
@@ -262,7 +271,7 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     }
     if (group.length) body.push(<div className="bui-files" key="produced">{group}</div>);
   }
-  const Layout = !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0].layout : undefined;
+  const Layout = !range && !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0].layout : undefined;
   if (!Layout) flushReply();
   // Emit one outcome even when the assistant had no public blocks to render.
   const reason = turn?.end?.data.reason.kind;
@@ -278,6 +287,9 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   </section>;
 }, (prev, next) => prev.ctx === next.ctx && prev.segment.turn === next.segment.turn &&
   prev.segment.outcome === next.segment.outcome &&
+  prev.segment.fileRange?.tail === next.segment.fileRange?.tail &&
+  prev.segment.fileRange?.from === next.segment.fileRange?.from &&
+  prev.segment.fileRange?.before === next.segment.fileRange?.before &&
   prev.segment.keys.length === next.segment.keys.length && prev.segment.keys.every((key,i) => key === next.segment.keys[i]));
 
 export function Transcript(props: FlowProps & Services) {

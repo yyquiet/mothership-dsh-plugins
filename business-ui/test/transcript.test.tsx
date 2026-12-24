@@ -9,8 +9,8 @@ import type { PresentedFile as FileRecord } from '../src/contract';
 
 const observe = <T,>(value: T) => ({getSnapshot: () => value, subscribe: () => () => {}});
 const attachment = {path:'A.xlsx', seq:3, index:0};
-function fixture(files: FileRecord[] = []) {
-  const turn: Turn = {turn:1, start:{}, status:'closed', data:{source: () => observe({presented:files})}};
+function fixture(files: FileRecord[] = [], produced?: {path:string}[]) {
+  const turn: Turn = {turn:1, start:{}, status:'closed', data:{source: () => observe({presented:files, produced})}};
   const items = new Map<string,Node>();
   function add(key: string, kind: string, anchorSeq: number, data: Node['data']) {
     const node: Node = {key,kind,anchorSeq,data,visibility:'visible',location:{turn}};
@@ -95,6 +95,53 @@ test('one trusted file wraps a complete reply in event order; conflicting or bro
   contents.register({...def,match:()=>{throw Error('private');}});
   assert.match(reply(),/before.*A.xlsx.*after/);
   assert.doesNotMatch(reply(),/private|sheet/);
+});
+
+test('a visible tail places each file once in source order across standalone events', () => {
+  const later = {...attachment, seq:7};
+  const {add,render,contents} = fixture([later,attachment,attachment], [{path:attachment.path},{path:'extra.csv'}]);
+  add('a','assistant-step',2,answer('before'));
+  add('b','assistant-step',4,answer('after'));
+  add('gap','assistant-step',5,answer('standalone')).location = {};
+  add('c','assistant-step',6,answer('resumed'));
+  add('gap2','assistant-step',8,answer('another event')).location = {};
+  add('tail','turn-tail',9,{});
+  const entries = ['a','b','gap','c','gap2','tail'].map(ref);
+  assert.doesNotMatch(render(entries.slice(0,-1)), /A\.xlsx|extra\.csv/);
+  contents.register({id:'pkg',kind:'deliverable',match:()=>true,component:()=> <i>sheet</i>});
+  const html = render(entries);
+  assert.deepEqual(html.replace(/<[^>]*>/g,'').match(/before|sheet|after|standalone|resumed|another event|extra\.csv/g),
+    ['before','sheet','after','standalone','resumed','sheet','another event','extra.csv']);
+  assert.doesNotMatch(html,/A\.xlsx/);
+});
+
+test('a file between consecutive standalone events contributes once to the interrupted turn', () => {
+  const file = {...attachment, seq:4};
+  const {add,render,contents} = fixture([file,file], [{path:file.path}]);
+  add('body','assistant-step',1,answer('正文'));
+  add('first','assistant-step',3,answer('事件甲')).location = {};
+  add('second','assistant-step',5,answer('事件乙')).location = {};
+  const tail = add('tail','turn-tail',6,{});
+  contents.register({id:'pkg',kind:'deliverable',match:()=>true,component:()=> <i>业务附件</i>});
+  const entries = ['body','first','second','tail'].map(ref);
+  const html = render(entries);
+  assert.deepEqual(html.replace(/<[^>]*>/g,'').match(/正文|事件甲|业务附件|事件乙/g), ['正文','事件甲','业务附件','事件乙']);
+  assert.match(html,/事件甲.*<section data-business-turn="1"[^>]*>.*业务附件.*<\/section>.*事件乙/s);
+  assert.doesNotMatch(html,/A\.xlsx/);
+  tail.visibility = 'hidden';
+  assert.doesNotMatch(render(entries),/业务附件|A\.xlsx/);
+});
+
+test('only a contiguous reply can use a whole-reply layout; produced files exclude earlier presentations', () => {
+  const {add,render,contents} = fixture([attachment,{path:'late.csv',seq:6,index:0}], [{path:attachment.path}]);
+  add('a','assistant-step',2,answer('before'));
+  add('gap','assistant-step',5,answer('standalone')).location = {};
+  add('tail','turn-tail',7,{});
+  contents.register({id:'pkg',kind:'deliverable',match:i=>i.kind==='deliverable' && i.file.seq===6,
+    component:()=> <i>sheet</i>, layout:({children}:React.PropsWithChildren)=> <article aria-label="整轮业务布局">{children}</article>});
+  const html = render(['a','gap','tail'].map(ref));
+  assert.match(html,/before.*A\.xlsx.*standalone.*sheet/s);
+  assert.doesNotMatch(html,/整轮业务布局|standalone.*A\.xlsx/s);
 });
 
 test('file-only reply, two source coordinates with same path, no last-writer layout', () => {
