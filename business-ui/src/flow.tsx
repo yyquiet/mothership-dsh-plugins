@@ -150,8 +150,9 @@ function Notice({node}: {node: Node}) {
 type Step = { name: string; state: '运行中' | '已完成' | '失败' | '已中断' };
 
 // Project only the visible root call. Arguments, subcalls and output stay in the host inspector.
+// Internal skill loading stays out of the business process summary.
 function stepOf(call: Call, closed: boolean): Step | undefined {
-  if (!call.callId || !call.name) return;
+  if (!call.callId || !call.name || call.name === 'skill') return;
   if (call.kind === 'tool-result') {
     if (call.parentCallId || call.call?.name !== call.name) return;
     return {name:call.name, state:!call.isError ? '已完成' : call.error?.code === 'interrupted' ? '已中断' : '失败'};
@@ -177,11 +178,24 @@ function Process({steps, inspect}: {steps: Map<string, Step>; inspect: Actions['
 function Suggestions({session, tail, assistant, labels}: {session: SuggestionSession; tail: Node; assistant: Node; labels: readonly string[]}) {
   const read = () => session.state(tail, assistant);
   const state = useSyncExternalStore(session.subscribe, read, read);
+  const readPending = () => session.pendingText?.(tail, assistant);
+  const pendingText = useSyncExternalStore(session.subscribe, readPending, readPending);
   if (state === 'hidden') return null;
-  if (state === 'unknown') return <NoticePill error>发送结果不明，请先核对会话记录。</NoticePill>;
+  if (state === 'unknown') return <div className="bui-suggestions-status" data-text-interaction-exclude="">
+    <NoticePill error>发送结果不明，请先核对会话记录。</NoticePill>
+    {session.dismiss && <Button type="button" className="bui-button bui-dismiss"
+      onClick={() => session.dismiss?.(tail, assistant)}>知道了</Button>}
+  </div>;
   return <div role="group" aria-label="推荐回复" className="bui-suggestions" data-text-interaction-exclude="">
-    {labels.map(text => <Button key={text} type="button" className="bui-button" disabled={state === 'sending'}
-      onClick={() => void session.send(tail, assistant, text)}>{text}</Button>)}
+    {labels.map(text => {
+      const active = state === 'sending' && pendingText === text;
+      return <Button key={text} type="button" className="bui-button" disabled={state === 'sending'}
+        data-sending={active ? '' : undefined} aria-busy={active || undefined}
+        onClick={() => void session.send(tail, assistant, text)}>
+        {active && <span className="bui-spinner" aria-hidden="true"/>}
+        {text}
+      </Button>;
+    })}
     {state === 'rejected' && <NoticePill error>消息未发送，请重试。</NoticePill>}
   </div>;
 }

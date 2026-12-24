@@ -12,6 +12,7 @@ import { MarkdownHostContext, type MarkdownHost } from './markdown';
 import type { FlowProps } from './flow';
 import type { Groups } from './transcript';
 import { SuggestionSessions, type Binding, type Chat, type SuggestionHost } from './suggestion-session';
+import { parseSubagentTabSessionId } from './host-adapter';
 
 export const name = 'business-ui';
 export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'uiConversation', 'uiSession', 'connection', 'remoteAccess'];
@@ -131,10 +132,8 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     // rc.5 inventories saved layouts too. Only tabs owned by the current main
     // session can admit another transcript; a card's own context cannot do so.
     if (main) for (const tab of right.openTabs.getSnapshot()) {
-      if (tab.sessionId !== main || tab.kind !== 'subagentchat') continue;
-      const match = /^dsh-resource:\/\/subagentchat\/session\/([^/?#]+)\?/.exec(tab.contentId);
-      if (!match) continue;
-      try { children.add(decodeURIComponent(match[1])); } catch { /* malformed saved resource */ }
+      const childId = parseSubagentTabSessionId(tab, main);
+      if (childId) children.add(childId);
     }
     engine.setSession(main, children);
   };

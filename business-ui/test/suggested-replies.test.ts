@@ -28,6 +28,20 @@ test('a mixed answer retains source indices, attachments, Markdown and copyable 
   assert.equal(publicMarkdown(last.text, last.cards), body.replace(chart, ''))
 })
 
+test('visual width allows up to 60 ASCII characters or 30 CJK characters and gracefully trims benign excess', () => {
+  const english = 'Show detailed breakdown by shift'
+  const maxAscii = 'a'.repeat(60)
+  const overAscii = 'a'.repeat(61)
+  const overCjk = '长'.repeat(31)
+  const mixed = `原文\n\n${opening}\n${JSON.stringify([english, '', overAscii, maxAscii, overCjk, '第四条有效项'])}\n\`\`\``
+  const res = extractSuggestions([{ kind: 'text', text: mixed }])
+  assert.deepEqual(res.suggestions, [english, maxAscii, '第四条有效项'])
+  assert.equal(res.blocks[0].text, '原文\n\n')
+
+  const extra = `原文\n\n${opening}\n${JSON.stringify(['一', '二', '一', '三', '四'])}\n\`\`\``
+  assert.deepEqual(extractSuggestions([{ kind: 'text', text: extra }]).suggestions, ['一', '二', '三'])
+})
+
 test('nested examples do not count against a separate terminal recommendation', () => {
   const example = { kind: 'text', text: '````markdown\n' + fence + '\n````' }
   const quote = '> ' + fence.replaceAll('\n', '\n> ')
@@ -61,26 +75,43 @@ test('only a single terminal root fence in the final text is eligible, never quo
   }
 })
 
-test('one illegal entry restores the entire original Markdown, including closed streaming snapshots', () => {
-  const invalid = [null, 1, { label: '继续', action: 'approve' }, ['继续'], '', '　', ' /clear', '／help', '!echo',
+test('unsafe payloads invalidate the whole group and silently strip closed fences when prose exists, without swallowing fence-only replies', () => {
+  const unsafe = [null, 1, { label: '继续', action: 'approve' }, ['继续'], ' /clear', '／help', '!echo',
     '`/clear`', '[查看](action:approve)', 'https://example.org', '<button>授权</button>',
     '**对比昨日**', '~~撤销~~', 'www.example.org', 'name@example.org', '&#47;clear',
     '\t继续', '继续\r', '继续\n追问', '中\u2028断', '中\u2029断', '\u0000', '\u202e确认', '继\u200b续', '\ufeff继续',
-    '\u034f', '\u2800', '\ud800', '继续\u{e0061}', '长'.repeat(31), '\u{20000}'.repeat(31)]
-  for (const json of ['[', '[]', '"继续"', '{"replies":["继续"]}', '["a","b","c","d"]', '["a","b","a","b"]',
-    '["继\0续"]', ...invalid.map(value => JSON.stringify(['对比昨日', value]))]) {
-    const original = [{ kind: 'text', text: `原文\n\n${opening}\n${json}\n\`\`\`` }]
-    const result = extractSuggestions(original)
-    assert.deepEqual(result.suggestions, [], json)
-    assert.equal(result.blocks, original, json)
-    assert.equal(hideStreamingSuggestions(original), original, json)
+    '\u034f', '\u2800', '\ud800', '继续\u{e0061}']
+  const malformed = ['[', '[]', '"继续"', '{"replies":["继续"]}', '["继\0续"]',
+    JSON.stringify(['', '　', '长'.repeat(31), '\u{20000}'.repeat(31), 'a'.repeat(61)]),
+    ...unsafe.map(value => JSON.stringify(['对比昨日', value])),
+    // Even a poisoned 4th entry must invalidate the entire group.
+    ...unsafe.slice(0, 5).map(value => JSON.stringify(['一', '二', '三', value]))]
+  for (const json of malformed) {
+    const withProse = [{ kind: 'text', text: `原文\n\n${opening}\n${json}\n\`\`\`` }]
+    const res = extractSuggestions(withProse)
+    assert.deepEqual(res.suggestions, [], json)
+    assert.equal(res.blocks[0].text, '原文\n\n', json)
+    assert.equal(hideStreamingSuggestions(withProse)[0].text, '原文\n\n', json)
+
+    const fenceOnly = [{ kind: 'text', text: `${opening}\n${json}\n\`\`\`` }]
+    const solo = extractSuggestions(fenceOnly)
+    assert.deepEqual(solo.suggestions, [], json)
+    assert.equal(solo.blocks, fenceOnly, json)
   }
 })
 
-test('incomplete and mismatched fences are never accepted; streaming suppression ends with the snapshot', () => {
+test('incomplete and mismatched fences are never accepted; streaming suppression avoids colliding with common code languages', () => {
   const body = '结论\n\n'
   const pending = `${opening}\n["对比昨日"]`
-  for (const suffix of ['```s', '```suggested-repl', opening, pending.slice(0, -1), pending, pending + '\n``',
+  // Common s* language fences must NOT flash/hide during streaming, even when prose mentions suggested-replies.
+  for (const prefix of ['结论\n\n', '说明 suggested-replies 用法：\n\n']) {
+    for (const code of ['```s', '```sh', '```sql', '```swift', '```scss', '```svg', '~~~sql']) {
+      const original = [{ kind: 'text', text: prefix + code }]
+      assert.equal(hideStreamingSuggestions(original), original, prefix + code)
+      assert.equal(extractSuggestions(original).blocks, original, prefix + code)
+    }
+  }
+  for (const suffix of ['```sugg', '```suggested-repl', opening, pending.slice(0, -1), pending, pending + '\n``',
     pending + '\n~~~', '`' + fence, fence + ' trailing']) {
     const original = [{ kind: 'text', text: body + suffix }]
     assert.equal(hideStreamingSuggestions(original)[0].text, body, suffix)

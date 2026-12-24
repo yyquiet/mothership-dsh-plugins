@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { classifyPromptFailure, parseSubagentTabSessionId } from '../src/host-adapter';
 import { SuggestionSessions, type Binding, type Chat } from '../src/suggestion-session';
 import type { Node, Turn } from '../src/transcript';
 
@@ -226,4 +227,103 @@ test('a late receipt cannot unlock or retire the next group; unblock is observab
   f.block.notify();
   assert.deepEqual(observed,['hidden','ready','sending','sending','hidden']);
   assert.equal(f.state(),'hidden');
+});
+
+test('sending tracks the clicked label and dismissing an unknown outcome hides the notice without unlocking resend', async () => {
+  const f = fixture();
+  let finish!: () => void;
+  f.respond(() => new Promise(resolve => { finish = () => resolve({ok:false, error:{code:'gateway/internal'}}); }));
+  const pending = f.send();
+  assert.equal(f.state(), 'sending');
+  assert.equal(f.service.pendingText?.(f.tail, f.assistant), '对比昨日数据');
+  finish();
+  await pending;
+  assert.equal(f.state(), 'unknown');
+  assert.equal(f.service.pendingText?.(f.tail, f.assistant), undefined);
+
+  const observed: string[] = [];
+  const stop = f.service.subscribe(() => observed.push(f.state()));
+  f.service.dismiss?.(f.tail, f.assistant);
+  stop();
+  assert.deepEqual(observed, ['hidden']);
+  assert.equal(f.state(), 'hidden');
+  // Dismissing must never re-enable sending for the same uncertain turn.
+  f.respond(async () => ({ok:true}));
+  await f.send();
+  assert.equal(f.sent.length, 1);
+});
+
+test('host adapter degrades safely on contract drift, supports explicit dispatch semantics, and parses subagent URIs', async () => {
+  assert.equal(classifyPromptFailure({dispatched: false, code: 'gateway/internal'}), 'rejected');
+  assert.equal(classifyPromptFailure({dispatched: true, code: 'session/agent-busy'}), 'unknown');
+  assert.equal(classifyPromptFailure(undefined), 'unknown');
+  assert.equal(classifyPromptFailure({}), 'unknown');
+
+  assert.equal(parseSubagentTabSessionId({sessionId:'main', kind:'subagentchat', contentId:'dsh-resource://subagentchat/session/child%201?tab=1'}, 'main'), 'child 1');
+  assert.equal(parseSubagentTabSessionId({sessionId:'other', kind:'subagentchat', contentId:'dsh-resource://subagentchat/session/child?x=1'}, 'main'), undefined);
+  assert.equal(parseSubagentTabSessionId({sessionId:'main', kind:'business-ui', contentId:'dsh-resource://subagentchat/session/child?x=1'}, 'main'), undefined);
+  assert.equal(parseSubagentTabSessionId({sessionId:'main', kind:'subagentchat', contentId:'dsh-resource://subagentchat/session/%E0%A4%A?x=1'}, 'main'), undefined);
+
+  // Throwing/drifted host surfaces fail closed without crashing the transcript.
+  const f = fixture();
+  f.binding.ctx.get = () => { throw Error('host changed'); };
+  assert.equal(f.mount(), undefined);
+  f.binding.session.getSnapshot = () => { throw Error('snapshot drift'); };
+  assert.equal(f.state(), 'hidden');
+  await f.send();
+  assert.deepEqual(f.sent, []);
+});
+
+test('stale session locks are bounded while preserving active in-flight locks', async () => {
+  const registry = new SuggestionSessions();
+  const active = fixture(undefined, registry);
+  let finish!: () => void;
+  active.respond(() => new Promise(resolve => { finish = () => resolve({ok:true}); }));
+  const inflight = active.send();
+  assert.equal(active.state(), 'sending');
+
+  // Create > 128 disposed sessions that leave behind settled locks.
+  for (let i = 0; i < 150; i++) {
+    const id = `old-${i}`;
+    let cleanup = () => {};
+    const events = store({change:{kind:'replace'}});
+    const generation = store<{id:number} | undefined>({id:1});
+    const connection = store('connected');
+    const inbox = store({'next-turn':[] as unknown[], 'next-step':[] as unknown[]});
+    const input = store({phase:'plain'});
+    const block = store<unknown>(undefined);
+    const status = store(new Map<string, {running?:boolean; pendingInteraction?:unknown}>([[id, {}]]));
+    const grant = store(true);
+    const turn: Turn = {turn:1, status:'closed', start:{}, end:{data:{reason:{kind:'completed'}}}, data:{source:() => store(undefined)}};
+    const assistant: Node = {key:'a', kind:'assistant-step', anchorSeq:1, visibility:'visible', location:{turn}, data:{finalNode:{messageId:'m'}, status:'settled'}};
+    const tail: Node = {key:'t', kind:'turn-tail', anchorSeq:2, visibility:'visible', location:{turn}, data:{closing:{finalNode:{messageId:'m'}}, branchUnavailable:false}};
+    const nodes = new Map([assistant, tail].map(n => [n.key, n]));
+    const chat = store<Chat>({order:['a','t'], timeline:{turnOrder:[1]}, nodes:{get:k => nodes.get(k), source:k => store(nodes.get(k))}});
+    const live = store({sessionId:id, running:false, removed:false, openState:'open', pendingSubmissions:[] as unknown[], subagent:null});
+    const binding: Binding = {
+      sessionId:id,
+      session:{...live, projections:{faceOf:() => inbox}, prompt:async () => ({ok:true})},
+      eventSource:events,
+      ctx:{effect:run => { cleanup = run(); return cleanup; }, get:() => ({blocks:{storeFor:() => block}, input:{for:() => ({state:input})}})},
+    };
+    const host = {
+      sessions:{binding:(k:string) => k === id ? binding : undefined, sessionOf:(s:Binding['ctx']) => s === binding.ctx ? binding.session : undefined},
+      uiSession:{sessionStatus:status, provide(d:{resolve(b:Binding):object}) { d.resolve(binding); return () => {}; }},
+      connection:{state:connection, generation},
+      remoteAccess:{source:() => grant},
+    };
+    registry.observe(host);
+    const svc = registry.bind(host, binding, chat, {session:id, hasSession:s => s === id, subscribe:() => () => {}}, () => true)!;
+    await svc.send(tail, assistant, '继续');
+    cleanup();
+  }
+
+  // Active in-flight session must still be tracked and locked.
+  assert.equal(active.state(), 'sending');
+  const locks = (registry as unknown as {locks: Map<string, unknown>}).locks;
+  assert.ok(locks.size <= 129, `expected bounded lock map, got ${locks.size}`);
+  finish();
+  await inflight;
+  assert.equal(active.state(), 'hidden');
+  registry.dispose();
 });

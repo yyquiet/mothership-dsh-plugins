@@ -219,6 +219,7 @@ async function checkSuggestions(editor, users, upload) {
   const turn = page.locator('.bui-turn').filter({hasText:'demo-suggestions'});
   await turn.locator('[data-business-assistant]:not([data-streaming])').waitFor();
   assert.deepEqual(suggestionsSkill,{catalog:true,systemGuidance:false,loaded:true});
+  assert.equal(await turn.locator('.bui-process').count(), 0);
   const labels = ['分析异常原因','对比昨日数据','按班次列出各工序的异常数量并生成整改建议'];
   const group = await expectSuggestions(turn,labels);
   const choice = button(group,labels[1]);
@@ -471,15 +472,9 @@ async function exercise(originalWorkbook) {
   await page.locator('.bui-progress').waitFor({state:'hidden'});
   assert.deepEqual(dashboardSkill, { catalog:true, systemGuidance:false, loaded:true });
   const report = dashboard.locator('xpath=ancestor::section[@data-business-turn]');
-  const stepsSummary = report.locator('.bui-process .bui-disclosure');
   assert.ok(await report.locator('.bui-reply').evaluate(el=>parseFloat(getComputedStyle(el).borderTopWidth)>0 && el.scrollWidth<=el.clientWidth));
-  await stepsSummary.waitFor();
-  assert.match(await stepsSummary.innerText(),/处理过程 · 已完成 1 步/);
-  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
-  await stepsSummary.click();
-  await report.getByRole('button',{name:'检查 skill'}).waitFor();
-  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
-  await stepsSummary.click();
+  assert.equal(await report.locator('.bui-process').count(), 0);
+  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(|处理过程/);
   const fieldCopy = report.getByRole('button',{name:'复制批次',exact:true});
   if (!narrow) {
     await report.locator('.bui-fields>div').filter({hasText:'A17'}).hover();

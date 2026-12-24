@@ -107,6 +107,7 @@ test('process summarizes only attributable visible roots and separates follow-up
   const root = {kind:'tool-result' as const, seq:1, callId:'r', name:'read', isError:false,
     call:{name:'read',argsRaw:'secret-input'},content:['private-response'],subCalls:[{phase:'start',callId:'c',name:'nested'}]};
   add('r','tool-call',1,{root});
+  add('skill-done','tool-call',1.5,{root:{kind:'tool-result', seq:1.5, callId:'sk1', name:'skill', isError:false, content:[], call:{name:'skill', argsRaw:'{"name":"suggested-replies"}'}}});
   add('duplicate','tool-call',2,{root});
   add('hidden','tool-call',3,{root:{...root,callId:'x'}}).visibility='hidden';
   add('bad','tool-call',4,{root:{...root,callId:'bad',name:'wrong'}});
@@ -115,9 +116,40 @@ test('process summarizes only attributable visible roots and separates follow-up
   add('a','assistant-step',7,answer('first answer'));
   add('follow','steering',8,{content:[{type:'text',text:'follow up'}]});
   add('next','tool-call',9,{root:{phase:'start',callId:'n',name:'present'}});
-  const html = render(['r','duplicate','hidden','bad','failed','interrupted','a','follow','next'].map(ref));
+  add('skill-run','tool-call',10,{root:{phase:'start',callId:'sk2',name:'skill'}});
+  const html = render(['r','skill-done','duplicate','hidden','bad','failed','interrupted','a','follow','next','skill-run'].map(ref));
   assert.match(html,/处理过程 · 已完成 1 步，失败 1 步，已中断 1 步.*first answer.*follow up.*处理过程 · 运行中 1 步/s);
-  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|aria-expanded="true"|检查|<code>present/);
+  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|aria-expanded="true"|检查|<code>present|<code>skill/);
+});
+
+test('internal skill calls alone do not render a process summary', () => {
+  const {add, render} = fixture();
+  add('sk','tool-call',1,{root:{kind:'tool-result', seq:1, callId:'sk', name:'skill', isError:false, content:[], call:{name:'skill', argsRaw:'{"name":"suggested-replies"}'}}});
+  add('a','assistant-step',2,answer('今日共生产 1,260 件。'));
+  add('tail','turn-tail',3,{});
+  const html = render(['sk','a','tail'].map(ref));
+  assert.match(html,/今日共生产 1,260 件/);
+  assert.doesNotMatch(html,/bui-process|处理过程|skill/);
+});
+
+test('suggestions highlight the active sending choice with a spinner and provide a dismiss button on unknown outcomes', () => {
+  const {add, render, turn} = fixture();
+  turn.end = {data:{reason:{kind:'completed'}}};
+  add('a','assistant-step',1,{...answer('结论\n\n```suggested-replies\n["分析异常", "对比昨日"]\n```'), finalNode:{messageId:'m'}});
+  add('tail','turn-tail',2,{closing:{finalNode:{messageId:'m'}}, branchUnavailable:false});
+
+  const sending: SuggestionSession = {
+    subscribe:() => () => {}, state:() => 'sending', pendingText:() => '对比昨日', async send() {},
+  };
+  const sendingHtml = render([ref('a'), ref('tail')], [], [], sending);
+  assert.match(sendingHtml, /<button[^>]*disabled=""[^>]*>分析异常<\/button>/);
+  assert.match(sendingHtml, /<button[^>]*disabled=""[^>]*data-sending=""[^>]*aria-busy="true"[^>]*><span class="bui-spinner"[^>]*><\/span>对比昨日<\/button>/);
+
+  const unknown: SuggestionSession = {
+    subscribe:() => () => {}, state:() => 'unknown', dismiss() {}, async send() {},
+  };
+  const unknownHtml = render([ref('a'), ref('tail')], [], [], unknown);
+  assert.match(unknownHtml, /bui-suggestions-status.*发送结果不明，请先核对会话记录。.*知道了/s);
 });
 
 test('one trusted file wraps a complete reply in event order; conflicting or broken extensions preserve the original', () => {
