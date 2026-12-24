@@ -1,0 +1,7 @@
+---
+description: Business UI 引擎和独立业务包的组件复用与视觉验收规则
+globs: "business-ui/**/*,business-ui-*/**/*"
+alwaysApply: false
+---
+
+遵守仓库根目录 [协作约束](../../CLAUDE.md)。改界面前先读 [视觉规范与验收](../../business-ui/docs/design-system.md) 和 [组件目录与用法](../../business-ui/docs/components.md)，对照 [原型](../../business-ui/docs/ui-prototype.html) 指出复用方案。基础控件统一使用引擎提供的 Radix 封装；允许定制主题、卡片层级和视觉顺序。交付时列明已验证与未验证项。
