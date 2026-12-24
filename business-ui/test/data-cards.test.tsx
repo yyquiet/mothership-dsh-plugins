@@ -51,6 +51,18 @@ test('XLSX protects carriage returns from XML line ending normalization', () => 
   assert.match(sheet, /<t xml:space="preserve">甲&#13;乙<\/t>/)
 })
 
+test('XLSX distinguishes XML-forbidden characters from literal OOXML escapes', () => {
+  const book = buildTableXlsx(['列\u0000名'], [
+    ['甲\u0001\b\u000b\f\u000e\u001f\ufffe\uffff乙'], ['_x0001_\u0001_x005F_x000a_'], ['_x0041\u000b\t&𠮷'],
+  ])
+  const sheet = strFromU8(unzipSync(book)['xl/worksheets/sheet1.xml'])
+  assert.match(sheet, /<t>列_x0000_名<\/t>/)
+  assert.match(sheet, /<t>甲_x0001__x0008__x000B__x000C__x000E__x001F__xFFFE__xFFFF_乙<\/t>/)
+  assert.match(sheet, /<t>_x005F_x0001__x0001__x005F_x005F_x005F_x000a_<\/t>/)
+  assert.match(sheet, /<t>_x005F_x0041_x000B_\t&amp;𠮷<\/t>/)
+  for (const invalid of ['\ud800', '\udfff']) assert.throws(() => buildTableXlsx(['列'], [[invalid]]), /Unicode/)
+})
+
 test('descending numeric sort preserves tied source order and keeps missing values last', () => {
   const html = renderToStaticMarkup(<Table title="" columns={['项目', '净值']} rows={[
     ['缺失', null], ['甲', '2'], ['乙', 2], ['丙', '10'], ['丁', '-1.5'], ['戊', '1,000'],

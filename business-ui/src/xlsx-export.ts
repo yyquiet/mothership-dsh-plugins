@@ -34,11 +34,16 @@ function columnName(index: number): string {
 }
 
 function escapeXmlCell(raw: string): string {
-  // Strip XML 1.0 disallowed control chars, escape OOXML literal _xHHHH_ sequences, and escape XML entities.
-  const safe = raw
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
-    .replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_')
-  return safe
+  // Protect literal OOXML escapes first, including prefixes completed by the
+  // leading underscore of an encoded control character. Never re-escape output.
+  return raw
+    .replace(/_(?=x[0-9a-f]{4}[_\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff])/gi, '_x005F_')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, char => {
+      // Unicode mode matches only unpaired surrogates, which TextEncoder would silently replace.
+      const code = char.charCodeAt(0)
+      if (code >= 0xd800 && code <= 0xdfff) throw new Error('单元格包含无效的 Unicode 字符')
+      return `_x${code.toString(16).toUpperCase().padStart(4, '0')}_`
+    })
     .replace(/&/g, '&amp;')
     .replace(/\r/g, '&#13;') // Literal CR and CRLF are normalized to LF by XML parsers.
     .replace(/</g, '&lt;')
