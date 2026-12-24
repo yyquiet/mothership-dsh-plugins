@@ -73,7 +73,9 @@ function Filters({ controls, state, setState }: ViewProps) {
 | 5 OpenUI | [ModelOpenUI](../src/openui-view.tsx) + [单系列图](../src/single-chart.tsx)和[多系列图](../src/multi-series-chart.tsx) | `Metric` 表示关键数值，`Status` 表示状态。`Form` 只做本地选择，联动用同一数据源的 `FilterTable`。图表保留单位、精确值与数据表。流式、未闭合、参数错误按围栏规则降级，绝不赋予业务动作。 |
 | 6 混合实景 | [Transcript](../src/flow.tsx)、[ReplyStatus](../src/reply-status.tsx)、[视图容器](../src/ui.tsx) | 引擎提供默认排列和外框。唯一可信匹配可用专属 `layout` 重排同轮展示，完整呈现 `children` 一次。多来源退回通用布局，不自行拼第二条时间线。 |
 
-原型第 6 组中的会话提示通过[事件分类](../src/message-classifier.ts)和 `NoticePill` 渲染。手动整理上下文、重试和长度提示使用中性底，整理失败及执行错误使用错误色。按宿主事件类型区分，助手正文出现同样的文字仍按正文处理；自动整理事件和摘要内容不展示。
+等待回复时显示 `ReplyStatus`。当前助手开始流式展示正文或图片时收起等待提示；内部推理和隐藏的推荐围栏不算正文。需要用户回答或审批时，优先提示「请在输入区处理请求」。
+
+原型第 6 组中的会话提示通过[事件分类](../src/message-classifier.ts)和 `NoticePill` 渲染。手动整理上下文、重试和长度提示使用中性底，整理失败及执行错误使用错误色。自动重试只在当前轮次等待重试时显示，开始重试、取消或轮次结束后不留提示。按宿主事件类型区分，助手正文出现同样的文字仍按正文处理；自动整理事件和摘要内容不展示。
 
 ## 扩展和验收
 

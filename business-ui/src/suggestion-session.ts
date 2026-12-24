@@ -42,33 +42,49 @@ export class SuggestionSessions {
   // selected. First rendering Business UI is not evidence of a fresh window.
   observe(host: SuggestionHost) {
     const { uiSession, connection } = host;
-    if (!uiSession || typeof uiSession.provide !== 'function' || !connection || !isObservable(connection.generation)) return;
+    if (!uiSession || typeof uiSession.provide !== 'function' || !connection || !isObservable(connection.generation) || !isObservable(connection.state)) return;
     return safeRead(() => uiSession.provide({
       resolve: binding => {
-        if (binding && !this.baselines.has(binding)) this.track(binding, connection.generation);
+        if (binding && !this.baselines.has(binding)) this.track(binding, connection);
         return {};
       },
     }), undefined);
   }
 
-  private track(binding: Binding, generation: Observable<{ id: number } | undefined>) {
+  private track(binding: Binding, { generation, state }: NonNullable<SuggestionHost['connection']>) {
     if (!isObservable(binding.eventSource) || typeof binding.ctx?.effect !== 'function') return;
     const { sessionId, eventSource } = binding;
-    // connected precedes history replay. Only a full replacement, not an
-    // older-page prepend or an incremental event, admits the new generation.
+    const currentGeneration = () => safeRead(() => generation.getSnapshot()?.id, undefined);
     const record: { generation?: number; dispose(): void } = {
-      generation: safeRead(() => generation.getSnapshot()?.id, undefined),
+      generation: currentGeneration(),
       dispose: () => {},
     };
     const dispose = safeRead(() => binding.ctx.effect(() => {
+      // session/follow and $events resume independently. A fresh journal can
+      // arrive during the handshake, before $events assigns its generation.
+      let awaitingGeneration = false;
+      const stopState = state.subscribe(() => {
+        if (state.getSnapshot() === 'disconnected') awaitingGeneration = false;
+      });
+      const stopGeneration = generation.subscribe(() => {
+        if (!awaitingGeneration) return;
+        const id = currentGeneration();
+        if (id === undefined) return;
+        record.generation = id;
+        awaitingGeneration = false;
+      });
       const stop = eventSource.subscribe(() => {
         if (safeRead(() => eventSource.getSnapshot()?.change?.kind, undefined) !== 'replace') return;
-        record.generation = safeRead(() => generation.getSnapshot()?.id, undefined);
+        record.generation = currentGeneration();
+        const phase = record.generation === undefined ? safeRead(() => state.getSnapshot(), undefined) : undefined;
+        awaitingGeneration = phase === 'connecting' || phase === 'connected';
         const lock = this.locks.get(sessionId);
         if (lock) for (const notify of lock.listeners) notify();
       });
       return () => {
         stop();
+        stopGeneration();
+        stopState();
         this.baselines.delete(binding);
         this.bound.delete(binding);
         if (!this.locks.get(sessionId)?.current) this.locks.delete(sessionId);

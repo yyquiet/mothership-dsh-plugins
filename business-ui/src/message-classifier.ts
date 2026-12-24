@@ -44,7 +44,7 @@ function label(table: Record<string,string>, key?: string) {
 }
 
 // Host notices are typed events, never inferred from assistant or user text.
-export function classifyNotice({ kind, data }: Node): { text: string; error?: boolean } | null {
+export function classifyNotice({ kind, data, location }: Node): { text: string; error?: boolean } | null {
   switch (kind) {
     case 'turn-trigger': {
       const source = data.source?.kind ?? ''
@@ -56,10 +56,9 @@ export function classifyNotice({ kind, data }: Node): { text: string; error?: bo
       text: label(failures, data.code) ?? (data.message ? `执行失败：${data.message}` : '执行失败'), error: true,
     }
     case 'turn-max-tokens': return { text: '已达到本次回复长度上限。' }
-    case 'model-retry': {
-      const state = data.current?.retryState
-      return { text: state === 'scheduled' ? '等待重试' : state === 'cancelled' ? '重试已取消' : '已开始重试' }
-    }
+    case 'model-retry':
+      // The host keeps the last attempt as 'started' even after a successful reply.
+      return location.turn?.status === 'open' && data.current?.retryState === 'scheduled' ? { text: '等待重试' } : null
     case 'manual-compaction': {
       const outcome = data.command?.outcome
       if (data.compaction) return { text: '已整理会话上下文' }

@@ -127,6 +127,53 @@ test('switching from native to Business UI for the first time after reconnect ca
   assert.equal(f.state(),'ready');
 });
 
+test('journal-first reconnect restores the mounted group and the next answer without reloading', async () => {
+  const f = fixture();
+  const observed: string[] = [];
+  const stop = f.service.subscribe(() => observed.push(f.state()));
+  f.generation.value = undefined;
+  f.generation.notify();
+  f.connection.value = 'connecting';
+  f.connection.notify();
+  f.events.notify(); // session/follow has installed a full replacement before $events is ready.
+  f.events.value.change.kind = 'append';
+  f.events.notify();
+  f.connection.value = 'connected';
+  f.connection.notify();
+  await f.send();
+  assert.equal(f.sent.length,0);
+  assert.ok(observed.every(state => state === 'hidden'));
+  f.generation.value = {id:2};
+  f.generation.notify();
+  assert.equal(observed.at(-1),'ready');
+  f.live.running = true;
+  f.status.notify();
+  assert.equal(observed.at(-1),'hidden');
+  f.tail.data.closing!.finalNode.messageId = f.assistant.data.finalNode!.messageId = 'next';
+  f.live.running = false;
+  f.chat.notify();
+  assert.equal(observed.at(-1),'ready');
+  await f.send();
+  assert.equal(f.sent.length,1);
+  stop();
+});
+
+test('an interrupted handshake cannot lend its journal to a subsequent connection', async () => {
+  const f = fixture();
+  f.generation.value = undefined;
+  f.connection.value = 'connecting';
+  f.events.notify();
+  f.connection.value = 'disconnected';
+  f.connection.notify();
+  f.connection.value = 'connected';
+  f.generation.value = {id:2};
+  f.generation.notify();
+  await f.send();
+  assert.equal(f.sent.length,0);
+  f.events.notify();
+  assert.equal(f.state(),'ready');
+});
+
 test('reconnected history is not current until the journal installs a new baseline', async () => {
   const f = fixture();
   f.generation.value = undefined;

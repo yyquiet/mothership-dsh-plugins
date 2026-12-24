@@ -88,6 +88,18 @@ function PublicText({text}: {text:string}) {
   return <div style={{whiteSpace:'pre-wrap'}}>{publicMarkdown(text)}</div>;
 }
 
+// The card and progress indicator consume the same immutable streaming snapshot.
+type Blocks = NonNullable<Node['data']['blocks']>;
+const liveParts = new WeakMap<Blocks, ReturnType<typeof classifyMessage>>();
+function streamingParts(blocks: Blocks) {
+  let parts = liveParts.get(blocks);
+  if (!parts) {
+    parts = classifyMessage(hideStreamingSuggestions(blocks), false);
+    liveParts.set(blocks, parts);
+  }
+  return parts;
+}
+
 const MessageCard = memo(function MessageCard({node, ctx, blocks = node.data.blocks ?? [], awaitingTail}: {
   node: Node; ctx: Context; blocks?: Node['data']['blocks']; awaitingTail: boolean;
 }) {
@@ -97,9 +109,8 @@ const MessageCard = memo(function MessageCard({node, ctx, blocks = node.data.blo
   const parts = useMemo(() => {
     // assistant/message can settle before turn/end. Do not flash (or copy)
     // its protocol while the host is still deciding which step closes the turn.
-    const visible = streaming ? hideStreamingSuggestions(blocks) :
-      settled && awaitingTail ? extractSuggestions(blocks).blocks : blocks;
-    return classifyMessage(visible, !streaming);
+    if (streaming) return streamingParts(blocks);
+    return classifyMessage(settled && awaitingTail ? extractSuggestions(blocks).blocks : blocks, true);
   }, [blocks, streaming, settled, awaitingTail]);
   const copyable = useMemo(() => {
     if (!settled) return;
@@ -134,7 +145,7 @@ const MessageCard = memo(function MessageCard({node, ctx, blocks = node.data.blo
   </article>;
 });
 
-function Notice({node}: {node: Node}) {
+function renderNotice(node: Node) {
   const {kind, data} = node;
   if (kind === 'question-reply') return <section data-business-questions="">
     {data.questions?.length ? data.questions.map(q => {
@@ -204,24 +215,24 @@ function Suggestions({session, tail, assistant, labels}: {session: SuggestionSes
   </div>;
 }
 
-const noFiles = {subscribe: () => () => {}, getSnapshot: () => undefined};
+const emptySource = {subscribe: () => () => {}, getSnapshot: () => undefined};
 const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment; ctx: Context; suggestions?: SuggestionSession}) {
   const source = useMemo(() => combine(segment.keys.map(key => ctx.store.source(key))), [segment, ctx.store]);
   const nodes = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot).filter((n): n is Node => n?.visibility === 'visible');
   const tail = nodes.find(n => n.kind === 'turn-tail');
   const turn = (tail ?? nodes.at(-1))?.location.turn;
   const range = segment.fileRange;
-  const otherTail = range && !tail ? ctx.store.source(range.tail) : noFiles;
+  const otherTail = range && !tail ? ctx.store.source(range.tail) : emptySource;
   const sharedTail = useSyncExternalStore(otherTail.subscribe, otherTail.getSnapshot, otherTail.getSnapshot);
   // A standalone event can split the closing message and its footer across sections.
   const closing = (tail ?? sharedTail)?.data.closing?.finalNode.messageId;
-  const finalSource = segment.assistant ? ctx.store.source(segment.assistant) : noFiles;
+  const finalSource = segment.assistant ? ctx.store.source(segment.assistant) : emptySource;
   const final = useSyncExternalStore(finalSource.subscribe, finalSource.getSnapshot, finalSource.getSnapshot);
   const assistant = !closing ? undefined : final?.data.finalNode?.messageId === closing ? final :
     nodes.find(n => n.kind === 'assistant-step' && n.data.finalNode?.messageId === closing);
   const parsed = useMemo(() => assistant?.data.status === 'settled' && assistant.data.blocks
     ? extractSuggestions(assistant.data.blocks) : undefined, [assistant]);
-  const files = (tail ?? sharedTail)?.location.turn?.data.source('deliverables') ?? noFiles;
+  const files = (tail ?? sharedTail)?.location.turn?.data.source('deliverables') ?? emptySource;
   const deliveries = useSyncExternalStore(files.subscribe, files.getSnapshot, files.getSnapshot);
   const fileList = useMemo(() => {
     const presented = deliveries?.presented;
@@ -298,7 +309,7 @@ const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment
       const {name: toolName, callId} = block;
       content = contribute({kind:'tool', sessionId, cwd, toolName, callId, phase:'result', block,
         inspect: ctx.inspectCall && (() => ctx.inspectCall?.(callId))}, `tool:${callId}`);
-    } else content = <Notice node={node}/>;
+    } else content = renderNotice(node);
     if (content && key === anchor) anchor = undefined;
     if (!content) continue;
     const row = <div key={key} data-chat-node-key={key} data-chat-anchor-key={key} data-chat-flow-key={key}
@@ -346,6 +357,16 @@ const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment
   prev.segment.fileRange?.before === next.segment.fileRange?.before &&
   prev.segment.keys.length === next.segment.keys.length && prev.segment.keys.every((key,i) => key === next.segment.keys[i]));
 
+function RunningStatus({store, assistant}: {store: Nodes; assistant?: string}) {
+  // Subscribe only to visibility changes, not to each token or unrelated turns.
+  const source = useMemo(() => assistant ? select(store.source(assistant), node =>
+    node?.visibility === 'visible' && node.data.status === 'running' && !!node.data.blocks &&
+    streamingParts(node.data.blocks).some(part => part.kind === 'images' || /\S/.test(part.text))
+  ) : emptySource, [store, assistant]);
+  const streaming = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
+  return streaming ? null : <ReplyStatus waiting={false}/>;
+}
+
 export function Transcript(props: FlowProps & Services) {
   const {contents, groups, MarkdownText, Fence, TableCard, entries, pendingInputs, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot} = props;
   const store = props.useChat(s => s.nodes);
@@ -361,7 +382,7 @@ export function Transcript(props: FlowProps & Services) {
   const members = useSyncExternalStore(membership.subscribe, membership.getSnapshot, membership.getSnapshot);
   const placement = useMemo(() => placements(entries, groups, store), [entries, groups, store, members]);
   const turns = useSyncExternalStore(placement.subscribe, placement.getSnapshot, placement.getSnapshot);
-  const segments = useMemo(() => project(entries, groups, store), [entries, groups, store, members, turns]);
+  const {segments, activeAssistant} = useMemo(() => project(entries, groups, store), [entries, groups, store, members, turns]);
   const lifetime = React.useRef(false);
   React.useLayoutEffect(() => {
     lifetime.current = true;
@@ -377,7 +398,7 @@ export function Transcript(props: FlowProps & Services) {
     {segments.map(segment => <Reply key={segment.id} segment={segment} ctx={ctx}
       suggestions={segment === segments.at(-1) && !waiting && !running && !pendingInputs.length ? props.suggestions : undefined}/>)}
     {opening}
-    {(waiting || running) && <ReplyStatus waiting={waiting}/>}
+    {waiting ? <ReplyStatus waiting/> : running && <RunningStatus store={store} assistant={activeAssistant}/>}
     {steering}
   </TranscriptLifetime.Provider>;
 }

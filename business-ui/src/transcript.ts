@@ -61,8 +61,9 @@ function outcomeRole(node: Node) {
   if (node.kind === 'assistant-step' && (node.data.status === 'interrupted' || node.data.status === 'aborted')) return 'stopped';
 }
 
-export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes): Segment[] {
+export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes) {
   const result: Segment[] = [];
+  let latestTurn: number | undefined;
   const outcomes = new Map<number, {
     owner: Segment; tail?: string; assistant?: string; detailed?: boolean; stopped?: boolean;
     breaks?: {segment: Segment; before: number}[];
@@ -94,6 +95,7 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
       continue;
     }
     // A standalone event can split a turn. Prefer its tail, or the last visible segment.
+    latestTurn = turn;
     let outcome = outcomes.get(turn);
     if (!outcome) outcomes.set(turn, outcome = {owner:segment});
     if (!outcome.tail) outcome.owner = segment;
@@ -115,7 +117,8 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
     }
     owner.fileRange = {tail, from, before:Infinity};
   }
-  return result;
+  const latest = latestTurn === undefined ? undefined : outcomes.get(latestTurn);
+  return {segments: result, activeAssistant: latest?.tail ? undefined : latest?.assistant};
 }
 
 // Filter at the individual source, before combine scans the whole window.

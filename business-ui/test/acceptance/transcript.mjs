@@ -61,6 +61,21 @@ export async function checkTranscript(browser) {
     const status = page.getByRole('status');
     await status.getByText('请在输入区处理请求').waitFor();
     assert.deepEqual(await sections.allTextContents(), ['历史正文','末尾']);
+    await page.evaluate(() => window.feed.interaction.set(new Map()));
+    await status.waitFor({state:'detached'});
+    await page.evaluate(() => window.feed.update('last','',2));
+    await status.getByText('正在回复…').waitFor();
+    await page.clock.fastForward(15_000);
+    await status.getByText('响应较慢，仍在处理中…').waitFor();
+    await page.evaluate(() => window.feed.update('last','末',2));
+    await page.getByText('末',{exact:true}).waitFor();
+    assert.equal(await status.count(),0);
+    await page.clock.fastForward(65_000);
+    await page.evaluate(() => window.feed.update('last','末尾',2));
+    await page.getByText('末尾',{exact:true}).waitFor();
+    assert.equal(await status.count(),0);
+    await page.evaluate(() => window.feed.interaction.set(new Map([['demo',{pendingInteraction:true}]])));
+    await status.getByText('请在输入区处理请求').waitFor();
     await page.evaluate(() => {
       window.feed.update('hidden','已公开',2);
       window.feed.update('late','新到达',2);

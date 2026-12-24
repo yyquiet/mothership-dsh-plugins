@@ -252,6 +252,33 @@ test('partial Turn navigation, manual retry, sanitized errors and command outcom
   assert.doesNotMatch(html(),/已整理会话上下文/);
 });
 
+test('automatic retries leave no status row after the countdown, including in restored history', () => {
+  const {add,render,turn} = fixture();
+  turn.status = 'open';
+  add('u','user',1,{content:[{type:'text',text:'早班数据'}]});
+  const current = {retryState:'scheduled'};
+  add('retry','model-retry',2,{current});
+  const entries = ['u','retry'].map(ref);
+  assert.match(render(entries),/data-chat-flow-kind="model-retry".*等待重试/);
+  current.retryState = 'started';
+  assert.doesNotMatch(render(entries),/model-retry|bui-reply|bui-notice/);
+  turn.status = 'closed';
+  add('a','assistant-step',3,answer('计划达成率 95%'));
+  add('tail','turn-tail',4,{});
+  const completed = render([...entries,ref('a'),ref('tail')]);
+  assert.match(completed,/早班数据.*计划达成率 95%/);
+  assert.doesNotMatch(completed,/model-retry|bui-notice|已开始重试/);
+  add('error','turn-error',3,{code:'TIMEOUT'});
+  for (const state of ['cancelled','scheduled']) {
+    current.retryState = state;
+    const failed = render([...entries,ref('error')]);
+    assert.match(failed,/请求超时/);
+    assert.doesNotMatch(failed,/model-retry|等待重试|重试已取消/);
+  }
+  add('example','assistant-step',3,answer('已开始重试'));
+  assert.match(render([ref('example')]),/data-business-assistant.*已开始重试/);
+});
+
 test('manual compaction uses a notice pill without treating matching assistant text as a host event', () => {
   const {add,render} = fixture();
   const cmd = add('cmd','manual-compaction',1,{command:{outcome:null}});
@@ -295,6 +322,23 @@ test('a model-only reply has no empty copy action, even with multiple blocks or 
   assert.doesNotMatch(html,/复制|private/);
   blocks.push({kind:'text',text:'公开说明'});
   assert.match(render([ref('a')]),/公开说明.*aria-label="复制"/);
+});
+
+test('only public streaming content replaces the wait indicator, not reasoning or suggestions', () => {
+  const {add,turn,render} = fixture();
+  turn.status = 'open';
+  const step = add('live','assistant-step',1,{status:'running'});
+  const pending = [{requestId:'next',text:'接下来',placement:'steering' as const}];
+  const html = () => render([ref('live')],[],pending);
+  for (const text of ['', '  ', '```suggested-replies\n["继续"]']) {
+    step.data.blocks = answer(text).blocks;
+    assert.match(html(),/正在回复.*接下来/s);
+  }
+  step.data.blocks = answer('首段正文').blocks;
+  assert.match(html(),/首段正文.*接下来/s);
+  assert.doesNotMatch(html(),/bui-progress|SECRET/);
+  step.data.status = 'settled';
+  assert.match(html(),/正在回复/);
 });
 
 test('steering stays below running state after a synthetic length notice', () => {

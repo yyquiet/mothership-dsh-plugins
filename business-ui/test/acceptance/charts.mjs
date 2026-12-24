@@ -48,7 +48,7 @@ export async function exerciseCharts({page, chat, surface, click, expandCard, re
   const inline = charts('inline');
   const chart = kind => inline.locator(`[data-chart-kind="${kind}"]`);
   await chart('area').waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'停止生成'}).first().waitFor({state:'hidden'});
   for (const kind of ['pie','donut']) {
     const fig = chart(kind);
     await fig.getByRole('button',{name:/自然: 70/}).press('Enter');
@@ -116,7 +116,7 @@ export async function selectMarker(point, series, touch) {
 export async function checkDenseLines(page, narrow) {
   const fig = page.getByRole('figure', {name:'密集折线'});
   await fig.waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'停止生成'}).first().waitFor({state:'hidden'});
   assert.ok(await fig.locator('.bd-plot-wrap').evaluate(wrap => {
     const reply = wrap.closest('.bui-reply');
     return wrap.scrollWidth > wrap.clientWidth && reply.scrollWidth <= reply.clientWidth;

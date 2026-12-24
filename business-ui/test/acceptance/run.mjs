@@ -91,7 +91,7 @@ async function develop() {
         const next = turn.nth(await turn.count());
         await chat(command);
         await next.locator('[data-business-assistant]').first().waitFor();
-        await page.locator('.bui-progress').waitFor({state:'hidden'});
+        await waitForIdle();
         console.log(`${command} 回复已完成。`);
       }
     }
@@ -151,10 +151,15 @@ async function boot(names) {
   console.log('boot OK:', names.join(', ') || 'native');
 }
 
+// The waiting indicator disappears on the first visible chunk, not at turn end.
+function waitForIdle() {
+  return page.getByRole('button',{name:'停止生成'}).first().waitFor({state:'hidden'});
+}
+
 async function chat(prompt) {
   const input = page.locator('[data-conversation-session] [contenteditable=true]').first();
   await page.getByText(/DeepSeek-V4/).first().waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   await input.click();
   await input.press('ControlOrMeta+a');
   await input.press('Backspace');
@@ -332,9 +337,10 @@ async function exercise(originalWorkbook) {
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'plain.png')});
   await chat('stream-stop');
   await page.locator('[data-business-assistant][data-streaming=true]').waitFor();
+  assert.equal(await page.locator('.bui-progress').count(),0, 'waiting indicator remained during streaming');
   assert.equal(await page.locator('[data-business-assistant][data-streaming=true] [data-text-interaction-source]').count(),0);
   await page.getByRole('button',{name:'停止生成'}).first().click();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   await answers.getByText(/中途停止测试/).first().waitFor();
   await page.reload();
   await answers.getByText(/中途停止测试/).first().waitFor();
@@ -361,7 +367,7 @@ async function exercise(originalWorkbook) {
   await page.getByRole('radio',{name:'仅本批次'}).click();
   await page.getByRole('button',{name:/^提交/}).click();
   await page.locator('[data-business-questions]').filter({hasText:'仅本批次'}).waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   assert.equal(await page.locator('.bui-suggestions').count(),0);
   await chat('demo-approval');
   await waiting.waitFor();
@@ -369,7 +375,7 @@ async function exercise(originalWorkbook) {
   assert.equal(await page.locator('.bui-suggestions').count(),0);
   await page.getByRole('button',{name:'拒绝',exact:true}).click();
   await waiting.waitFor({state:'hidden'});
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const rejected = page.locator('.bui-turn').filter({hasText:'demo-approval'});
   assert.doesNotMatch(await rejected.innerText(),/declined\.txt/);
   assert.equal(await rejected.locator('.bui-reply').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
@@ -379,7 +385,7 @@ async function exercise(originalWorkbook) {
   await page.getByRole('button',{name:'继续生成',exact:true}).click();
   await page.getByText('已请求继续生成',{exact:true}).waitFor();
   await page.locator('.bui-turn').last().getByText('Local fixture complete.',{exact:true}).waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const fileInput = page.locator('input[type=file]').first();
   await checkSuggestions(editor,users,() => fileInput.setInputFiles([
     {name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local attachment')},
@@ -410,7 +416,7 @@ async function exercise(originalWorkbook) {
   await page.keyboard.press('Escape');
   await viewer.waitFor({state:'hidden'});
   await waitForFocus(firstImage);
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const checkRichTable = async area => {
     const table = area.locator('table').filter({hasText:'作废'});
     await table.locator('a[href="https://example.org/abc"]').waitFor();
@@ -435,7 +441,7 @@ async function exercise(originalWorkbook) {
   console.log('Flow: question, approval rejection, retry, attachment order and native GFM parity OK');
   await chat('demo-ui');
   await page.getByText('Isolated card',{exact:true}).nth(1).waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const choose = async (area, label) => {
     const trigger = area.getByRole('combobox');
     if (narrow) {
@@ -469,7 +475,7 @@ async function exercise(originalWorkbook) {
   await chat('A17 批次早班冲压正常 16 件，晚班焊接异常 12 件、组装正常 8 件。请用可按班次和异常联动筛选的图表展示生产日报');
   const dashboard = surface('inline').filter({hasText:'班次分析'});
   await page.locator('[data-business-card=fields]').getByText('A17').waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   assert.deepEqual(dashboardSkill, { catalog:true, systemGuidance:false, loaded:true });
   const report = dashboard.locator('xpath=ancestor::section[@data-business-turn]');
   assert.ok(await report.locator('.bui-reply').evaluate(el=>parseFloat(getComputedStyle(el).borderTopWidth)>0 && el.scrollWidth<=el.clientWidth));
@@ -597,7 +603,7 @@ async function exercise(originalWorkbook) {
   const deliveryReply = delivery.locator('.bui-reply');
   const delivered = deliveryReply.locator('[data-business-file]');
   await deliveryReply.locator('[data-business-assistant]:not([data-streaming])').waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   await delivered.getByRole('button',{name:/report\.txt.*打开文件/}).waitFor();
   await deliveryReply.locator('[data-business-card=table]').getByText('待复核',{exact:true}).waitFor();
   await deliveryReply.locator('[data-business-card=openui]').getByText('交付总数',{exact:true}).waitFor();
@@ -730,14 +736,14 @@ async function exercise(originalWorkbook) {
     await page.waitForFunction(length => (document.querySelector('[data-business-assistant][data-streaming=true]')?.textContent.length ?? 0) > length + 600,initialLength);
     assert.ok(Math.abs((await middle.boundingBox()).y - prior) < 10, 'stream must not steal scroll');
     await page.getByRole('button',{name:'停止生成'}).first().click();
-    await page.locator('.bui-progress').waitFor({state:'hidden'});
+    await waitForIdle();
     assert.equal(await page.locator('.bui-suggestions').count(),0);
     await chat('demo-ui');
     const mainToggle = page.getByRole('checkbox',{name:'Local toggle'}).first();
     await mainToggle.check();
     await chat('demo-split');
     await page.locator('.bui-turn').filter({hasText:'demo-split'}).locator('[data-business-assistant]:not([data-streaming])').first().waitFor();
-    await page.locator('.bui-progress').waitFor({state:'hidden'});
+    await waitForIdle();
     await mode().click();
     await native().first().waitFor({state:'attached'});
     await page.getByRole('button',{name:/1 个子智能体/}).click();
