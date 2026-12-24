@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmFootnoteFromMarkdown } from 'mdast-util-gfm-footnote'
+import { gfmFootnote } from 'micromark-extension-gfm-footnote'
 import type { RootContent } from 'mdast'
 import { BodyMarkdown, MarkdownHostContext, type MarkdownHost } from '../src/markdown'
 import { classifyMarkdown, publicMarkdown } from '../src/message-classifier'
@@ -78,7 +80,7 @@ function delegatedMarkdown(text: string, streaming = false) {
         {renderCode?.({ lang: node.lang ?? '', code: node.value, streaming })}
       </React.Fragment>
     }
-    return fromMarkdown(text).children.map(visit)
+    return fromMarkdown(text, { extensions: [gfmFootnote()], mdastExtensions: [gfmFootnoteFromMarkdown()] }).children.map(visit)
   }
   const html = renderToStaticMarkup(<MarkdownHostContext.Provider value={host}>
     <BodyMarkdown {...base} streaming={streaming} text={text} cards={classifyMarkdown(text, !streaming)} MarkdownText={MarkdownText}
@@ -110,6 +112,56 @@ test('the host receives footnote references and nested definitions in one docume
     assert.match(html, /卡片 0/)
     assert.equal(documents.length, 1)
     assert.ok(documents[0].startsWith('说明[^a]') && documents[0].endsWith(prefix + '[^a]: foot note'))
+  }
+})
+
+test('GFM footnote fences render in place and never expose even an unfinished program on copy', () => {
+  for (const [opening, indent] of [
+    ['[^detail]: Note\n\n    ', '    '],
+    ['  [^detail]: ', '    '],
+    ['> [^detail]: ', '>     '],
+    ['>   [^detail]: ', '>     '],
+    ['- [^detail]: Note\n\n      ', '      '],
+    ['- Note\n\n    [^detail]: ', '      '],
+  ]) {
+    const before = '说明[^detail] 与 [链接][r]\n\n' + opening
+    const complete = example.replaceAll('\n', '\n' + indent)
+    const after = `\n${indent}**更多**\n\n[r]: /notes`
+    for (const streaming of [true, false]) {
+      const text = before + complete + after
+      const { html, nodes, documents } = delegatedMarkdown(text, streaming)
+      assert.equal(documents.length, 1)
+      assert.ok(nodes.some(node => node.type === 'footnoteReference' && node.identifier === 'detail'))
+      assert.ok(nodes.some(node => node.type === 'linkReference' && node.identifier === 'r'))
+      const definition = nodes.find(node => node.type === 'footnoteDefinition')
+      assert.deepEqual(definition?.children.slice(-2).map(child => child.type), ['code', 'paragraph'])
+      assert.match(html, /卡片 0/)
+      assert.equal(publicMarkdown(text), before + after)
+
+      const partial = before + '```openui\n' + indent + 'root = Text("private")'
+      const pending = delegatedMarkdown(partial, streaming)
+      assert.match(pending.html, streaming ? /正在生成/ : /不完整/)
+      assert.equal(publicMarkdown(partial), before)
+    }
+  }
+})
+
+test('multiple footnote labels on the opening line each contribute one continuation indent', () => {
+  const before = '说明[^outer] 和 [^inner]\n\n[^outer]: [^inner]: '
+  const text = before + '~~~openui\n        root = Text("literal")\n        ~~~'
+  const {html,nodes} = delegatedMarkdown(text)
+  assert.deepEqual(nodes.filter(n => n.type === 'footnoteDefinition').map(n => n.identifier), ['outer','inner'])
+  assert.match(html,/卡片 0/)
+  assert.doesNotMatch(html,/bui:|root =/)
+  assert.equal(publicMarkdown(text),before)
+  assert.match(delegatedMarkdown(before + '~~~openui\n        root = Text("private")',true).html,/正在生成/)
+})
+
+test('outer Markdown fences and indented code examples inside footnotes stay public', () => {
+  for (const sample of ['````markdown\n' + example + '\n````', '    ' + example.replaceAll('\n', '\n    ')]) {
+    const text = '说明[^a]\n\n[^a]: 示例\n\n    ' + sample.replaceAll('\n', '\n    ')
+    assert.deepEqual(classifyMarkdown(text, true), [])
+    assert.equal(publicMarkdown(text), text)
   }
 })
 

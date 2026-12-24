@@ -39,7 +39,12 @@ function WithCards({ host, slots, labels, children }: React.PropsWithChildren<{
   const { MarkdownDelegateProvider, useMarkdownDelegate, FenceCodeBlock, FenceMathBlock } = host
   const delegate = useMarkdownDelegate()
   function renderCode(info: FenceInfo) {
-    if (info.lang === 'bui-card' && slots.has(info.code)) return slots.get(info.code)
+    if (info.lang === 'bui-card') {
+      // Optional indentation before a footnote label can survive in the code value.
+      // Only normalize generated keys; pass original examples through unchanged.
+      const slot = slots.get(info.code.trimStart())
+      if (slot !== undefined) return slot
+    }
     if (delegate.renderCode) return delegate.renderCode(info)
     if (!info.streaming && info.lang === 'math') return <FenceMathBlock code={info.code} />
     return <FenceCodeBlock lang={info.lang} code={info.code} streaming={info.streaming} labels={labels} />

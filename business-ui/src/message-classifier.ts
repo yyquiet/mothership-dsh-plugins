@@ -1,9 +1,11 @@
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmAutolinkLiteralFromMarkdown } from 'mdast-util-gfm-autolink-literal'
+import { gfmFootnoteFromMarkdown } from 'mdast-util-gfm-footnote'
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
 import { mathFromMarkdown } from 'mdast-util-math'
 import { gfmAutolinkLiteral } from 'micromark-extension-gfm-autolink-literal'
+import { gfmFootnote } from 'micromark-extension-gfm-footnote'
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
 import { gfmTable } from 'micromark-extension-gfm-table'
 import { math } from 'micromark-extension-math'
@@ -134,8 +136,8 @@ function fieldsOf(node: List): Field[] | undefined {
 
 // Match DSH rc.5: a single tilde is literal. Its mdast autolink version
 // also keeps addresses directly following a path separator as plain text.
-const extensions = [math(), gfmAutolinkLiteral(), gfmStrikethrough({ singleTilde: false }), gfmTable()]
-const nodes = [mathFromMarkdown(), gfmAutolinkLiteralFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()]
+const extensions = [math(), gfmAutolinkLiteral(), gfmFootnote(), gfmStrikethrough({ singleTilde: false }), gfmTable()]
+const nodes = [mathFromMarkdown(), gfmAutolinkLiteralFromMarkdown(), gfmFootnoteFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()]
 
 /** Keep plain text and streaming Markdown on the host's incremental path. */
 export function classifyMarkdown(text: string, enhance: boolean): Card[] {
@@ -154,21 +156,35 @@ export function classifyMarkdown(text: string, enhance: boolean): Card[] {
   } }] })
   type Block = (typeof tree)['children'][number]
   function hasDefinition(node: Block): boolean {
-    return node.type === 'definition' || ((node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') &&
+    return node.type === 'definition' || node.type === 'footnoteDefinition' || ((node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') &&
       node.children.some(hasDefinition))
   }
   // Definitions have document scope even when they occur inside a quote or list.
-  // Only the host parses GFM footnotes. Keep potential definitions in its document
-  // regardless of container prefixes (quotes, list markers, or both).
-  const references = tree.children.some(hasDefinition) || (text.includes('[^') && text.includes(']:'))
+  const references = tree.children.some(hasDefinition)
+  const footnotes: Span[] = []
   function collect(node: Block, nested = false) {
     if (node.type === 'code' && node.lang?.toLowerCase() === 'openui') {
       const { start, end } = node.position!
       const card: Card = { kind: 'openui', start: start.offset!, end: end.offset!, code: node.value, closed: closed.has(node), index: index++ }
       // For an in-place fence, subsequent lines repeat quote prefixes and indent
       // past any opening list markers (including multi-digit ordered markers).
-      if (nested || references) card.continuation = text.slice(card.start - start.column + 1, card.start).replace(/[^>\t ]/g, ' ')
+      if (nested || references) {
+        let cursor = card.start - start.column + 1
+        let prefix = ''
+        // Each definition opened on this line contributes four continuation
+        // spaces, independent of label width. Keep outer quote/list prefixes.
+        for (const note of footnotes) {
+          if (note.start < cursor) continue
+          prefix += text.slice(cursor, note.start) + '    '
+          cursor = note.end
+        }
+        card.continuation = (prefix + text.slice(cursor, card.start)).replace(/[^>\t ]/g, ' ')
+      }
       cards.push(card)
+    } else if (node.type === 'footnoteDefinition' && node.children.length) {
+      footnotes.push({ start: node.position!.start.offset!, end: node.children[0].position!.start.offset! })
+      for (const child of node.children) collect(child, true)
+      footnotes.pop()
     } else if (node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') {
       for (const child of node.children) collect(child, true)
     }
