@@ -47,6 +47,17 @@ export async function checkPrototype(browser) {
     const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
     const activate = selector => touch ? page.locator(selector).tap() : page.locator(selector).click();
     const focused = selector => page.locator(`${selector}:focus`).waitFor();
+    const stepToBoundary = async (from, to, steps) => {
+      const button = page.locator(from);
+      await button.focus();
+      for (let step = 1; step < steps; step++) {
+        await page.keyboard.press('Enter');
+        await focused(from);
+      }
+      await page.keyboard.press('Enter');
+      assert.ok(await button.isDisabled(), `${from} must disable at the boundary`);
+      await focused(to);
+    };
     const checkDialog = async (dialog, first, last) => {
       assert.ok(await page.locator(dialog).evaluate(el => el.contains(document.activeElement)));
       await page.locator('#themeBtn').focus();
@@ -75,6 +86,18 @@ export async function checkPrototype(browser) {
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'CNC-A03');
     }
 
+    const sort = '[data-md-sort="2"]';
+    await page.locator(sort).press('Enter');
+    await focused(`th[aria-sort="ascending"] ${sort}`);
+    await page.keyboard.press('Space');
+    await focused(`th[aria-sort="descending"] ${sort}`);
+    await stepToBoundary('#mdNext', '#mdPrev', 2);
+    await stepToBoundary('#mdPrev', '#mdNext', 2);
+    await page.keyboard.press('Tab');
+    await focused('#mdCopyBtn');
+    await page.keyboard.press('Enter');
+    await focused('#mdCopyBtn');
+
     const thumb = '#singleGallery .bui-thumb';
     await page.locator(thumb).press('Enter');
     await checkDialog('#viewer', '#vPrev', '.viewer-stage');
@@ -94,6 +117,24 @@ export async function checkPrototype(browser) {
         body.scrollWidth <= body.clientWidth && bars.scrollWidth <= bars.clientWidth &&
         (table.scrollWidth <= table.clientWidth || ['auto', 'scroll'].includes(getComputedStyle(table).overflowX));
     }), '390px: stack the linked chart below the table, with any horizontal scroll local to the table');
+    for (const bar of ['[data-bar="2"]', '[data-ft-bar="1"]']) {
+      await page.locator(bar).press('Space');
+      await focused(`${bar}[aria-pressed="true"]`);
+      await page.keyboard.press('Enter');
+      await focused(`${bar}[aria-pressed="false"]`);
+    }
+    await stepToBoundary('#lnPrev', '#lnNext', 3);
+    await stepToBoundary('#lnNext', '#lnPrev', 6);
+    for (const toggle of ['#barToggleTbl', '#lnToggleTbl']) {
+      await page.locator(toggle).press('Enter');
+      await focused(toggle);
+      await page.keyboard.press('Space');
+      await focused(toggle);
+    }
+    await page.locator('#ftCheck').press('Space');
+    await focused('#ftCheck');
+    await page.keyboard.press('Space');
+    await focused('#ftCheck');
     await activate('[data-ft-bar="3"]');
     await page.keyboard.press('Escape');
     await focused(direct);
@@ -130,6 +171,6 @@ export async function checkPrototype(browser) {
     await activate('#fsMount [data-expand="openui:sidebar"]');
     await activate('#closeSidebarBtn');
     await focused(direct);
-    console.log('Prototype: theme contrast, navigation, modal focus and responsive card migration OK');
+    console.log('Prototype: theme contrast, navigation, control and modal focus, responsive card migration OK');
   } finally { await page.close(); }
 }

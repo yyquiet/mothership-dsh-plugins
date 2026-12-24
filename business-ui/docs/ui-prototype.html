@@ -1411,6 +1411,19 @@ document.getElementById('closeSidebarBtn').onclick = () => returnInline();
 fsBackdrop.addEventListener('click', e => { if (e.target === fsBackdrop) exitFullscreen(); });
 fsBackdrop.addEventListener('cancel', e => { e.preventDefault(); exitFullscreen(); });
 
+// Keep keyboard focus local to the table or chart being refreshed.
+function replaceControls(mount, html) {
+  const focused = mount.querySelector('button:focus');
+  const key = focused && ['data-md-sort', 'data-bar', 'data-ft-bar'].find(attr => focused.hasAttribute(attr));
+  const selector = focused?.id ? `#${focused.id}` : key && `[${key}="${focused.getAttribute(key)}"]`;
+  mount.innerHTML = html;
+  if (!selector) return;
+  const replacement = mount.querySelector(selector);
+  // At either end of the pager or line stepper, continue on the opposite button.
+  if (replacement?.disabled) replacement.closest('.bar-group').querySelector('button:enabled').focus();
+  else replacement?.focus();
+}
+
 /* ==========================================================================
    2. Markdown Table (Sortable, Numeric Right-Align, 5/15 Page Size, TSV Copy)
    ========================================================================== */
@@ -1460,7 +1473,7 @@ function renderMdTable() {
   const page = Math.min(mdState.page, pageCount - 1);
   const slice = sorted.slice(page * pageSize, (page + 1) * pageSize);
 
-  mount.innerHTML = `
+  replaceControls(mount, `
     <div class="bui-table-scroll">
       <table class="bui-table" aria-label="数据表">
         <thead>
@@ -1494,7 +1507,7 @@ function renderMdTable() {
         <span id="mdCopyState" role="status"></span>
         <button type="button" class="mini-btn outlined" id="mdCopyBtn">复制表格</button>
       </div>
-    </div>`;
+    </div>`);
 
   mount.querySelectorAll('[data-md-sort]').forEach(b => {
     b.onclick = () => {
@@ -1626,7 +1639,7 @@ function renderBarChart() {
   const zeroPct = (-min / span) * 100;
   const sel = barState.selected;
 
-  mount.innerHTML = `
+  replaceControls(mount, `
     <div class="oui-block-head">
       <h4>BarChart · 双向零轴条形图（含负值与异常语义色）</h4>
       <button type="button" class="mini-btn outlined" id="barToggleTbl">${barState.showTable ? '收起数据表' : '查看数据表'}</button>
@@ -1654,7 +1667,7 @@ function renderBarChart() {
       <table class="bui-table" style="border-top:1px solid var(--border-l1)">
         <thead><tr><th><button type="button">项目</button></th><th class="is-num"><button type="button">数值</button></th></tr></thead>
         <tbody>${barData.map(d => `<tr><td>${d.label}</td><td class="is-num">${d.value}</td></tr>`).join('')}</tbody>
-      </table>` : ''}`;
+      </table>` : ''}`);
 
   mount.querySelectorAll('[data-bar]').forEach(b => {
     b.onclick = () => { const i = Number(b.dataset.bar); barState.selected = barState.selected === i ? null : i; renderBarChart(); };
@@ -1678,7 +1691,7 @@ function renderLineChart() {
   const pts = lineValues.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const area = `${x(0).toFixed(1)},${(H - padB).toFixed(1)} ${pts} ${x(lineValues.length - 1).toFixed(1)},${(H - padB).toFixed(1)}`;
 
-  mount.innerHTML = `
+  replaceControls(mount, `
     <div class="oui-block-head">
       <h4>LineChart · 趋势折线图</h4>
       <div class="bar-group">
@@ -1715,7 +1728,7 @@ function renderLineChart() {
       <table class="bui-table" style="border-top:1px solid var(--border-l1)">
         <thead><tr><th><button type="button">项目</button></th><th class="is-num"><button type="button">数值</button></th></tr></thead>
         <tbody>${lineLabels.map((l, i) => `<tr style="${i === active ? 'background:var(--brand-soft)' : ''}"><td>${l}</td><td class="is-num">${lineValues[i]}%</td></tr>`).join('')}</tbody>
-      </table>` : ''}`;
+      </table>` : ''}`);
 
   mount.querySelectorAll('[data-ln-pt]').forEach(g => {
     const idx = Number(g.dataset.lnPt);
@@ -1761,7 +1774,7 @@ function renderFilterTable() {
       </tr>`).join('')}</tbody>
     </table>`;
   const max = Math.max(1, ...rows.map(r => r.val));
-  bMount.innerHTML = `
+  replaceControls(bMount, `
     <div class="oui-block-head"><h4>项目 · 计数</h4></div>
     <div class="bd-bars">
       ${rows.map((r, i) => `<button type="button" class="bd-bar" data-ft-bar="${i}" aria-pressed="${ftState.selected === i}">
@@ -1769,7 +1782,7 @@ function renderFilterTable() {
         <span class="bd-track"><span class="bd-fill ${r.status === '异常' ? 'abn' : ''}" style="left:0;width:${(r.val / max * 100).toFixed(1)}%"></span></span>
         <span class="bd-bar-val">${r.val}</span>
       </button>`).join('')}
-    </div>`;
+    </div>`);
   bMount.querySelectorAll('[data-ft-bar]').forEach(b => {
     b.onclick = () => { const i = Number(b.dataset.ftBar); ftState.selected = ftState.selected === i ? null : i; renderFilterTable(); };
   });
