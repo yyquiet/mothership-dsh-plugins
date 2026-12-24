@@ -139,13 +139,10 @@ function fieldsOf(node: List): Field[] | undefined {
 const extensions = [math(), gfmAutolinkLiteral(), gfmFootnote(), gfmStrikethrough({ singleTilde: false }), gfmTable()]
 const nodes = [mathFromMarkdown(), gfmAutolinkLiteralFromMarkdown(), gfmFootnoteFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()]
 
-/** Keep plain text and streaming Markdown on the host's incremental path. */
-export function classifyMarkdown(text: string, enhance: boolean): Card[] {
-  const possibleFence = /(?:```|~~~)[ \t]*[oO&]/.test(text)
-  if (!possibleFence && !(enhance && (text.includes('|') || /^[ \t]*[-*+]\s+.*[:：]/m.test(text)))) return []
-  const cards: Card[] = []
+/** Use the same document grammar and explicit closing tokens for all model fences. */
+export function parseMarkdown(text: string) {
   const closed = new Set<Code>()
-  let current: Code | undefined, index = 0
+  let current: Code | undefined
   const tree = fromMarkdown(text, { extensions, mdastExtensions: [...nodes, { enter: {
     // EOF, including the implicit end of a quote, is not a closing fence.
     codeFencedFence() {
@@ -154,6 +151,16 @@ export function classifyMarkdown(text: string, enhance: boolean): Card[] {
       else if (current) closed.add(current)
     },
   } }] })
+  return { tree, closed }
+}
+
+/** Keep plain text and streaming Markdown on the host's incremental path. */
+export function classifyMarkdown(text: string, enhance: boolean): Card[] {
+  const possibleFence = /(?:```|~~~)[ \t]*[oO&]/.test(text)
+  if (!possibleFence && !(enhance && (text.includes('|') || /^[ \t]*[-*+]\s+.*[:：]/m.test(text)))) return []
+  const cards: Card[] = []
+  const { tree, closed } = parseMarkdown(text)
+  let index = 0
   type Block = (typeof tree)['children'][number]
   function hasDefinition(node: Block): boolean {
     return node.type === 'definition' || node.type === 'footnoteDefinition' || ((node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') &&

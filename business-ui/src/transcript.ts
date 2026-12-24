@@ -29,12 +29,14 @@ export interface Node {
     answers?: readonly {id: string; selected: readonly string[]; custom?: string}[];
     outcome?: {kind: string; text?: string};
     finalNode?: {messageId?: string}; source?: {kind?: string; stopReason?: string};
+    closing?: {finalNode: {messageId: string}} | null; branchUnavailable?: boolean;
     command?: {outcome: {kind: string} | null}; compaction?: unknown;
   };
 }
 export interface Nodes { get(key: string): Node | undefined; source(key: string): Observable<Node | undefined> }
 export interface Segment {
   id: string; turn?: number; keys: string[]; outcome?: 'stopped' | 'ended';
+  assistant?: string;
   fileRange?: {tail: string; from: number; before: number};
 }
 
@@ -62,7 +64,7 @@ function outcomeRole(node: Node) {
 export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes): Segment[] {
   const result: Segment[] = [];
   const outcomes = new Map<number, {
-    owner: Segment; tail?: string; detailed?: boolean; stopped?: boolean;
+    owner: Segment; tail?: string; assistant?: string; detailed?: boolean; stopped?: boolean;
     breaks?: {segment: Segment; before: number}[];
   }>();
   let interruptedTurn: number | undefined;
@@ -96,10 +98,12 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
     if (!outcome) outcomes.set(turn, outcome = {owner:segment});
     if (!outcome.tail) outcome.owner = segment;
     if (role === 'turn-tail') outcome.tail = key;
+    if (node.kind === 'assistant-step') outcome.assistant = key;
     if (role === 'turn-error') outcome.detailed = true;
     if (role === 'stopped') outcome.stopped = true;
   }
-  for (const {owner, detailed, stopped, tail, breaks} of outcomes.values()) {
+  for (const {owner, detailed, stopped, tail, assistant, breaks} of outcomes.values()) {
+    if (tail && breaks) owner.assistant = assistant;
     if (!detailed) owner.outcome = stopped ? 'stopped' : 'ended';
     // Only a visible tail releases files. Cut at the intervening event, not the next turn node.
     if (!tail || !breaks) continue;

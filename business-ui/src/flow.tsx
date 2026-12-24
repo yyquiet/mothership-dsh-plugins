@@ -5,6 +5,8 @@ import { Copy } from './copy';
 import type { ComponentType, ReactNode } from 'react';
 import { BodyMarkdown } from './markdown';
 import { classifyMessage, classifyNotice, publicMarkdown } from './message-classifier';
+import { extractSuggestions, hideStreamingSuggestions } from './suggested-replies';
+import type { SuggestionSession } from './suggestion-session';
 import { ImageCard } from './image-card';
 import { FileCard } from './file-card';
 import { ReplyStatus } from './reply-status';
@@ -25,6 +27,7 @@ interface Actions {
 }
 export interface FlowProps extends Actions {
   entries: readonly Entry[]; pendingInputs: readonly Pending[];
+  suggestions?: SuggestionSession;
   useChat<T>(select: (state: {nodes: Nodes}) => T): T;
   useSession<T>(select: (state: {running: boolean}) => T): T;
   useSessionStatus<T>(select: (state: Map<string, {pendingInteraction?: unknown}>) => T): T;
@@ -85,11 +88,19 @@ function PublicText({text}: {text:string}) {
   return <div style={{whiteSpace:'pre-wrap'}}>{publicMarkdown(text)}</div>;
 }
 
-const MessageCard = memo(function MessageCard({node, ctx}: {node: Node; ctx: Context}) {
-  const {blocks = [], status} = node.data;
+const MessageCard = memo(function MessageCard({node, ctx, blocks = node.data.blocks ?? [], awaitingTail}: {
+  node: Node; ctx: Context; blocks?: Node['data']['blocks']; awaitingTail: boolean;
+}) {
+  const {status} = node.data;
   const streaming = status === 'running';
   const settled = status === 'settled' && !!node.data.finalNode?.messageId;
-  const parts = useMemo(() => classifyMessage(blocks, !streaming), [blocks, streaming]);
+  const parts = useMemo(() => {
+    // assistant/message can settle before turn/end. Do not flash (or copy)
+    // its protocol while the host is still deciding which step closes the turn.
+    const visible = streaming ? hideStreamingSuggestions(blocks) :
+      settled && awaitingTail ? extractSuggestions(blocks).blocks : blocks;
+    return classifyMessage(visible, !streaming);
+  }, [blocks, streaming, settled, awaitingTail]);
   const copyable = useMemo(() => {
     if (!settled) return;
     const texts: string[] = [];
@@ -163,8 +174,20 @@ function Process({steps, inspect}: {steps: Map<string, Step>; inspect: Actions['
   </div>;
 }
 
+function Suggestions({session, tail, assistant, labels}: {session: SuggestionSession; tail: Node; assistant: Node; labels: readonly string[]}) {
+  const read = () => session.state(tail, assistant);
+  const state = useSyncExternalStore(session.subscribe, read, read);
+  if (state === 'hidden') return null;
+  if (state === 'unknown') return <NoticePill error>发送结果不明，请先核对会话记录。</NoticePill>;
+  return <div role="group" aria-label="推荐回复" className="bui-suggestions" data-text-interaction-exclude="">
+    {labels.map(text => <Button key={text} type="button" className="bui-button" disabled={state === 'sending'}
+      onClick={() => void session.send(tail, assistant, text)}>{text}</Button>)}
+    {state === 'rejected' && <NoticePill error>消息未发送，请重试。</NoticePill>}
+  </div>;
+}
+
 const noFiles = {subscribe: () => () => {}, getSnapshot: () => undefined};
-const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Context}) {
+const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment; ctx: Context; suggestions?: SuggestionSession}) {
   const source = useMemo(() => combine(segment.keys.map(key => ctx.store.source(key))), [segment, ctx.store]);
   const nodes = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot).filter((n): n is Node => n?.visibility === 'visible');
   const tail = nodes.find(n => n.kind === 'turn-tail');
@@ -172,6 +195,14 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   const range = segment.fileRange;
   const otherTail = range && !tail ? ctx.store.source(range.tail) : noFiles;
   const sharedTail = useSyncExternalStore(otherTail.subscribe, otherTail.getSnapshot, otherTail.getSnapshot);
+  // A standalone event can split the closing message and its footer across sections.
+  const closing = (tail ?? sharedTail)?.data.closing?.finalNode.messageId;
+  const finalSource = segment.assistant ? ctx.store.source(segment.assistant) : noFiles;
+  const final = useSyncExternalStore(finalSource.subscribe, finalSource.getSnapshot, finalSource.getSnapshot);
+  const assistant = !closing ? undefined : final?.data.finalNode?.messageId === closing ? final :
+    nodes.find(n => n.kind === 'assistant-step' && n.data.finalNode?.messageId === closing);
+  const parsed = useMemo(() => assistant?.data.status === 'settled' && assistant.data.blocks
+    ? extractSuggestions(assistant.data.blocks) : undefined, [assistant]);
   const files = (tail ?? sharedTail)?.location.turn?.data.source('deliverables') ?? noFiles;
   const deliveries = useSyncExternalStore(files.subscribe, files.getSnapshot, files.getSnapshot);
   const fileList = useMemo(() => {
@@ -237,7 +268,8 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     let content: ReactNode;
     if (human) content = <User message={data} actions={ctx}/>;
     else if (kind === 'assistant-step') {
-      content = <MessageCard node={node} ctx={ctx}/>;
+      content = <MessageCard node={node} ctx={ctx} blocks={node === assistant ? parsed?.blocks : undefined}
+        awaitingTail={!tail && !sharedTail && turn?.status === 'open'}/>;
     } else if (kind === 'tool-call') {
       const block = data.root;
       if (!block) continue;
@@ -273,6 +305,9 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   }
   const Layout = !range && !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0].layout : undefined;
   if (!Layout) flushReply();
+  const showSuggestions = suggestions && tail && assistant && segment.outcome === 'ended' && !!parsed?.suggestions.length &&
+    (matches.length > 0 || !!deliveries?.presented?.length || !!deliveries?.produced?.length ||
+      parsed.blocks.some(b => b.kind === 'text' ? b.text?.trim() : b.kind === 'image' && b.attachment));
   // Emit one outcome even when the assistant had no public blocks to render.
   const reason = turn?.end?.data.reason.kind;
   const outcome = reason === 'interrupted' ? '已中断' : reason === 'error' ? '执行失败' : reason === 'aborted' || segment.outcome === 'stopped' ? '已停止' : null;
@@ -284,9 +319,10 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
       <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
     </Boundary> : replies}
     {segment.outcome && outcome && <NoticePill error={reason === 'error'}>{outcome}</NoticePill>}
+    {showSuggestions && <Suggestions session={suggestions} tail={tail} assistant={assistant} labels={parsed.suggestions}/>}
   </section>;
 }, (prev, next) => prev.ctx === next.ctx && prev.segment.turn === next.segment.turn &&
-  prev.segment.outcome === next.segment.outcome &&
+  prev.suggestions === next.suggestions && prev.segment.assistant === next.segment.assistant && prev.segment.outcome === next.segment.outcome &&
   prev.segment.fileRange?.tail === next.segment.fileRange?.tail &&
   prev.segment.fileRange?.from === next.segment.fileRange?.from &&
   prev.segment.fileRange?.before === next.segment.fileRange?.before &&
@@ -320,7 +356,8 @@ export function Transcript(props: FlowProps & Services) {
     target.push(<User key={item.requestId ?? item.id} message={item} actions={ctx} pending/>);
   });
   return <TranscriptLifetime.Provider value={lifetime}>
-    {segments.map(segment => <Reply key={segment.id} segment={segment} ctx={ctx}/>)}
+    {segments.map(segment => <Reply key={segment.id} segment={segment} ctx={ctx}
+      suggestions={segment === segments.at(-1) && !waiting && !running && !pendingInputs.length ? props.suggestions : undefined}/>)}
     {opening}
     {(waiting || running) && <ReplyStatus waiting={waiting}/>}
     {steering}

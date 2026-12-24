@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTableXlsx } from '../../src/xlsx-export.ts';
-import { dashboardSkill, model } from './model.mjs';
+import { conversationCalls, dashboardSkill, model, submittedReply, suggestionsSkill } from './model.mjs';
 import { checkChartDownload, checkScrollableTable, exerciseCharts, checkDenseLines } from './charts.mjs';
 import { checkControls } from './controls.mjs';
 import { checkActions } from './actions.mjs';
@@ -200,6 +200,78 @@ async function returnToCard(card, desktopPosition = 'sidebar') {
   }
 }
 
+async function expectSuggestions(turn, labels) {
+  const group = turn.locator(':scope > div.bui-suggestions[role=group][aria-label="推荐回复"]:last-child');
+  await group.waitFor();
+  assert.equal(await page.locator('.bui-suggestions').count(),1);
+  assert.deepEqual(await group.locator('button').allTextContents(),labels);
+  const body = await turn.locator('.bui-reply').allTextContents();
+  assert.ok(body.length && ['suggested-replies', ...labels].every(label => !body.some(part => part.includes(label))));
+  assert.ok(await group.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth &&
+    el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('button')].every(node =>
+      node.clientWidth > 0 && node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)));
+  return group;
+}
+
+async function checkSuggestions(editor, users, upload) {
+  const before = conversationCalls;
+  await chat('demo-suggestions');
+  const turn = page.locator('.bui-turn').filter({hasText:'demo-suggestions'});
+  await turn.locator('[data-business-assistant]:not([data-streaming])').waitFor();
+  assert.deepEqual(suggestionsSkill,{catalog:true,systemGuidance:false,loaded:true});
+  const labels = ['分析异常原因','对比昨日数据','按班次列出各工序的异常数量并生成整改建议'];
+  const group = await expectSuggestions(turn,labels);
+  const choice = button(group,labels[1]);
+  if (narrow) {
+    const rows = await group.locator('button').evaluateAll(items => items.map(el => el.getBoundingClientRect().top));
+    assert.ok(rows[2] > rows[0], 'Long suggestions wrap on a narrow screen');
+  } else {
+    await button(group,labels[0]).focus();
+    await page.keyboard.press('Tab');
+    await waitForFocus(choice);
+  }
+  if (process.env.BUI_SHOTS) await turn.screenshot({path:join(process.env.BUI_SHOTS,'suggestions.png')});
+  const draft = '这是尚未发送的草稿';
+  await editor.fill(draft);
+  const quote = editor.locator('[data-composer-quote]');
+  if (!narrow) {
+    const mode = page.getByRole('button',{name:'Business UI 会话显示'});
+    await mode.click();
+    await page.locator('[data-slot="conversation.chat.node"] strong').filter({hasText:'普通内容'}).dblclick();
+    await page.locator('[data-text-interaction-surface] button').click();
+    await quote.waitFor();
+    await mode.click();
+    await group.waitFor();
+  }
+  const draftBefore = await editor.innerText();
+  assert.ok(draftBefore.includes(draft));
+  await upload();
+  const attachments = page.locator('button[aria-label*="notes.txt"], img[alt="table.png"], img[alt="pixel.png"]');
+  await attachments.nth(2).waitFor({state:'attached'});
+  const prior = await users.count();
+  assert.equal(conversationCalls - before,2, 'Only the skill call and its final answer are needed');
+  if (narrow) await choice.tap();
+  else await choice.dblclick();
+  const next = page.locator('.bui-turn').filter({has:page.locator('[data-business-user]').filter({hasText:labels[1]})});
+  await next.getByText('昨日有 10 件异常，今天增加了 2 件。',{exact:true}).waitFor();
+  await expectSuggestions(next,['对比两天的异常率']);
+  assert.equal(conversationCalls - before,3);
+  assert.deepEqual(submittedReply,[{type:'text',text:labels[1]}]);
+  assert.equal(await users.count(),prior + 1);
+  assert.deepEqual(await next.locator('[data-message-bubble]').allTextContents(),[labels[1]]);
+  assert.equal(await next.locator('[data-business-user] img,[data-business-user] [title="notes.txt"]').count(),0);
+  assert.equal(await editor.innerText(),draftBefore);
+  if (!narrow) assert.equal(await quote.count(),1);
+  assert.equal(await attachments.count(),3);
+  assert.doesNotMatch(await turn.innerText(),/suggested-replies|对比昨日数据/);
+  if (!narrow) {
+    const answer = turn.getByRole('article',{name:'助手回复'});
+    await click(answer,'复制');
+    await answer.getByText('已复制',{exact:true}).waitFor();
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trim(),'今日共生产 1,260 件，发现 12 件异常，主要集中在晚班焊接工序。');
+  }
+}
+
 async function exercise(originalWorkbook) {
   const {archive,digest} = pack();
   await boot([]);
@@ -281,12 +353,19 @@ async function exercise(originalWorkbook) {
   await chat('demo-question');
   const waiting = page.getByText('请在输入区处理请求',{exact:true});
   await waiting.waitFor();
+  const question = page.locator('.bui-turn').filter({hasText:'demo-question'});
+  await question.getByText('请先选择范围。',{exact:true}).waitFor();
+  assert.doesNotMatch(await question.innerText(), /不应代替回答|suggested-replies/);
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await page.getByRole('radio',{name:'仅本批次'}).click();
   await page.getByRole('button',{name:/^提交/}).click();
   await page.locator('[data-business-questions]').filter({hasText:'仅本批次'}).waitFor();
   await page.locator('.bui-progress').waitFor({state:'hidden'});
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await chat('demo-approval');
   await waiting.waitFor();
+  await page.locator('.bui-turn').filter({hasText:'demo-approval'}).getByText(/不能替代审批/).first().waitFor();
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await page.getByRole('button',{name:'拒绝',exact:true}).click();
   await waiting.waitFor({state:'hidden'});
   await page.locator('.bui-progress').waitFor({state:'hidden'});
@@ -301,9 +380,11 @@ async function exercise(originalWorkbook) {
   await page.locator('.bui-turn').last().getByText('Local fixture complete.',{exact:true}).waitFor();
   await page.locator('.bui-progress').waitFor({state:'hidden'});
   const fileInput = page.locator('input[type=file]').first();
-  await fileInput.setInputFiles([{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local attachment')},
+  await checkSuggestions(editor,users,() => fileInput.setInputFiles([
+    {name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local attachment')},
     {name:'table.png',mimeType:'image/png',buffer:gridImage},
-    {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}]);
+    {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')},
+  ]));
   await chat('demo-upload');
   await users.last().getByText(/notes.txt/).first().waitFor();
   await users.last().locator('img').nth(1).waitFor();
@@ -339,11 +420,17 @@ async function exercise(originalWorkbook) {
     if (area === answers) await plain.getByRole('button', {name:'目录'}).waitFor();
   };
   await checkRichTable(answers);
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await mode().click();
   await native().first().waitFor({state:'attached'});
   await checkRichTable(page);
+  await native().filter({hasText:'对比两天的异常率'}).first().waitFor({state:'attached'});
   await mode().click();
   await checkRichTable(answers);
+  await answers.getByText(/昨日有 10 件异常/).waitFor();
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
+  assert.equal(await answers.filter({hasText:'对比两天的异常率'}).count(),0);
+  console.log('Suggestions: on-demand skill, one text submission, draft attachments, copy and native history OK');
   console.log('Flow: question, approval rejection, retry, attachment order and native GFM parity OK');
   await chat('demo-ui');
   await page.getByText('Isolated card',{exact:true}).nth(1).waitFor();
@@ -517,6 +604,10 @@ async function exercise(originalWorkbook) {
   await deliveryReply.locator('[data-business-assistant]:not([data-streaming])').waitFor();
   await page.locator('.bui-progress').waitFor({state:'hidden'});
   await delivered.getByRole('button',{name:/report\.txt.*打开文件/}).waitFor();
+  await deliveryReply.locator('[data-business-card=table]').getByText('待复核',{exact:true}).waitFor();
+  await deliveryReply.locator('[data-business-card=openui]').getByText('交付总数',{exact:true}).waitFor();
+  await expectSuggestions(delivery,['查看待复核记录']);
+  const deliveryCalls = conversationCalls;
   assert.ok(await deliveryReply.evaluate(el => parseFloat(getComputedStyle(el).borderWidth) > 0 &&
     el.scrollWidth <= el.clientWidth && !el.querySelector('[data-business-user]')));
   assert.equal(await delivered.count(),2);
@@ -569,6 +660,8 @@ async function exercise(originalWorkbook) {
   await restoredDelivery.locator('[data-business-file]').getByText('summary.xlsx',{exact:true}).waitFor();
   await restoredDelivery.locator('[data-business-file]').getByText('report.txt',{exact:true}).waitFor();
   await restoredDelivery.getByText('处理过程 · 已完成 2 步',{exact:true}).waitFor();
+  await expectSuggestions(restoredDelivery,['查看待复核记录']);
+  assert.equal(conversationCalls,deliveryCalls, 'Restoring suggestions must not invoke the model');
   console.log('Flow: disabled-engine native history and restored delivery OK');
   const current = page.locator('[data-conversation-session]').first();
   const original = await current.getAttribute('data-conversation-session');
@@ -583,6 +676,7 @@ async function exercise(originalWorkbook) {
   await mode().click();
   await firstReply.locator('table').waitFor();
   assert.equal(await page.locator('[data-business-user]').count(),1);
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   console.log('Flow: native fork and return to Business UI OK');
   if (!narrow) {
     for (let i = 0; i < 26; i++) {
@@ -590,11 +684,16 @@ async function exercise(originalWorkbook) {
       await chat(prompt);
       await page.locator('.bui-turn').filter({hasText:prompt}).locator('[data-business-assistant] .bui-copy').waitFor();
     }
+    const latest = page.locator('.bui-turn').filter({hasText:'history-125'});
+    await expectSuggestions(latest,['查看上一轮记录']);
+    const historyCalls = conversationCalls;
     await page.reload();
     const earlier = page.locator('[data-chat-history] button');
     await earlier.waitFor();
     await earlier.click();
     await firstReply.locator('table').waitFor();
+    await expectSuggestions(latest,['查看上一轮记录']);
+    assert.equal(conversationCalls,historyCalls);
     const prompts = await page.locator('[data-business-user] [data-message-bubble]').allTextContents();
     assert.deepEqual(prompts,['plain-markdown',...Array.from({length:26},(_,i)=>`history-${100+i}`)]);
     const middle = page.getByText('history-110',{exact:true}).last();
@@ -621,6 +720,7 @@ async function exercise(originalWorkbook) {
     await chat('stream-stop');
     const live = page.locator('[data-business-assistant][data-streaming=true]');
     await live.waitFor();
+    assert.equal(await page.locator('.bui-suggestions').count(),0);
     await page.mouse.move(660,340);
     const beforeScroll = (await middle.boundingBox()).y;
     await page.mouse.wheel(0,-1800);
@@ -636,6 +736,7 @@ async function exercise(originalWorkbook) {
     assert.ok(Math.abs((await middle.boundingBox()).y - prior) < 10, 'stream must not steal scroll');
     await page.getByRole('button',{name:'停止生成'}).first().click();
     await page.locator('.bui-progress').waitFor({state:'hidden'});
+    assert.equal(await page.locator('.bui-suggestions').count(),0);
     await chat('demo-ui');
     const mainToggle = page.getByRole('checkbox',{name:'Local toggle'}).first();
     await mainToggle.check();
@@ -654,6 +755,8 @@ async function exercise(originalWorkbook) {
     const childCard = side.locator('[data-business-ui-position=inline]').filter({hasText:'独立的子会话正文'});
     const childToggle = childCard.getByRole('checkbox',{name:'子会话选择'});
     await childToggle.waitFor();
+    const childTurn = side.locator('.bui-turn').filter({hasText:'独立的子会话正文'});
+    await expectSuggestions(childTurn,['继续核对子会话']);
     assert.equal(await childToggle.isChecked(),false);
     assert.equal(await mainToggle.isChecked(),true);
     assert.equal(await button(childCard,'在右侧栏打开').count(),0);
@@ -675,6 +778,12 @@ async function exercise(originalWorkbook) {
     assert.equal(await mainToggle.isChecked(),false);
     assert.equal(await side.locator('[data-business-assistant]').getByRole('button',{name:'复制',exact:true}).count(),0);
     await page.locator('[data-business-user]').filter({hasText:'demo-split'}).first().waitFor();
+    const childGroup = await expectSuggestions(childTurn,['继续核对子会话']);
+    await button(childGroup,'继续核对子会话').press('Enter');
+    await side.locator('[data-business-assistant]').getByText('子会话核对完成。',{exact:true}).waitFor();
+    await side.locator('[data-business-user]').getByText('继续核对子会话',{exact:true}).waitFor();
+    assert.equal(await page.locator('[data-business-user]').filter({hasText:'继续核对子会话'}).count(),1);
+    assert.equal(await page.locator('.bui-suggestions').count(),0);
     console.log('Flow: split-session switch and reading during generation OK');
   }
 }

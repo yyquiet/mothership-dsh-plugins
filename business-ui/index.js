@@ -16,6 +16,11 @@ export function apply(ctx) {
   const upstream = readFileSync(new URL('./skills/openui-views/SKILL.md', import.meta.url), 'utf8');
   const reference = readFileSync(new URL('./docs/openui.md', import.meta.url), 'utf8');
   ctx.skills.register({
+    name: 'suggested-replies', source: 'bundled',
+    description: '回答后有具体的后续追问可供用户点选时，按需读取此技能来推荐下一句话。没有合适的下一步时省略。',
+    content: readFileSync(new URL('./skills/suggested-replies/SKILL.md', import.meta.url), 'utf8'),
+  });
+  ctx.skills.register({
     name: 'openui-views', source: 'bundled',
     description: '在会话中生成交互图表、数据看板、图表联动筛选和可排序明细时使用。输出 `openui` 围栏前先读取此技能。',
     content: [

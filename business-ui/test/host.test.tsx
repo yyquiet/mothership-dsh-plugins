@@ -71,7 +71,8 @@ test('a mounted flow follows replacements of the host grouped conversation snaps
     },
   };
   const stop = mount({
-    slots, sessions:{binding:id => id}, uiConversation:{binding:() => ({snapshot})},
+    slots, sessions:{binding:id => ({sessionId:id} as import('../src/suggestion-session').Binding), sessionOf:() => undefined},
+    uiConversation:{binding:() => ({snapshot, target:() => observer(undefined)})},
     sidebarRightTabs:{register:() => () => {}},
     sidebarRight:{mounted:observer('a'),openTabs:observer([]),openTab(){},close(){},active:() => undefined,isExpanded:() => false},
     effect:run => run(),

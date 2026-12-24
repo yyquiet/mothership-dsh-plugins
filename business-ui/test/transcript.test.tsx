@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Contents } from '../src/contents';
 import { Transcript } from '../src/flow';
+import type { SuggestionSession } from '../src/suggestion-session';
 import type { Entry, Node, Pending, Turn } from '../src/transcript';
 import type { PresentedFile as FileRecord } from '../src/contract';
 
@@ -19,8 +20,8 @@ function fixture(files: FileRecord[] = [], produced?: {path:string}[]) {
   }
   const store = {get:(key:string)=>items.get(key), source:(key:string)=>observe(items.get(key))};
   const contents = new Contents();
-  const render = (entries: Entry[], members: Entry[] = [], pending: Pending[] = []) => renderToStaticMarkup(<Transcript
-    entries={entries} pendingInputs={pending} sessionId="s"
+  const render = (entries: Entry[], members: Entry[] = [], pending: Pending[] = [], suggestions?: SuggestionSession) => renderToStaticMarkup(<Transcript
+    entries={entries} pendingInputs={pending} sessionId="s" suggestions={suggestions}
     useChat={select => select({nodes:store})} useSession={select => select({running:pending.length>0})} useSessionStatus={select => select(new Map())}
     groups={{groupSource: () => observe({members})}} contents={contents} MarkdownText={({text}) => <p>{text}</p>}
     openFile={()=>{}} loadImage={async()=>''} renderFactorySlot={(_, {content, facts}) => <>
@@ -32,6 +33,49 @@ function fixture(files: FileRecord[] = [], produced?: {path:string}[]) {
 const ref = (key:string): Entry => ({key,kind:'node'});
 const answer = (text:string) => ({blocks:[{kind:'reasoning',text:'SECRET'},{kind:'text',text}], status:'settled'});
 
+test('hide only the closing assistant protocol across a standalone event and later turns, not user or intermediate examples', () => {
+  const {add,render,turn} = fixture();
+  turn.end = {data:{reason:{kind:'completed'}}};
+  const fence = (label:string) => '```suggested-replies\n["' + label + '"]\n```';
+  add('user','user',1,{content:[{type:'text',text:fence('用户示例')}]});
+  add('early','assistant-step',2,{...answer(fence('中间步骤')),finalNode:{messageId:'a'}});
+  add('final','assistant-step',3,{...answer('保留结论\n\n' + fence('仅限末尾')),finalNode:{messageId:'b'}});
+  add('note','manual-compaction',4,{command:{outcome:null}}).location = {};
+  add('tail','turn-tail',5,{closing:{finalNode:{messageId:'b'}},branchUnavailable:false});
+  add('new','user',6,{content:[{type:'text',text:'新一轮'}]}).location = {turn:{...turn,turn:2}};
+  for (const keys of [['user','early','final','tail'],['user','early','final','note','tail','new']]) {
+    const html = render(keys.map(ref));
+    assert.match(html,/用户示例.*中间步骤.*保留结论/s);
+    assert.doesNotMatch(html,/仅限末尾|bui-suggestions/);
+  }
+});
+
+test('settling a step does not reveal its protocol before the host decides which assistant closes the turn', () => {
+  const {add,render,turn} = fixture();
+  turn.status = 'open';
+  add('a','assistant-step',1,{...answer('尚待确认\n\n```suggested-replies\n["查看详情"]\n```'),finalNode:{messageId:'a'}});
+  const pending = render([ref('a')]);
+  assert.match(pending,/尚待确认/);
+  assert.doesNotMatch(pending,/suggested-replies|查看详情/);
+  turn.status = 'closed';
+  add('b','assistant-step',2,{...answer('最后结论'),finalNode:{messageId:'b'}});
+  add('tail','turn-tail',3,{closing:{finalNode:{messageId:'b'}}});
+  assert.match(render([ref('a'),ref('b'),ref('tail')]),/查看详情.*最后结论/s);
+});
+
+test('a protocol-only message needs a public answer such as a file delivery to support a group', () => {
+  const session: SuggestionSession = {subscribe:() => () => {}, state:() => 'ready', async send() { throw Error('unexpected send'); }};
+  for (const files of [[],[attachment]]) {
+    const {add,render,turn} = fixture(files);
+    turn.end = {data:{reason:{kind:'completed'}}};
+    add('a','assistant-step',1,{...answer('```suggested-replies\n["查看详情"]\n```'),finalNode:{messageId:'a'}});
+    add('tail','turn-tail',4,{closing:{finalNode:{messageId:'a'}},branchUnavailable:false});
+    const html = render([ref('a'),ref('tail')],[],[],session);
+    assert.doesNotMatch(html,/suggested-replies/);
+    if (files.length) assert.match(html,/A.xlsx.*bui-suggestions.*查看详情/s);
+    else assert.doesNotMatch(html,/bui-suggestions|查看详情/);
+  }
+});
 test('only consecutive image attachments form galleries; text, files and image permissions stay separate', () => {
   const {add,render} = fixture([{path:'检查图.png',seq:3,index:0}]);
   const image = {kind:'image',attachment:{url:'https://untrusted.invalid/file'}};
