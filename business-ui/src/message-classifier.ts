@@ -44,7 +44,7 @@ function label(table: Record<string,string>, key?: string) {
 }
 
 // Host notices are typed events, never inferred from assistant or user text.
-export function classifyNotice({ kind, data }: Node): { text: string; error?: boolean } | null {
+export function classifyNotice({ kind, data, location }: Node): { text: string; error?: boolean } | null {
   switch (kind) {
     case 'turn-trigger': {
       const source = data.source?.kind ?? ''
@@ -56,10 +56,9 @@ export function classifyNotice({ kind, data }: Node): { text: string; error?: bo
       text: label(failures, data.code) ?? (data.message ? `执行失败：${data.message}` : '执行失败'), error: true,
     }
     case 'turn-max-tokens': return { text: '已达到本次回复长度上限。' }
-    case 'model-retry': {
-      const state = data.current?.retryState
-      return { text: state === 'scheduled' ? '等待重试' : state === 'cancelled' ? '重试已取消' : '已开始重试' }
-    }
+    case 'model-retry':
+      // The host keeps the last attempt as 'started' even after a successful reply.
+      return location.turn?.status === 'open' && data.current?.retryState === 'scheduled' ? { text: '等待重试' } : null
     case 'manual-compaction': {
       const outcome = data.command?.outcome
       if (data.compaction) return { text: '已整理会话上下文' }
@@ -139,13 +138,10 @@ function fieldsOf(node: List): Field[] | undefined {
 const extensions = [math(), gfmAutolinkLiteral(), gfmFootnote(), gfmStrikethrough({ singleTilde: false }), gfmTable()]
 const nodes = [mathFromMarkdown(), gfmAutolinkLiteralFromMarkdown(), gfmFootnoteFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTableFromMarkdown()]
 
-/** Keep plain text and streaming Markdown on the host's incremental path. */
-export function classifyMarkdown(text: string, enhance: boolean): Card[] {
-  const possibleFence = /(?:```|~~~)[ \t]*[oO&]/.test(text)
-  if (!possibleFence && !(enhance && (text.includes('|') || /^[ \t]*[-*+]\s+.*[:：]/m.test(text)))) return []
-  const cards: Card[] = []
+/** Use the same document grammar and explicit closing tokens for all model fences. */
+export function parseMarkdown(text: string) {
   const closed = new Set<Code>()
-  let current: Code | undefined, index = 0
+  let current: Code | undefined
   const tree = fromMarkdown(text, { extensions, mdastExtensions: [...nodes, { enter: {
     // EOF, including the implicit end of a quote, is not a closing fence.
     codeFencedFence() {
@@ -154,6 +150,16 @@ export function classifyMarkdown(text: string, enhance: boolean): Card[] {
       else if (current) closed.add(current)
     },
   } }] })
+  return { tree, closed }
+}
+
+/** Keep plain text and streaming Markdown on the host's incremental path. */
+export function classifyMarkdown(text: string, enhance: boolean): Card[] {
+  const possibleFence = /(?:```|~~~)[ \t]*[oO&]/.test(text)
+  if (!possibleFence && !(enhance && (text.includes('|') || /^[ \t]*[-*+]\s+.*[:：]/m.test(text)))) return []
+  const cards: Card[] = []
+  const { tree, closed } = parseMarkdown(text)
+  let index = 0
   type Block = (typeof tree)['children'][number]
   function hasDefinition(node: Block): boolean {
     return node.type === 'definition' || node.type === 'footnoteDefinition' || ((node.type === 'blockquote' || node.type === 'list' || node.type === 'listItem') &&

@@ -11,7 +11,7 @@
 
 ```sh
 mkdir bui-dev
-tar -xzf local-business-ui-0.2.5.tgz -C bui-dev --strip-components=1
+tar -xzf local-business-ui-0.2.7.tgz -C bui-dev --strip-components=1
 cd bui-dev
 npm install --include=dev --ignore-scripts
 npm run dev:linked -- --help

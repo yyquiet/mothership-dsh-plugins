@@ -10,7 +10,7 @@ export async function buildDevPackage(src, dest, env) {
   for (const file of ['src','scripts','package.json','cordis.patch.yml']) {
     cpSync(join(src,file),join(dest,file),{recursive:true});
   }
-  for (const file of ['index.js','skills','docs/openui.md','tsconfig.json']) {
+  for (const file of ['index.js','skills','docs','tsconfig.json']) {
     if (existsSync(join(src,file))) cpSync(join(src,file),join(dest,file),{recursive:true});
   }
   const deps = join(dest,'node_modules');

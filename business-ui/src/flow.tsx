@@ -5,6 +5,8 @@ import { Copy } from './copy';
 import type { ComponentType, ReactNode } from 'react';
 import { BodyMarkdown } from './markdown';
 import { classifyMessage, classifyNotice, publicMarkdown } from './message-classifier';
+import { extractSuggestions, hideStreamingSuggestions } from './suggested-replies';
+import type { SuggestionSession } from './suggestion-session';
 import { ImageCard } from './image-card';
 import { FileCard } from './file-card';
 import { ReplyStatus } from './reply-status';
@@ -25,6 +27,7 @@ interface Actions {
 }
 export interface FlowProps extends Actions {
   entries: readonly Entry[]; pendingInputs: readonly Pending[];
+  suggestions?: SuggestionSession;
   useChat<T>(select: (state: {nodes: Nodes}) => T): T;
   useSession<T>(select: (state: {running: boolean}) => T): T;
   useSessionStatus<T>(select: (state: Map<string, {pendingInteraction?: unknown}>) => T): T;
@@ -85,11 +88,30 @@ function PublicText({text}: {text:string}) {
   return <div style={{whiteSpace:'pre-wrap'}}>{publicMarkdown(text)}</div>;
 }
 
-const MessageCard = memo(function MessageCard({node, ctx}: {node: Node; ctx: Context}) {
-  const {blocks = [], status} = node.data;
+// The card and progress indicator consume the same immutable streaming snapshot.
+type Blocks = NonNullable<Node['data']['blocks']>;
+const liveParts = new WeakMap<Blocks, ReturnType<typeof classifyMessage>>();
+function streamingParts(blocks: Blocks) {
+  let parts = liveParts.get(blocks);
+  if (!parts) {
+    parts = classifyMessage(hideStreamingSuggestions(blocks), false);
+    liveParts.set(blocks, parts);
+  }
+  return parts;
+}
+
+const MessageCard = memo(function MessageCard({node, ctx, blocks = node.data.blocks ?? [], awaitingTail}: {
+  node: Node; ctx: Context; blocks?: Node['data']['blocks']; awaitingTail: boolean;
+}) {
+  const {status} = node.data;
   const streaming = status === 'running';
   const settled = status === 'settled' && !!node.data.finalNode?.messageId;
-  const parts = useMemo(() => classifyMessage(blocks, !streaming), [blocks, streaming]);
+  const parts = useMemo(() => {
+    // assistant/message can settle before turn/end. Do not flash (or copy)
+    // its protocol while the host is still deciding which step closes the turn.
+    if (streaming) return streamingParts(blocks);
+    return classifyMessage(settled && awaitingTail ? extractSuggestions(blocks).blocks : blocks, true);
+  }, [blocks, streaming, settled, awaitingTail]);
   const copyable = useMemo(() => {
     if (!settled) return;
     const texts: string[] = [];
@@ -123,7 +145,7 @@ const MessageCard = memo(function MessageCard({node, ctx}: {node: Node; ctx: Con
   </article>;
 });
 
-function Notice({node}: {node: Node}) {
+function renderNotice(node: Node) {
   const {kind, data} = node;
   if (kind === 'question-reply') return <section data-business-questions="">
     {data.questions?.length ? data.questions.map(q => {
@@ -139,8 +161,9 @@ function Notice({node}: {node: Node}) {
 type Step = { name: string; state: '运行中' | '已完成' | '失败' | '已中断' };
 
 // Project only the visible root call. Arguments, subcalls and output stay in the host inspector.
+// Internal skill loading stays out of the business process summary.
 function stepOf(call: Call, closed: boolean): Step | undefined {
-  if (!call.callId || !call.name) return;
+  if (!call.callId || !call.name || call.name === 'skill') return;
   if (call.kind === 'tool-result') {
     if (call.parentCallId || call.call?.name !== call.name) return;
     return {name:call.name, state:!call.isError ? '已完成' : call.error?.code === 'interrupted' ? '已中断' : '失败'};
@@ -163,16 +186,53 @@ function Process({steps, inspect}: {steps: Map<string, Step>; inspect: Actions['
   </div>;
 }
 
-const noFiles = {subscribe: () => () => {}, getSnapshot: () => undefined};
-const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Context}) {
+function Suggestions({session, tail, assistant, labels}: {session: SuggestionSession; tail: Node; assistant: Node; labels: readonly string[]}) {
+  const read = () => {
+    const current = session.state(tail, assistant);
+    return current === 'sending' ? `sending\0${session.pendingText?.(tail, assistant) ?? ''}` : current;
+  };
+  const snapshot = useSyncExternalStore(session.subscribe, read, read);
+  const sending = snapshot.startsWith('sending\0');
+  const state = sending ? 'sending' : snapshot;
+  const pendingText = sending ? snapshot.slice(8) : undefined;
+  if (state === 'hidden') return null;
+  if (state === 'unknown') return <div className="bui-suggestions-status" data-text-interaction-exclude="">
+    <NoticePill error>发送结果不明，请先核对会话记录。</NoticePill>
+    {session.dismiss && <Button type="button" className="bui-button bui-dismiss"
+      onClick={() => session.dismiss?.(tail, assistant)}>知道了</Button>}
+  </div>;
+  return <div role="group" aria-label="推荐回复" className="bui-suggestions" data-text-interaction-exclude="">
+    {labels.map(text => {
+      const active = sending && pendingText === text;
+      return <Button key={text} type="button" className="bui-button" disabled={sending}
+        data-sending={active ? '' : undefined} aria-busy={active || undefined}
+        onClick={() => void session.send(tail, assistant, text)}>
+        {active && <span className="bui-spinner" aria-hidden="true"/>}
+        {text}
+      </Button>;
+    })}
+    {state === 'rejected' && <NoticePill error>消息未发送，请重试。</NoticePill>}
+  </div>;
+}
+
+const emptySource = {subscribe: () => () => {}, getSnapshot: () => undefined};
+const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment; ctx: Context; suggestions?: SuggestionSession}) {
   const source = useMemo(() => combine(segment.keys.map(key => ctx.store.source(key))), [segment, ctx.store]);
   const nodes = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot).filter((n): n is Node => n?.visibility === 'visible');
   const tail = nodes.find(n => n.kind === 'turn-tail');
   const turn = (tail ?? nodes.at(-1))?.location.turn;
   const range = segment.fileRange;
-  const otherTail = range && !tail ? ctx.store.source(range.tail) : noFiles;
+  const otherTail = range && !tail ? ctx.store.source(range.tail) : emptySource;
   const sharedTail = useSyncExternalStore(otherTail.subscribe, otherTail.getSnapshot, otherTail.getSnapshot);
-  const files = (tail ?? sharedTail)?.location.turn?.data.source('deliverables') ?? noFiles;
+  // A standalone event can split the closing message and its footer across sections.
+  const closing = (tail ?? sharedTail)?.data.closing?.finalNode.messageId;
+  const finalSource = segment.assistant ? ctx.store.source(segment.assistant) : emptySource;
+  const final = useSyncExternalStore(finalSource.subscribe, finalSource.getSnapshot, finalSource.getSnapshot);
+  const assistant = !closing ? undefined : final?.data.finalNode?.messageId === closing ? final :
+    nodes.find(n => n.kind === 'assistant-step' && n.data.finalNode?.messageId === closing);
+  const parsed = useMemo(() => assistant?.data.status === 'settled' && assistant.data.blocks
+    ? extractSuggestions(assistant.data.blocks) : undefined, [assistant]);
+  const files = (tail ?? sharedTail)?.location.turn?.data.source('deliverables') ?? emptySource;
   const deliveries = useSyncExternalStore(files.subscribe, files.getSnapshot, files.getSnapshot);
   const fileList = useMemo(() => {
     const presented = deliveries?.presented;
@@ -187,11 +247,14 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
   const replies: ReactNode[] = [];
   let groupKey = 'initial';
   let steps: Map<string, Step> | undefined;
-  function flushReply() {
+  function flushReply(owner?: ContentDefinition) {
     if (steps || body.length) {
-      replies.push(<div className="bui-reply" key={groupKey}>
+      const Layout = owner?.layout;
+      replies.push(<div className="bui-reply" key={groupKey} data-business-layout={Layout ? owner.id : undefined}>
         {steps && <Process steps={steps} inspect={ctx.inspectCall}/>}
-        {body}
+        {Layout ? <Boundary key={owner.id} fallback={body}>
+          <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
+        </Boundary> : body}
       </div>);
     }
     steps = undefined;
@@ -237,7 +300,8 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     let content: ReactNode;
     if (human) content = <User message={data} actions={ctx}/>;
     else if (kind === 'assistant-step') {
-      content = <MessageCard node={node} ctx={ctx}/>;
+      content = <MessageCard node={node} ctx={ctx} blocks={node === assistant ? parsed?.blocks : undefined}
+        awaitingTail={!tail && !sharedTail && turn?.status === 'open'}/>;
     } else if (kind === 'tool-call') {
       const block = data.root;
       if (!block) continue;
@@ -248,7 +312,7 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
       const {name: toolName, callId} = block;
       content = contribute({kind:'tool', sessionId, cwd, toolName, callId, phase:'result', block,
         inspect: ctx.inspectCall && (() => ctx.inspectCall?.(callId))}, `tool:${callId}`);
-    } else content = <Notice node={node}/>;
+    } else content = renderNotice(node);
     if (content && key === anchor) anchor = undefined;
     if (!content) continue;
     const row = <div key={key} data-chat-node-key={key} data-chat-anchor-key={key} data-chat-flow-key={key}
@@ -271,26 +335,37 @@ const Reply = memo(function Reply({segment, ctx}: {segment: Segment; ctx: Contex
     }
     if (group.length) body.push(<div className="bui-files" key="produced">{group}</div>);
   }
-  const Layout = !range && !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0].layout : undefined;
-  if (!Layout) flushReply();
+  const owner = !range && !replies.length && !ambiguous && tail && turn?.start && turn.status === 'closed' && matches.length === 1 ? matches[0] : undefined;
+  flushReply(owner);
+  const showSuggestions = suggestions && tail && assistant && segment.outcome === 'ended' && !!parsed?.suggestions.length &&
+    (matches.length > 0 || !!deliveries?.presented?.length || !!deliveries?.produced?.length ||
+      parsed.blocks.some(b => b.kind === 'text' ? b.text?.trim() : b.kind === 'image' && b.attachment));
   // Emit one outcome even when the assistant had no public blocks to render.
   const reason = turn?.end?.data.reason.kind;
   const outcome = reason === 'interrupted' ? '已中断' : reason === 'error' ? '执行失败' : reason === 'aborted' || segment.outcome === 'stopped' ? '已停止' : null;
   return <section data-business-turn={segment.turn ?? 'notice'} className="bui-turn" data-chat-turn={segment.turn}
     data-chat-anchor-key={anchor} data-chat-node-key={anchor} data-chat-paging-anchor={anchor ? '' : undefined}>
     {head}
-    {Layout && steps && <Process steps={steps} inspect={ctx.inspectCall}/>}
-    {Layout ? <Boundary key={matches[0].id} fallback={body}>
-      <React.Suspense fallback={body}><Layout>{body}</Layout></React.Suspense>
-    </Boundary> : replies}
+    {replies}
     {segment.outcome && outcome && <NoticePill error={reason === 'error'}>{outcome}</NoticePill>}
+    {showSuggestions && <Suggestions session={suggestions} tail={tail} assistant={assistant} labels={parsed.suggestions}/>}
   </section>;
 }, (prev, next) => prev.ctx === next.ctx && prev.segment.turn === next.segment.turn &&
-  prev.segment.outcome === next.segment.outcome &&
+  prev.suggestions === next.suggestions && prev.segment.assistant === next.segment.assistant && prev.segment.outcome === next.segment.outcome &&
   prev.segment.fileRange?.tail === next.segment.fileRange?.tail &&
   prev.segment.fileRange?.from === next.segment.fileRange?.from &&
   prev.segment.fileRange?.before === next.segment.fileRange?.before &&
   prev.segment.keys.length === next.segment.keys.length && prev.segment.keys.every((key,i) => key === next.segment.keys[i]));
+
+function RunningStatus({store, assistant}: {store: Nodes; assistant?: string}) {
+  // Subscribe only to visibility changes, not to each token or unrelated turns.
+  const source = useMemo(() => assistant ? select(store.source(assistant), node =>
+    node?.visibility === 'visible' && node.data.status === 'running' && !!node.data.blocks &&
+    streamingParts(node.data.blocks).some(part => part.kind === 'images' || /\S/.test(part.text))
+  ) : emptySource, [store, assistant]);
+  const streaming = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
+  return streaming ? null : <ReplyStatus waiting={false}/>;
+}
 
 export function Transcript(props: FlowProps & Services) {
   const {contents, groups, MarkdownText, Fence, TableCard, entries, pendingInputs, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot} = props;
@@ -307,7 +382,7 @@ export function Transcript(props: FlowProps & Services) {
   const members = useSyncExternalStore(membership.subscribe, membership.getSnapshot, membership.getSnapshot);
   const placement = useMemo(() => placements(entries, groups, store), [entries, groups, store, members]);
   const turns = useSyncExternalStore(placement.subscribe, placement.getSnapshot, placement.getSnapshot);
-  const segments = useMemo(() => project(entries, groups, store), [entries, groups, store, members, turns]);
+  const {segments, activeAssistant} = useMemo(() => project(entries, groups, store), [entries, groups, store, members, turns]);
   const lifetime = React.useRef(false);
   React.useLayoutEffect(() => {
     lifetime.current = true;
@@ -320,9 +395,10 @@ export function Transcript(props: FlowProps & Services) {
     target.push(<User key={item.requestId ?? item.id} message={item} actions={ctx} pending/>);
   });
   return <TranscriptLifetime.Provider value={lifetime}>
-    {segments.map(segment => <Reply key={segment.id} segment={segment} ctx={ctx}/>)}
+    {segments.map(segment => <Reply key={segment.id} segment={segment} ctx={ctx}
+      suggestions={segment === segments.at(-1) && !waiting && !running && !pendingInputs.length ? props.suggestions : undefined}/>)}
     {opening}
-    {(waiting || running) && <ReplyStatus waiting={waiting}/>}
+    {waiting ? <ReplyStatus waiting/> : running && <RunningStatus store={store} assistant={activeAssistant}/>}
     {steering}
   </TranscriptLifetime.Provider>;
 }

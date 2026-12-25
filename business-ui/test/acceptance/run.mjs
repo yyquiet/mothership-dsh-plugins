@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { buildDevPackage, clientFiles, watchSources } from '../../scripts/dev-build.mjs';
 import { createInterface } from 'node:readline';
 import { createRequire } from 'node:module';
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTableXlsx } from '../../src/xlsx-export.ts';
-import { dashboardSkill, model } from './model.mjs';
+import { conversationCalls, dashboardSkill, developmentPrompt, model, submittedReply, suggestionsSkill } from './model.mjs';
 import { checkChartDownload, checkScrollableTable, exerciseCharts, checkDenseLines } from './charts.mjs';
 import { checkControls } from './controls.mjs';
 import { checkActions } from './actions.mjs';
@@ -91,7 +91,7 @@ async function develop() {
         const next = turn.nth(await turn.count());
         await chat(command);
         await next.locator('[data-business-assistant]').first().waitFor();
-        await page.locator('.bui-progress').waitFor({state:'hidden'});
+        await waitForIdle();
         console.log(`${command} 回复已完成。`);
       }
     }
@@ -101,23 +101,28 @@ async function develop() {
   }
 }
 
-function pack() {
-  const filename = run('npm',['pack','--ignore-scripts','--silent','--pack-destination',temp],{cwd:src}).trim();
+function packBundle(name, cwd) {
+  const filename = run('npm',['pack','--ignore-scripts','--silent','--pack-destination',temp],{cwd}).trim();
   const archive = join(temp,filename);
   run('bun',['-e', `import {inspectPluginArchive} from './packages/plugins/src/services/archive.ts';
     import {pluginCompatibility as compatibility} from './packages/dsh-integration/plugin-compatibility.ts';
     await inspectPluginArchive(await Bun.file(process.argv[1]).bytes(), {compatibility, dshVersion:compatibility.dshVersion})`,archive], {cwd:host});
-  mkdirSync(installed,{recursive:true});
-  run('tar',['-xzf',archive,'--strip-components=1','-C',installed]);
-  assert.equal(readJSON(join(installed,'package.json')).name,engine);
+  const dest = join(profile,'node_modules',name);
+  mkdirSync(dest,{recursive:true});
+  run('tar',['-xzf',archive,'--strip-components=1','-C',dest]);
+  assert.equal(readJSON(join(dest,'package.json')).name,name);
+  base.dependencies[name] = `file:${archive}`;
+  console.log('archive OK:',name);
+  return archive;
+}
+
+function pack() {
+  const archive = packBundle(engine,src);
   const notices = readFileSync(join(installed,'THIRD_PARTY_NOTICES.txt'),'utf8');
   for (const pkg of ['fflate', 'micromark', 'mdast-util-from-markdown', '@radix-ui/react-primitive']) {
     assert.ok(notices.includes('\n' + pkg + '@'), `Missing bundled license for ${pkg}`);
   }
-  base.dependencies[engine] = `file:${archive}`;
-  const digest = hash(archive);
-  console.log('archive OK:',engine,digest);
-  return {archive,digest};
+  return {archive,digest:hash(archive)};
 }
 
 async function stop() {
@@ -151,14 +156,16 @@ async function boot(names) {
   console.log('boot OK:', names.join(', ') || 'native');
 }
 
+// The waiting indicator disappears on the first visible chunk, not at turn end.
+function waitForIdle() {
+  return page.getByRole('button',{name:'停止生成'}).first().waitFor({state:'hidden'});
+}
+
 async function chat(prompt) {
   const input = page.locator('[data-conversation-session] [contenteditable=true]').first();
   await page.getByText(/DeepSeek-V4/).first().waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
-  await input.click();
-  await input.press('ControlOrMeta+a');
-  await input.press('Backspace');
-  await input.pressSequentially(prompt);
+  await waitForIdle();
+  await input.fill(prompt);
   await input.getByText(prompt,{exact:true}).first().waitFor();
   await page.getByRole('button',{name:'发送消息',exact:true}).click();
   await input.getByText(prompt,{exact:true}).first().waitFor({state:'hidden'});
@@ -198,6 +205,154 @@ async function returnToCard(card, desktopPosition = 'sidebar') {
     await click(surface('fullscreen'),'退出全屏');
     if (desktopPosition === 'sidebar') await click(surface('sidebar'),'收起');
   }
+}
+
+async function expectSuggestions(turn, labels) {
+  const group = turn.locator(':scope > div.bui-suggestions[role=group][aria-label="推荐回复"]:last-child');
+  await group.waitFor();
+  assert.equal(await page.locator('.bui-suggestions').count(),1);
+  assert.deepEqual(await group.locator('button').allTextContents(),labels);
+  const body = await turn.locator('.bui-reply').allTextContents();
+  assert.ok(body.length && ['suggested-replies', ...labels].every(label => !body.some(part => part.includes(label))));
+  assert.ok(await group.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth &&
+    el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('button')].every(node =>
+      node.clientWidth > 0 && node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)));
+  return group;
+}
+
+async function checkSuggestions(editor, users, upload) {
+  const before = conversationCalls;
+  await chat('demo-suggestions');
+  const turn = page.locator('.bui-turn').filter({hasText:'demo-suggestions'});
+  await turn.locator('[data-business-assistant]:not([data-streaming])').waitFor();
+  assert.deepEqual(suggestionsSkill,{catalog:true,systemGuidance:false,loaded:true});
+  assert.equal(await turn.locator('.bui-process').count(), 0);
+  const labels = ['分析异常原因','对比昨日数据','按班次列出各工序的异常数量并生成整改建议'];
+  const group = await expectSuggestions(turn,labels);
+  const choice = button(group,labels[1]);
+  if (narrow) {
+    const rows = await group.locator('button').evaluateAll(items => items.map(el => el.getBoundingClientRect().top));
+    assert.ok(rows[2] > rows[0], 'Long suggestions wrap on a narrow screen');
+  } else {
+    await button(group,labels[0]).focus();
+    await page.keyboard.press('Tab');
+    await waitForFocus(choice);
+  }
+  if (process.env.BUI_SHOTS) await turn.screenshot({path:join(process.env.BUI_SHOTS,'suggestions.png')});
+  const draft = '这是尚未发送的草稿';
+  await editor.fill(draft);
+  const quote = editor.locator('[data-composer-quote]');
+  if (!narrow) {
+    const mode = page.getByRole('button',{name:'Business UI 会话显示'});
+    await mode.click();
+    await page.locator('[data-slot="conversation.chat.node"] strong').filter({hasText:'普通内容'}).dblclick();
+    await page.locator('[data-text-interaction-surface] button').click();
+    await quote.waitFor();
+    await mode.click();
+    await group.waitFor();
+  }
+  const draftBefore = await editor.innerText();
+  assert.ok(draftBefore.includes(draft));
+  await upload();
+  const attachments = page.locator('button[aria-label*="notes.txt"], img[alt="table.png"], img[alt="pixel.png"]');
+  await attachments.nth(2).waitFor({state:'attached'});
+  const prior = await users.count();
+  assert.equal(conversationCalls - before,2, 'Only the skill call and its final answer are needed');
+  if (narrow) await choice.tap();
+  else await choice.dblclick();
+  const next = page.locator('.bui-turn').filter({has:page.locator('[data-business-user]').filter({hasText:labels[1]})});
+  await next.getByText('昨日有 10 件异常，今天增加了 2 件。',{exact:true}).waitFor();
+  await expectSuggestions(next,['对比两天的异常率']);
+  assert.equal(conversationCalls - before,3);
+  assert.deepEqual(submittedReply,[{type:'text',text:labels[1]}]);
+  assert.equal(await users.count(),prior + 1);
+  assert.deepEqual(await next.locator('[data-message-bubble]').allTextContents(),[labels[1]]);
+  assert.equal(await next.locator('[data-business-user] img,[data-business-user] [title="notes.txt"]').count(),0);
+  assert.equal(await editor.innerText(),draftBefore);
+  if (!narrow) assert.equal(await quote.count(),1);
+  assert.equal(await attachments.count(),3);
+  assert.doesNotMatch(await turn.innerText(),/suggested-replies|对比昨日数据/);
+  if (!narrow) {
+    const answer = turn.getByRole('article',{name:'助手回复'});
+    await click(answer,'复制');
+    await answer.getByText('已复制',{exact:true}).waitFor();
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trim(),'今日共生产 1,260 件，发现 12 件异常，主要集中在晚班焊接工序。');
+  }
+}
+
+async function checkReplyFrame(turn, custom) {
+  const frame = turn.locator(':scope > .bui-reply');
+  await frame.getByText('本班日报已交付。',{exact:true}).waitFor();
+  assert.equal(await turn.locator('.bui-reply').count(),1);
+  assert.equal(await frame.locator('.bui-process').count(),1);
+  assert.equal(await frame.locator('[data-business-file]').count(),1);
+  assert.equal(await frame.getByRole('heading',{name:'日报交付'}).count(),custom ? 1 : 0);
+  assert.equal(await frame.locator('[data-business-ui-position=inline]').count(),custom ? 1 : 0);
+  assert.equal(await frame.locator('.bui-assistant-icon:visible').count(),0);
+  assert.equal(await frame.locator('.bui-answer').evaluate(el => getComputedStyle(el).borderTopWidth),'0px');
+  assert.ok(await frame.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return parseFloat(getComputedStyle(el).borderTopWidth) > 0 && el.scrollWidth <= el.clientWidth &&
+      [...el.querySelectorAll('.bui-process,h2,[data-business-file],.bui-card,.bui-answer')].every(child => {
+        const rect = child.getBoundingClientRect();
+        return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left && rect.right <= box.right;
+      });
+  }), 'All reply content must fit inside one visible frame');
+  const group = await expectSuggestions(turn,['对比上个班次']);
+  const box = await frame.boundingBox();
+  assert.ok((await group.boundingBox()).y >= box.y + box.height);
+}
+
+async function checkDevelopment(ws) {
+  pack();
+  const name = '@local/shift-report';
+  const copy = join(ws,'shift-report');
+  cpSync(join(installed,'skills/business-ui-development/template'),copy,{recursive:true});
+  writeFileSync(join(ws,'shift-report.csv'),'班次,产量\n早班,760\n');
+  await boot([engine]);
+  await chat(developmentPrompt);
+  const answer = page.locator('[data-business-assistant]:not([data-streaming])').last();
+  await answer.waitFor();
+  assert.equal((await answer.innerText()).trim(),'已读取接入指南、类型和日报卡模板。');
+  await chat('交付班次日报');
+  const files = page.getByRole('button',{name:/shift-report\.csv.*打开文件/});
+  await files.first().waitFor();
+  await waitForIdle();
+  assert.equal(await button(page,'查看坐标').count(),0);
+  await stop();
+  packBundle(name,copy);
+  await boot([name,engine]);
+  const card = surface('inline').filter({hasText:'班次日报'}).first();
+  await button(card,'查看坐标').waitFor();
+  await page.getByRole('button',{name:/shift-report\.csv.*打开文件/}).waitFor();
+  await page.getByRole('heading',{name:'日报交付'}).waitFor();
+  await checkReplyFrame(page.locator('.bui-turn').last(),true);
+  if (narrow) await button(card,'查看坐标').tap();
+  else await button(card,'查看坐标').press('Enter');
+  const coords = /^交付坐标：\d+:\d+$/;
+  await card.getByText(coords).waitFor();
+  const area = await expandCard(card);
+  await area.getByText(coords).waitFor();
+  if (!narrow) {
+    await click(area,'全屏');
+    await surface('fullscreen').getByText(coords).waitFor();
+  }
+  await returnToCard(card);
+  await card.getByText(coords).waitFor();
+  await chat('交付班次日报');
+  await button(page,'查看坐标').waitFor();
+  assert.equal(await button(page,'收起坐标').count(),1);
+  assert.equal(await page.getByRole('button',{name:/shift-report\.csv.*打开文件/}).count(),2);
+  const latest = page.locator('.bui-turn').last();
+  await checkReplyFrame(latest,true);
+  if (process.env.BUI_SHOTS) await latest.screenshot({path:join(process.env.BUI_SHOTS,'development.png')});
+  await stop();
+  await boot([engine]);
+  await page.getByRole('button',{name:/shift-report\.csv.*打开文件/}).nth(1).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'日报交付'}).count(),0);
+  await checkReplyFrame(page.locator('.bui-turn').last(),false);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: installed skill resources, standalone card, independent deliveries and fallback');
 }
 
 async function exercise(originalWorkbook) {
@@ -259,9 +414,10 @@ async function exercise(originalWorkbook) {
   if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'plain.png')});
   await chat('stream-stop');
   await page.locator('[data-business-assistant][data-streaming=true]').waitFor();
+  assert.equal(await page.locator('.bui-progress').count(),0, 'waiting indicator remained during streaming');
   assert.equal(await page.locator('[data-business-assistant][data-streaming=true] [data-text-interaction-source]').count(),0);
   await page.getByRole('button',{name:'停止生成'}).first().click();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   await answers.getByText(/中途停止测试/).first().waitFor();
   await page.reload();
   await answers.getByText(/中途停止测试/).first().waitFor();
@@ -281,15 +437,22 @@ async function exercise(originalWorkbook) {
   await chat('demo-question');
   const waiting = page.getByText('请在输入区处理请求',{exact:true});
   await waiting.waitFor();
+  const question = page.locator('.bui-turn').filter({hasText:'demo-question'});
+  await question.getByText('请先选择范围。',{exact:true}).waitFor();
+  assert.doesNotMatch(await question.innerText(), /不应代替回答|suggested-replies/);
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await page.getByRole('radio',{name:'仅本批次'}).click();
   await page.getByRole('button',{name:/^提交/}).click();
   await page.locator('[data-business-questions]').filter({hasText:'仅本批次'}).waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await chat('demo-approval');
   await waiting.waitFor();
+  await page.locator('.bui-turn').filter({hasText:'demo-approval'}).getByText(/不能替代审批/).first().waitFor();
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await page.getByRole('button',{name:'拒绝',exact:true}).click();
   await waiting.waitFor({state:'hidden'});
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const rejected = page.locator('.bui-turn').filter({hasText:'demo-approval'});
   assert.doesNotMatch(await rejected.innerText(),/declined\.txt/);
   assert.equal(await rejected.locator('.bui-reply').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
@@ -299,11 +462,13 @@ async function exercise(originalWorkbook) {
   await page.getByRole('button',{name:'继续生成',exact:true}).click();
   await page.getByText('已请求继续生成',{exact:true}).waitFor();
   await page.locator('.bui-turn').last().getByText('Local fixture complete.',{exact:true}).waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const fileInput = page.locator('input[type=file]').first();
-  await fileInput.setInputFiles([{name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local attachment')},
+  await checkSuggestions(editor,users,() => fileInput.setInputFiles([
+    {name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('local attachment')},
     {name:'table.png',mimeType:'image/png',buffer:gridImage},
-    {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')}]);
+    {name:'pixel.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')},
+  ]));
   await chat('demo-upload');
   await users.last().getByText(/notes.txt/).first().waitFor();
   await users.last().locator('img').nth(1).waitFor();
@@ -328,7 +493,7 @@ async function exercise(originalWorkbook) {
   await page.keyboard.press('Escape');
   await viewer.waitFor({state:'hidden'});
   await waitForFocus(firstImage);
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const checkRichTable = async area => {
     const table = area.locator('table').filter({hasText:'作废'});
     await table.locator('a[href="https://example.org/abc"]').waitFor();
@@ -339,15 +504,21 @@ async function exercise(originalWorkbook) {
     if (area === answers) await plain.getByRole('button', {name:'目录'}).waitFor();
   };
   await checkRichTable(answers);
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   await mode().click();
   await native().first().waitFor({state:'attached'});
   await checkRichTable(page);
+  await native().filter({hasText:'对比两天的异常率'}).first().waitFor({state:'attached'});
   await mode().click();
   await checkRichTable(answers);
+  await answers.getByText(/昨日有 10 件异常/).waitFor();
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
+  assert.equal(await answers.filter({hasText:'对比两天的异常率'}).count(),0);
+  console.log('Suggestions: on-demand skill, one text submission, draft attachments, copy and native history OK');
   console.log('Flow: question, approval rejection, retry, attachment order and native GFM parity OK');
   await chat('demo-ui');
   await page.getByText('Isolated card',{exact:true}).nth(1).waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   const choose = async (area, label) => {
     const trigger = area.getByRole('combobox');
     if (narrow) {
@@ -381,18 +552,12 @@ async function exercise(originalWorkbook) {
   await chat('A17 批次早班冲压正常 16 件，晚班焊接异常 12 件、组装正常 8 件。请用可按班次和异常联动筛选的图表展示生产日报');
   const dashboard = surface('inline').filter({hasText:'班次分析'});
   await page.locator('[data-business-card=fields]').getByText('A17').waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   assert.deepEqual(dashboardSkill, { catalog:true, systemGuidance:false, loaded:true });
   const report = dashboard.locator('xpath=ancestor::section[@data-business-turn]');
-  const stepsSummary = report.locator('.bui-process .bui-disclosure');
   assert.ok(await report.locator('.bui-reply').evaluate(el=>parseFloat(getComputedStyle(el).borderTopWidth)>0 && el.scrollWidth<=el.clientWidth));
-  await stepsSummary.waitFor();
-  assert.match(await stepsSummary.innerText(),/处理过程 · 已完成 1 步/);
-  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
-  await stepsSummary.click();
-  await report.getByRole('button',{name:'检查 skill'}).waitFor();
-  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(/);
-  await stepsSummary.click();
+  assert.equal(await report.locator('.bui-process').count(), 0);
+  assert.doesNotMatch(await report.innerText(),/openui-views|FilterTable\(|处理过程/);
   const fieldCopy = report.getByRole('button',{name:'复制批次',exact:true});
   if (!narrow) {
     await report.locator('.bui-fields>div').filter({hasText:'A17'}).hover();
@@ -515,8 +680,12 @@ async function exercise(originalWorkbook) {
   const deliveryReply = delivery.locator('.bui-reply');
   const delivered = deliveryReply.locator('[data-business-file]');
   await deliveryReply.locator('[data-business-assistant]:not([data-streaming])').waitFor();
-  await page.locator('.bui-progress').waitFor({state:'hidden'});
+  await waitForIdle();
   await delivered.getByRole('button',{name:/report\.txt.*打开文件/}).waitFor();
+  await deliveryReply.locator('[data-business-card=table]').getByText('待复核',{exact:true}).waitFor();
+  await deliveryReply.locator('[data-business-card=openui]').getByText('交付总数',{exact:true}).waitFor();
+  await expectSuggestions(delivery,['查看待复核记录']);
+  const deliveryCalls = conversationCalls;
   assert.ok(await deliveryReply.evaluate(el => parseFloat(getComputedStyle(el).borderWidth) > 0 &&
     el.scrollWidth <= el.clientWidth && !el.querySelector('[data-business-user]')));
   assert.equal(await delivered.count(),2);
@@ -569,6 +738,8 @@ async function exercise(originalWorkbook) {
   await restoredDelivery.locator('[data-business-file]').getByText('summary.xlsx',{exact:true}).waitFor();
   await restoredDelivery.locator('[data-business-file]').getByText('report.txt',{exact:true}).waitFor();
   await restoredDelivery.getByText('处理过程 · 已完成 2 步',{exact:true}).waitFor();
+  await expectSuggestions(restoredDelivery,['查看待复核记录']);
+  assert.equal(conversationCalls,deliveryCalls, 'Restoring suggestions must not invoke the model');
   console.log('Flow: disabled-engine native history and restored delivery OK');
   const current = page.locator('[data-conversation-session]').first();
   const original = await current.getAttribute('data-conversation-session');
@@ -583,6 +754,7 @@ async function exercise(originalWorkbook) {
   await mode().click();
   await firstReply.locator('table').waitFor();
   assert.equal(await page.locator('[data-business-user]').count(),1);
+  assert.equal(await page.locator('.bui-suggestions').count(),0);
   console.log('Flow: native fork and return to Business UI OK');
   if (!narrow) {
     for (let i = 0; i < 26; i++) {
@@ -590,11 +762,16 @@ async function exercise(originalWorkbook) {
       await chat(prompt);
       await page.locator('.bui-turn').filter({hasText:prompt}).locator('[data-business-assistant] .bui-copy').waitFor();
     }
+    const latest = page.locator('.bui-turn').filter({hasText:'history-125'});
+    await expectSuggestions(latest,['查看上一轮记录']);
+    const historyCalls = conversationCalls;
     await page.reload();
     const earlier = page.locator('[data-chat-history] button');
     await earlier.waitFor();
     await earlier.click();
     await firstReply.locator('table').waitFor();
+    await expectSuggestions(latest,['查看上一轮记录']);
+    assert.equal(conversationCalls,historyCalls);
     const prompts = await page.locator('[data-business-user] [data-message-bubble]').allTextContents();
     assert.deepEqual(prompts,['plain-markdown',...Array.from({length:26},(_,i)=>`history-${100+i}`)]);
     const middle = page.getByText('history-110',{exact:true}).last();
@@ -621,6 +798,7 @@ async function exercise(originalWorkbook) {
     await chat('stream-stop');
     const live = page.locator('[data-business-assistant][data-streaming=true]');
     await live.waitFor();
+    assert.equal(await page.locator('.bui-suggestions').count(),0);
     await page.mouse.move(660,340);
     const beforeScroll = (await middle.boundingBox()).y;
     await page.mouse.wheel(0,-1800);
@@ -635,13 +813,14 @@ async function exercise(originalWorkbook) {
     await page.waitForFunction(length => (document.querySelector('[data-business-assistant][data-streaming=true]')?.textContent.length ?? 0) > length + 600,initialLength);
     assert.ok(Math.abs((await middle.boundingBox()).y - prior) < 10, 'stream must not steal scroll');
     await page.getByRole('button',{name:'停止生成'}).first().click();
-    await page.locator('.bui-progress').waitFor({state:'hidden'});
+    await waitForIdle();
+    assert.equal(await page.locator('.bui-suggestions').count(),0);
     await chat('demo-ui');
     const mainToggle = page.getByRole('checkbox',{name:'Local toggle'}).first();
     await mainToggle.check();
     await chat('demo-split');
     await page.locator('.bui-turn').filter({hasText:'demo-split'}).locator('[data-business-assistant]:not([data-streaming])').first().waitFor();
-    await page.locator('.bui-progress').waitFor({state:'hidden'});
+    await waitForIdle();
     await mode().click();
     await native().first().waitFor({state:'attached'});
     await page.getByRole('button',{name:/1 个子智能体/}).click();
@@ -654,6 +833,8 @@ async function exercise(originalWorkbook) {
     const childCard = side.locator('[data-business-ui-position=inline]').filter({hasText:'独立的子会话正文'});
     const childToggle = childCard.getByRole('checkbox',{name:'子会话选择'});
     await childToggle.waitFor();
+    const childTurn = side.locator('.bui-turn').filter({hasText:'独立的子会话正文'});
+    await expectSuggestions(childTurn,['继续核对子会话']);
     assert.equal(await childToggle.isChecked(),false);
     assert.equal(await mainToggle.isChecked(),true);
     assert.equal(await button(childCard,'在右侧栏打开').count(),0);
@@ -675,6 +856,12 @@ async function exercise(originalWorkbook) {
     assert.equal(await mainToggle.isChecked(),false);
     assert.equal(await side.locator('[data-business-assistant]').getByRole('button',{name:'复制',exact:true}).count(),0);
     await page.locator('[data-business-user]').filter({hasText:'demo-split'}).first().waitFor();
+    const childGroup = await expectSuggestions(childTurn,['继续核对子会话']);
+    await button(childGroup,'继续核对子会话').press('Enter');
+    await side.locator('[data-business-assistant]').getByText('子会话核对完成。',{exact:true}).waitFor();
+    await side.locator('[data-business-user]').getByText('继续核对子会话',{exact:true}).waitFor();
+    assert.equal(await page.locator('[data-business-user]').filter({hasText:'继续核对子会话'}).count(),1);
+    assert.equal(await page.locator('.bui-suggestions').count(),0);
     console.log('Flow: split-session switch and reading during generation OK');
   }
 }
@@ -706,6 +893,7 @@ try {
     ...(narrow && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
   await browser.route('**/*',route=>new URL(route.request().url()).origin===app?route.continue():route.abort());
   if (dev) await develop();
+  else if (process.argv.includes('--development')) await checkDevelopment(ws);
   else {
     await checkControls(browser);
     await checkActions(browser);

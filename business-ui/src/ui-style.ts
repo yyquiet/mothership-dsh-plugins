@@ -75,8 +75,9 @@ ${dataCardStyle}
 .bui-process li :is(span,button){flex:none}
 .bui-process li button{margin-inline-start:auto}
 
-/* Only siblings at the message level count, not controls inside a single card. */
-.bui-reply>div:empty{display:none}
+/* Custom layouts can nest or reorder blocks. Only the default layout infers a mixed reply from siblings. */
+.bui-reply>div:empty,.bui-reply [data-chat-flow-kind]:empty{display:none}
+.bui-reply[data-business-layout],
 .bui-reply:has(
   .bui-message-body>[data-business-card]:not(:only-child),
   .bui-message-body>div>[data-business-card]:not(:only-child),
@@ -125,6 +126,13 @@ ${dataCardStyle}
 .bui-button:hover:not(:disabled){background:var(--bui-hover);border-color:var(--bui-border-3)}
 .bui-button:focus-visible,.bui-card :focus-visible{outline:2px solid var(--bui-brand);outline-offset:2px}
 .bui-button:disabled{opacity:.45;cursor:not-allowed}
+.bui-suggestions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding:3px}
+.bui-suggestions>.bui-button{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;text-align:start;font-size:13px;padding:6px 12px;border-radius:16px;color:var(--bui-brand);border-color:var(--bui-brand-border)}
+.bui-suggestions>.bui-button:hover:not(:disabled){background:var(--bui-brand-soft);border-color:var(--bui-brand)}
+.bui-suggestions>.bui-button[data-sending]{opacity:.88;background:var(--bui-brand-soft);border-color:var(--bui-brand)}
+.bui-suggestions>.bui-button .bui-spinner{width:12px;height:12px;border-width:1.8px}
+.bui-suggestions-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.bui-suggestions-status .bui-notice{margin:0}
 .bui-primary{background:var(--bui-brand);color:light-dark(#fff,#141820);border-color:transparent}.bui-primary:hover:not(:disabled){filter:brightness(1.06);background:var(--bui-brand);border-color:transparent}
 .bui-head .bui-button{background:transparent;border-color:transparent;font-size:12px;min-height:28px;padding:3px 8px;color:var(--bui-muted)}
 .bui-head .bui-button:hover:not(:disabled){background:var(--bui-hover);color:var(--bui-ink);border-color:transparent}

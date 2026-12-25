@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Contents } from '../src/contents';
 import { Transcript } from '../src/flow';
+import type { SuggestionSession } from '../src/suggestion-session';
 import type { Entry, Node, Pending, Turn } from '../src/transcript';
 import type { PresentedFile as FileRecord } from '../src/contract';
 
@@ -19,8 +20,8 @@ function fixture(files: FileRecord[] = [], produced?: {path:string}[]) {
   }
   const store = {get:(key:string)=>items.get(key), source:(key:string)=>observe(items.get(key))};
   const contents = new Contents();
-  const render = (entries: Entry[], members: Entry[] = [], pending: Pending[] = []) => renderToStaticMarkup(<Transcript
-    entries={entries} pendingInputs={pending} sessionId="s"
+  const render = (entries: Entry[], members: Entry[] = [], pending: Pending[] = [], suggestions?: SuggestionSession) => renderToStaticMarkup(<Transcript
+    entries={entries} pendingInputs={pending} sessionId="s" suggestions={suggestions}
     useChat={select => select({nodes:store})} useSession={select => select({running:pending.length>0})} useSessionStatus={select => select(new Map())}
     groups={{groupSource: () => observe({members})}} contents={contents} MarkdownText={({text}) => <p>{text}</p>}
     openFile={()=>{}} loadImage={async()=>''} renderFactorySlot={(_, {content, facts}) => <>
@@ -32,6 +33,49 @@ function fixture(files: FileRecord[] = [], produced?: {path:string}[]) {
 const ref = (key:string): Entry => ({key,kind:'node'});
 const answer = (text:string) => ({blocks:[{kind:'reasoning',text:'SECRET'},{kind:'text',text}], status:'settled'});
 
+test('hide only the closing assistant protocol across a standalone event and later turns, not user or intermediate examples', () => {
+  const {add,render,turn} = fixture();
+  turn.end = {data:{reason:{kind:'completed'}}};
+  const fence = (label:string) => '```suggested-replies\n["' + label + '"]\n```';
+  add('user','user',1,{content:[{type:'text',text:fence('用户示例')}]});
+  add('early','assistant-step',2,{...answer(fence('中间步骤')),finalNode:{messageId:'a'}});
+  add('final','assistant-step',3,{...answer('保留结论\n\n' + fence('仅限末尾')),finalNode:{messageId:'b'}});
+  add('note','manual-compaction',4,{command:{outcome:null}}).location = {};
+  add('tail','turn-tail',5,{closing:{finalNode:{messageId:'b'}},branchUnavailable:false});
+  add('new','user',6,{content:[{type:'text',text:'新一轮'}]}).location = {turn:{...turn,turn:2}};
+  for (const keys of [['user','early','final','tail'],['user','early','final','note','tail','new']]) {
+    const html = render(keys.map(ref));
+    assert.match(html,/用户示例.*中间步骤.*保留结论/s);
+    assert.doesNotMatch(html,/仅限末尾|bui-suggestions/);
+  }
+});
+
+test('settling a step does not reveal its protocol before the host decides which assistant closes the turn', () => {
+  const {add,render,turn} = fixture();
+  turn.status = 'open';
+  add('a','assistant-step',1,{...answer('尚待确认\n\n```suggested-replies\n["查看详情"]\n```'),finalNode:{messageId:'a'}});
+  const pending = render([ref('a')]);
+  assert.match(pending,/尚待确认/);
+  assert.doesNotMatch(pending,/suggested-replies|查看详情/);
+  turn.status = 'closed';
+  add('b','assistant-step',2,{...answer('最后结论'),finalNode:{messageId:'b'}});
+  add('tail','turn-tail',3,{closing:{finalNode:{messageId:'b'}}});
+  assert.match(render([ref('a'),ref('b'),ref('tail')]),/查看详情.*最后结论/s);
+});
+
+test('a protocol-only message needs a public answer such as a file delivery to support a group', () => {
+  const session: SuggestionSession = {subscribe:() => () => {}, state:() => 'ready', async send() { throw Error('unexpected send'); }};
+  for (const files of [[],[attachment]]) {
+    const {add,render,turn} = fixture(files);
+    turn.end = {data:{reason:{kind:'completed'}}};
+    add('a','assistant-step',1,{...answer('```suggested-replies\n["查看详情"]\n```'),finalNode:{messageId:'a'}});
+    add('tail','turn-tail',4,{closing:{finalNode:{messageId:'a'}},branchUnavailable:false});
+    const html = render([ref('a'),ref('tail')],[],[],session);
+    assert.doesNotMatch(html,/suggested-replies/);
+    if (files.length) assert.match(html,/A.xlsx.*bui-suggestions.*查看详情/s);
+    else assert.doesNotMatch(html,/bui-suggestions|查看详情/);
+  }
+});
 test('only consecutive image attachments form galleries; text, files and image permissions stay separate', () => {
   const {add,render} = fixture([{path:'检查图.png',seq:3,index:0}]);
   const image = {kind:'image',attachment:{url:'https://untrusted.invalid/file'}};
@@ -63,6 +107,7 @@ test('process summarizes only attributable visible roots and separates follow-up
   const root = {kind:'tool-result' as const, seq:1, callId:'r', name:'read', isError:false,
     call:{name:'read',argsRaw:'secret-input'},content:['private-response'],subCalls:[{phase:'start',callId:'c',name:'nested'}]};
   add('r','tool-call',1,{root});
+  add('skill-done','tool-call',1.5,{root:{kind:'tool-result', seq:1.5, callId:'sk1', name:'skill', isError:false, content:[], call:{name:'skill', argsRaw:'{"name":"suggested-replies"}'}}});
   add('duplicate','tool-call',2,{root});
   add('hidden','tool-call',3,{root:{...root,callId:'x'}}).visibility='hidden';
   add('bad','tool-call',4,{root:{...root,callId:'bad',name:'wrong'}});
@@ -71,9 +116,40 @@ test('process summarizes only attributable visible roots and separates follow-up
   add('a','assistant-step',7,answer('first answer'));
   add('follow','steering',8,{content:[{type:'text',text:'follow up'}]});
   add('next','tool-call',9,{root:{phase:'start',callId:'n',name:'present'}});
-  const html = render(['r','duplicate','hidden','bad','failed','interrupted','a','follow','next'].map(ref));
+  add('skill-run','tool-call',10,{root:{phase:'start',callId:'sk2',name:'skill'}});
+  const html = render(['r','skill-done','duplicate','hidden','bad','failed','interrupted','a','follow','next','skill-run'].map(ref));
   assert.match(html,/处理过程 · 已完成 1 步，失败 1 步，已中断 1 步.*first answer.*follow up.*处理过程 · 运行中 1 步/s);
-  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|aria-expanded="true"|检查|<code>present/);
+  assert.doesNotMatch(html,/secret-input|private-response|nested|wrong|aria-expanded="true"|检查|<code>present|<code>skill/);
+});
+
+test('internal skill calls alone do not render a process summary', () => {
+  const {add, render} = fixture();
+  add('sk','tool-call',1,{root:{kind:'tool-result', seq:1, callId:'sk', name:'skill', isError:false, content:[], call:{name:'skill', argsRaw:'{"name":"suggested-replies"}'}}});
+  add('a','assistant-step',2,answer('今日共生产 1,260 件。'));
+  add('tail','turn-tail',3,{});
+  const html = render(['sk','a','tail'].map(ref));
+  assert.match(html,/今日共生产 1,260 件/);
+  assert.doesNotMatch(html,/bui-process|处理过程|skill/);
+});
+
+test('suggestions highlight the active sending choice with a spinner and provide a dismiss button on unknown outcomes', () => {
+  const {add, render, turn} = fixture();
+  turn.end = {data:{reason:{kind:'completed'}}};
+  add('a','assistant-step',1,{...answer('结论\n\n```suggested-replies\n["分析异常", "对比昨日"]\n```'), finalNode:{messageId:'m'}});
+  add('tail','turn-tail',2,{closing:{finalNode:{messageId:'m'}}, branchUnavailable:false});
+
+  const sending: SuggestionSession = {
+    subscribe:() => () => {}, state:() => 'sending', pendingText:() => '对比昨日', async send() {},
+  };
+  const sendingHtml = render([ref('a'), ref('tail')], [], [], sending);
+  assert.match(sendingHtml, /<button[^>]*disabled=""[^>]*>分析异常<\/button>/);
+  assert.match(sendingHtml, /<button[^>]*disabled=""[^>]*data-sending=""[^>]*aria-busy="true"[^>]*><span class="bui-spinner"[^>]*><\/span>对比昨日<\/button>/);
+
+  const unknown: SuggestionSession = {
+    subscribe:() => () => {}, state:() => 'unknown', dismiss() {}, async send() {},
+  };
+  const unknownHtml = render([ref('a'), ref('tail')], [], [], unknown);
+  assert.match(unknownHtml, /bui-suggestions-status.*发送结果不明，请先核对会话记录。.*知道了/s);
 });
 
 test('one trusted file wraps a complete reply in event order; conflicting or broken extensions preserve the original', () => {
@@ -95,6 +171,19 @@ test('one trusted file wraps a complete reply in event order; conflicting or bro
   contents.register({...def,match:()=>{throw Error('private');}});
   assert.match(reply(),/before.*A.xlsx.*after/);
   assert.doesNotMatch(reply(),/private|sheet/);
+});
+
+test('a failed business layout keeps process, file and answer in one engine reply', () => {
+  const {add,render,contents} = fixture([attachment]);
+  add('tool','tool-call',1,{root:{kind:'tool-result',name:'present',callId:'p',call:{name:'present',argsRaw:'{}'},seq:1,isError:false,content:[]}});
+  add('answer','assistant-step',4,answer('日报已交付'));
+  add('tail','turn-tail',5,{});
+  contents.register({id:'report',kind:'deliverable',match:()=>true,component:()=> <i>日报附件</i>,
+    layout:()=>{throw Error('layout failed');}});
+  const html = render(['tool','answer','tail'].map(ref));
+  assert.equal(html.match(/class="bui-reply"/g)?.length,1);
+  assert.match(html,/class="bui-reply".*处理过程.*日报附件.*日报已交付/s);
+  assert.equal(html.match(/日报附件/g)?.length,1);
 });
 
 test('a visible tail places each file once in source order across standalone events', () => {
@@ -176,6 +265,33 @@ test('partial Turn navigation, manual retry, sanitized errors and command outcom
   assert.doesNotMatch(html(),/已整理会话上下文/);
 });
 
+test('automatic retries leave no status row after the countdown, including in restored history', () => {
+  const {add,render,turn} = fixture();
+  turn.status = 'open';
+  add('u','user',1,{content:[{type:'text',text:'早班数据'}]});
+  const current = {retryState:'scheduled'};
+  add('retry','model-retry',2,{current});
+  const entries = ['u','retry'].map(ref);
+  assert.match(render(entries),/data-chat-flow-kind="model-retry".*等待重试/);
+  current.retryState = 'started';
+  assert.doesNotMatch(render(entries),/model-retry|bui-reply|bui-notice/);
+  turn.status = 'closed';
+  add('a','assistant-step',3,answer('计划达成率 95%'));
+  add('tail','turn-tail',4,{});
+  const completed = render([...entries,ref('a'),ref('tail')]);
+  assert.match(completed,/早班数据.*计划达成率 95%/);
+  assert.doesNotMatch(completed,/model-retry|bui-notice|已开始重试/);
+  add('error','turn-error',3,{code:'TIMEOUT'});
+  for (const state of ['cancelled','scheduled']) {
+    current.retryState = state;
+    const failed = render([...entries,ref('error')]);
+    assert.match(failed,/请求超时/);
+    assert.doesNotMatch(failed,/model-retry|等待重试|重试已取消/);
+  }
+  add('example','assistant-step',3,answer('已开始重试'));
+  assert.match(render([ref('example')]),/data-business-assistant.*已开始重试/);
+});
+
 test('manual compaction uses a notice pill without treating matching assistant text as a host event', () => {
   const {add,render} = fixture();
   const cmd = add('cmd','manual-compaction',1,{command:{outcome:null}});
@@ -219,6 +335,23 @@ test('a model-only reply has no empty copy action, even with multiple blocks or 
   assert.doesNotMatch(html,/复制|private/);
   blocks.push({kind:'text',text:'公开说明'});
   assert.match(render([ref('a')]),/公开说明.*aria-label="复制"/);
+});
+
+test('only public streaming content replaces the wait indicator, not reasoning or suggestions', () => {
+  const {add,turn,render} = fixture();
+  turn.status = 'open';
+  const step = add('live','assistant-step',1,{status:'running'});
+  const pending = [{requestId:'next',text:'接下来',placement:'steering' as const}];
+  const html = () => render([ref('live')],[],pending);
+  for (const text of ['', '  ', '```suggested-replies\n["继续"]']) {
+    step.data.blocks = answer(text).blocks;
+    assert.match(html(),/正在回复.*接下来/s);
+  }
+  step.data.blocks = answer('首段正文').blocks;
+  assert.match(html(),/首段正文.*接下来/s);
+  assert.doesNotMatch(html(),/bui-progress|SECRET/);
+  step.data.status = 'settled';
+  assert.match(html(),/正在回复/);
 });
 
 test('steering stays below running state after a synthetic length notice', () => {

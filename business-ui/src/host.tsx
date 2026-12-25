@@ -11,9 +11,11 @@ import { Boundary, Transcript } from './flow';
 import { MarkdownHostContext, type MarkdownHost } from './markdown';
 import type { FlowProps } from './flow';
 import type { Groups } from './transcript';
+import { SuggestionSessions, type Binding, type Chat, type SuggestionHost } from './suggestion-session';
+import { parseSubagentTabSessionId, safeRead } from './host-adapter';
 
 export const name = 'business-ui';
-export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'uiConversation'];
+export const inject = ['slots', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'uiConversation', 'uiSession', 'connection', 'remoteAccess'];
 export const REGISTRY_SLOT = 'business-ui.registry.v2';
 export const ENTRY_ID = 'business-ui.engine.v2';
 export const TAB_KIND = 'business-ui';
@@ -21,9 +23,11 @@ const TAB_ID = '@local/business-ui';
 interface Observable<T> { getSnapshot(): T; subscribe(fn: () => void): () => void }
 interface Tab { sessionId: string; tabId: string; kind: string; contentId: string }
 interface SlotDefinition { name: string; id?: string; order?: number; priority?: number; key?: string; children?: Record<string, {kind: 'list'; scope: 'root'}>; inject?: (sessionId: string) => Record<string, unknown> }
-interface Host {
-  sessions?: { binding(id: string): unknown };
-  uiConversation?: { binding(session: unknown): {snapshot: Observable<{views: {grouped(name: string): Groups | undefined}}> } };
+interface Host extends SuggestionHost {
+  uiConversation?: { binding(session: Binding): {
+    snapshot: Observable<{views: {grouped(name: string): Groups | undefined}}>;
+    target(name: 'chat'): Observable<Chat | undefined>;
+  } };
   slots: {
     inject(name: string, effect: () => (() => void)): () => void;
     register(options: SlotDefinition, component: React.ComponentType<any>): () => void;
@@ -84,6 +88,8 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   let storage: StorageFace | undefined;
   try { storage = globalThis.sessionStorage; } catch { /* browser policy */ }
   const engine = new Engine(storage);
+  const suggestions = new SuggestionSessions();
+  const stopHistory = suggestions.observe(ctx);
   const contents = new Contents();
   let Fence: React.ComponentType<any> | undefined;
   let tables: ViewHandle | null = null;
@@ -126,10 +132,8 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     // rc.5 inventories saved layouts too. Only tabs owned by the current main
     // session can admit another transcript; a card's own context cannot do so.
     if (main) for (const tab of right.openTabs.getSnapshot()) {
-      if (tab.sessionId !== main || tab.kind !== 'subagentchat') continue;
-      const match = /^dsh-resource:\/\/subagentchat\/session\/([^/?#]+)\?/.exec(tab.contentId);
-      if (!match) continue;
-      try { children.add(decodeURIComponent(match[1])); } catch { /* malformed saved resource */ }
+      const childId = parseSubagentTabSessionId(tab, main);
+      if (childId) children.add(childId);
     }
     engine.setSession(main, children);
   };
@@ -167,6 +171,7 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
   } catch { /* inline and fullscreen still work if the sidebar seat is unavailable */ }
 
   const listeners = new Set<() => void>();
+  const isFlowEnabled = () => !disposed && !!stopFlow;
   function setMode(enabled: boolean) {
     if (disposed || enabled === !!stopFlow || !MarkdownText) return;
     const restore = typeof document === 'undefined' ? undefined : rememberViewport();
@@ -175,8 +180,12 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
         name:'conversation.chat.flow', priority: -100,
         inject: sessionId => {
           const binding = ctx.sessions?.binding(sessionId);
-          const snapshot = binding ? ctx.uiConversation?.binding(binding).snapshot : undefined;
-          return { groupedChat: () => snapshot ? snapshot.getSnapshot().views.grouped('chat') : undefined };
+          const conversation = binding && ctx.uiConversation?.binding(binding);
+          const chat = conversation ? safeRead(() => conversation.target?.('chat'), undefined) : undefined;
+          return {
+            groupedChat: () => conversation?.snapshot.getSnapshot().views.grouped('chat'),
+            suggestions: binding && chat ? suggestions.bind(ctx, binding, chat, engine, isFlowEnabled) : undefined,
+          };
         },
       }, BusinessFlow));
     } else {
@@ -239,6 +248,8 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     if (disposed) return;
     disposed = true;
     stopFlow?.(); stopHeader(); stopSpreadsheet(); contents.dispose();
+    stopHistory?.();
+    suggestions.dispose();
     tables?.dispose();
     engine.dispose();
     stopRegistry(); stopExtension(); stopSeat(); closeSidebar(); stopTab(); stopSession(); stopInventory(); stopStyle();

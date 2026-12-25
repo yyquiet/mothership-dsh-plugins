@@ -31,7 +31,7 @@ export async function checkActions(browser) {
           },
         },
         sessions:{binding:id => id},
-        uiConversation:{binding:() => ({snapshot:observe({views:{grouped(){throw Error('grouping unavailable');}}})})},
+        uiConversation:{binding:() => ({target:() => observe(undefined), snapshot:observe({views:{grouped(){throw Error('grouping unavailable');}}})})},
         sidebarRightTabs:{register:() => () => {}},
         sidebarRight:{mounted:observe('demo'), openTabs:observe([]), active:() => undefined, isExpanded:() => false},
       }, async () => ({registerOpenUI:() => null}), () => null);

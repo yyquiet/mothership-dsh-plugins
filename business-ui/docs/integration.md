@@ -20,129 +20,14 @@ Business UI 不提供业务 Host、登录 SDK 或通用服务调用。业务包�
 
 ## 2. 做一张可打包的日报交付卡
 
-目标：在 DSH Web `0.2.2-rc.5` 上为真实交付的 `shift-report.csv` 保留「打开文件」，并显示可展开的交付坐标。示例只用公开的交付元数据，不读 CSV、不联网、不注册业务工具。仓库只提供引擎，下面的 `@local/shift-report` 是你在**独立空目录**中创建的包，不是另一个待下载的插件。
+目标：在 DSH Web `0.2.2-rc.5` 上为真实交付的 `shift-report.csv` 保留「打开文件」，并显示可展开的交付坐标。示例只用公开的交付元数据，不读 CSV、不联网、不注册业务工具。
 
 ### 准备入口
 
-包名、补丁中的 `name` 和客户端模块 `id` 必须一致。创建 `package.json`：
+[业务卡片开发技能](../skills/business-ui-development/SKILL.md)使用随包的 [@local/shift-report 模板](../skills/business-ui-development/template/README.md)。将 `skills/business-ui-development/template/` 复制到工作区内的新目录。以下文件都在模板里，无需另装 React、Radix 或构建工具：
 
-```json
-{
-  "name": "@local/shift-report",
-  "version": "0.1.0",
-  "description": "班次日报交付信息卡",
-  "type": "module",
-  "engines": { "dsh": "0.2.2-rc.5" },
-  "exports": { ".": "./index.js", "./client": "./client.js" },
-  "files": ["index.js", "client.js", "cordis.patch.yml", "README.md"],
-  "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
-    "client": {
-      "platform": "web", "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-layout"]
-    }
-  }
-}
-```
-
-`cordis.patch.yml`：
-
-```yaml
-- insert:
-    - id: shift-report
-      name: '@local/shift-report'
-```
-
-`index.js` 是宿主入口。本例没有服务端逻辑：
-
-```js
-export const name = 'shift-report';
-export function apply() {}
-```
-
-另写 `README.md`，说明安装方式、匹配的文件名、只读边界和下文的手工验收步骤。本例直接使用宿主模块格式，无需另装 React、Radix 或构建工具。
-
-### 注册视图并保留原件入口
-
-将下列完整代码保存为 `client.js`。先检查注册 API `2.0` 和控件 `1.0`，再注册视图与正文贡献。`match` 只判断来源，缺少 `FileCard` 时保留普通文件；卸载时先撤销贡献，再释放视图。
-
-```js
-window.__ModuleLoader__.load({
-  id: '@local/shift-report',
-  factory(require) {
-    const h = require('react').createElement;
-    const pkg = '@local/shift-report';
-    const filename = 'shift-report.csv';
-    const coordinate = n => Number.isSafeInteger(n) && n >= 0;
-
-    function sourceOf({ file, sessionId }) {
-      const { seq, index, path } = file;
-      return {
-        kind: 'deliverable', id: `${seq}:${index}`,
-        context: { sessionId }, writable: false,
-        reference: { seq, index, name: path.split(/[\\/]/).pop() }
-      };
-    }
-    function valid(s) {
-      const r = s.reference;
-      return s.kind === 'deliverable' && s.writable === false &&
-        typeof s.context?.sessionId === 'string' && !!s.context.sessionId &&
-        r?.name === filename && coordinate(r.seq) && coordinate(r.index) &&
-        s.id === `${r.seq}:${r.index}`;
-    }
-    const view = {
-      packageId: pkg, viewId: 'shift.delivery', contractVersion: '1.0',
-      title: '班次日报', sourceKinds: ['deliverable'],
-      renderer: { id: 'native', version: '1.0' },
-      validateSource: valid, autoLoad: true,
-      async load({ source }) {
-        return { data: { name: source.reference.name } };
-      },
-      validateSnapshot: s => s.data?.name === filename,
-      component({ source, snapshot, state, setState, controls }) {
-        if (!snapshot || !controls) return null;
-        return h('div', null, snapshot.data.name, ' ',
-          h(controls.Button, {
-            type: 'button', 'aria-expanded': !!state.expanded,
-            onClick: () => setState({ expanded: !state.expanded })
-          }, state.expanded ? '收起坐标' : '查看坐标'),
-          state.expanded && h('p', null, `交付坐标：${source.id}`));
-      }
-    };
-
-    function apply(ctx) {
-      ctx.effect(() => ctx.slots.inject('business-ui.registry.v2', () => {
-        const entry = ctx.slots.entries('shell.overlay')
-          .find(e => e.options.id === 'business-ui.engine.v2');
-        const api = entry?.component?.businessUI;
-        if (api?.version !== '2.0' || api.controls?.version !== '1.0') return () => {};
-        const handle = api.registerView(view);
-        if (!handle) return () => {};
-        let off;
-        try {
-          off = api.registerContent({
-            id: pkg, kind: 'deliverable',
-            match: p => !!p.FileCard && typeof p.file?.path === 'string' &&
-              valid(sourceOf(p)),
-            component(p) {
-              const source = sourceOf(p);
-              return h('div', null,
-                h(p.FileCard, { path: p.file.path, openFile: p.openFile }),
-                h(handle.Card, { source, key: source.id }));
-            },
-            layout: ({ children }) => h('section', null,
-              h('h2', null, '日报交付'), children)
-          });
-        } finally {
-          if (!off) handle.dispose();
-        }
-        return () => { try { off(); } finally { handle.dispose(); } };
-      }));
-    }
-    return { name: 'shift-report', inject: ['slots'], apply };
-  }
-});
-```
+- [package.json](../skills/business-ui-development/template/package.json) 声明宿主版本、入口与分发文件；[补丁](../skills/business-ui-development/template/cordis.patch.yml)挂载[宿主入口](../skills/business-ui-development/template/index.js)。包名、补丁中的 `name` 和客户端模块 `id` 必须一致。
+- [client.js](../skills/business-ui-development/template/client.js) 先检查注册 API `2.0` 和控件 `1.0`，再注册视图与正文贡献。`match` 只判断来源，缺少 `FileCard` 时保留普通文件；卸载时先撤销贡献，再释放视图。该模板使用 `presentationOnly`，接入真实业务查询或动作时移除此选项。
 
 ### 打包和验收
 
@@ -153,7 +38,7 @@ npm pack --dry-run
 npm pack
 ```
 
-检查归档中的清单、补丁、两个入口和说明。将引擎和日报包的 `.tgz` 分别上传到 Mothership 插件中心，分别发布、授权、上架，在同一试点工作台安装并启用。仓库合并不代表已发布；若需自己构建引擎，见 [开发与测试](../README.md#开发与测试)和[分发](../README.md#分发)。
+检查归档中的清单、补丁、两个入口和说明。在同一测试工作台分别安装并启用引擎和日报包的 `.tgz`。若需自己构建引擎，见[开发与测试](../README.md#开发与测试)和[分发](../README.md#分发)。
 
 | 操作 | 预期 |
 | --- | --- |
@@ -166,7 +51,7 @@ npm pack
 
 - **交付物**：文件名只是候选条件。读文件前由业务 Host 用会话、事件 `seq` 和原始 `index` 回查交付记录，核验工作区、文件权限和版本。不能拿模型写出的路径当授权。
 - **工具结果**：将贡献改为 `kind:'tool'`，指定精确 `toolName`。以 `callId` 标识调用，在同步、无副作用的 `match` 内核对配对调用头及成功结果中的公开引用。无效结果不接管，查看原工具记录时切回原版。
-- **整轮回复**：多个贡献争用同一来源时都不接管；多份来源分别命中时使用通用布局。只有完整且唯一匹配才使用 `layout`。允许调整同轮 `children` 的视觉顺序，每块只展示一次，保留来源键、动作绑定和原始历史。
+- **整轮回复**：多个贡献争用同一来源时都不接管；多份来源分别命中时使用通用布局。只有完整且唯一匹配才使用 `layout`。引擎统一提供外框和处理过程，模板只在卡内加标题、排列 `children`。每块只展示一次，保留来源键、动作绑定和原始历史，不另画整轮外框。
 
 主会话与右侧子会话都使用输入自己的 `sessionId`，不能借用主会话身份。仅补充宿主或业务服务已验证的工作区、Agent、客户和账号。子会话只读，支持内嵌和全屏，不再打开侧栏；关闭子标签释放对应实例，切换主会话释放原主、子实例。`position` 只改变布局，不加入来源键。
 

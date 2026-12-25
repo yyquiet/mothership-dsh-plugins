@@ -29,12 +29,14 @@ export interface Node {
     answers?: readonly {id: string; selected: readonly string[]; custom?: string}[];
     outcome?: {kind: string; text?: string};
     finalNode?: {messageId?: string}; source?: {kind?: string; stopReason?: string};
+    closing?: {finalNode: {messageId: string}} | null; branchUnavailable?: boolean;
     command?: {outcome: {kind: string} | null}; compaction?: unknown;
   };
 }
 export interface Nodes { get(key: string): Node | undefined; source(key: string): Observable<Node | undefined> }
 export interface Segment {
   id: string; turn?: number; keys: string[]; outcome?: 'stopped' | 'ended';
+  assistant?: string;
   fileRange?: {tail: string; from: number; before: number};
 }
 
@@ -59,10 +61,11 @@ function outcomeRole(node: Node) {
   if (node.kind === 'assistant-step' && (node.data.status === 'interrupted' || node.data.status === 'aborted')) return 'stopped';
 }
 
-export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes): Segment[] {
+export function project(entries: readonly Entry[], groups: Groups | undefined, store: Nodes) {
   const result: Segment[] = [];
+  let latestTurn: number | undefined;
   const outcomes = new Map<number, {
-    owner: Segment; tail?: string; detailed?: boolean; stopped?: boolean;
+    owner: Segment; tail?: string; assistant?: string; detailed?: boolean; stopped?: boolean;
     breaks?: {segment: Segment; before: number}[];
   }>();
   let interruptedTurn: number | undefined;
@@ -92,14 +95,17 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
       continue;
     }
     // A standalone event can split a turn. Prefer its tail, or the last visible segment.
+    latestTurn = turn;
     let outcome = outcomes.get(turn);
     if (!outcome) outcomes.set(turn, outcome = {owner:segment});
     if (!outcome.tail) outcome.owner = segment;
     if (role === 'turn-tail') outcome.tail = key;
+    if (node.kind === 'assistant-step') outcome.assistant = key;
     if (role === 'turn-error') outcome.detailed = true;
     if (role === 'stopped') outcome.stopped = true;
   }
-  for (const {owner, detailed, stopped, tail, breaks} of outcomes.values()) {
+  for (const {owner, detailed, stopped, tail, assistant, breaks} of outcomes.values()) {
+    if (tail && breaks) owner.assistant = assistant;
     if (!detailed) owner.outcome = stopped ? 'stopped' : 'ended';
     // Only a visible tail releases files. Cut at the intervening event, not the next turn node.
     if (!tail || !breaks) continue;
@@ -111,7 +117,8 @@ export function project(entries: readonly Entry[], groups: Groups | undefined, s
     }
     owner.fileRange = {tail, from, before:Infinity};
   }
-  return result;
+  const latest = latestTurn === undefined ? undefined : outcomes.get(latestTurn);
+  return {segments: result, activeAssistant: latest?.tail ? undefined : latest?.assistant};
 }
 
 // Filter at the individual source, before combine scans the whole window.
