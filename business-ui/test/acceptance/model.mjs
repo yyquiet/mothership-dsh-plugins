@@ -53,7 +53,7 @@ export const model = createServer(async (req, res) => {
       if (reads.length === 3 && ['业务包接入指南','interface EngineAPI','@local/shift-report'].every(term => reads.some(s => s.includes(term)))) {
         content.push(text('已读取接入指南、类型和日报卡模板。'));
       } else content.push(text('Skill resource read failed'));
-    } else if (names.includes('present') && prompt === '交付班次日报') {
+    } else if (!results && names.includes('present') && prompt.includes('交付班次日报')) {
       content.push(use('present',{files:[{path:'shift-report.csv'}]}));
     } else if (previous?.name === 'present' && previous.input.files[0]?.path === 'shift-report.csv') {
       content.push(text(last.some(b => b.is_error) ? '交付失败。' : suggest('本班日报已交付。', '对比上个班次')));

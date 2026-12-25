@@ -70,6 +70,8 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, [instance, position]);
   const generation = instance.generation;
   const allowed = () => live.current && instance.active && instance.generation === generation && instance.position === position;
+  if (instance.moduleBlocked) return <><p className="bui-status" role="status">原业务视图不可用，请重新查询。若有未完成的操作，请先核对结果。</p>{fallback}</>;
+  if (instance.registration.modules && !instance.module) return <p className="bui-status" role="status">正在准备视图…</p>;
   const Renderer = instance.registration.adapter?.component ?? instance.def.component;
   if (!Renderer) return <>{fallback}</>;
   if (instance.revalidating) return <p className="bui-status" role="status">正在重新核对查看权限…</p>;
@@ -103,7 +105,10 @@ function ViewBody({ instance, position, fallback }: {instance: Instance; positio
     {instance.status === 'submitting' && <p className="bui-status" role="status">正在等待操作结果…</p>}
     {showLoader && !AccessPanel && !instance.snapshot && instance.status !== 'loading' && instance.status !== 'submitting' && <div className="bui-actions"><Button onClick={() => void instance.refresh()}>{instance.status === 'idle' ? '查询 / 建立当前授权' : '重新查询'}</Button></div>}
     {instance.hasUncertainOperation && instance.snapshot && <div className="bui-actions"><Button onClick={() => void instance.recover()} disabled={instance.refreshing || instance.status === 'submitting'}>核对原操作结果</Button></div>}
-    {(isNative || instance.snapshot) && <RenderBoundary key={`${instance.key}:${position}`} snapshot={instance.snapshot} onError={() => instance.cancel()}
+    {(isNative || instance.snapshot) && <RenderBoundary key={`${instance.key}:${position}`} snapshot={instance.snapshot} onError={() => {
+      instance.cancel();
+      if (instance.module) instance.registration.modules?.failed(instance.module.version);
+    }}
       retry={needsRetry ? props.refresh : undefined} fallback={showOriginal ? undefined : fallback}>
       <Suspense fallback={<p className="bui-status">正在准备视图…</p>}><Renderer {...props}/></Suspense>
     </RenderBoundary>}
@@ -121,7 +126,7 @@ function Surface({ instance, position, fallback, containerRef, trigger }: {insta
       setOpenError(!engine.expand(instance, where));
     }}>{label}</Button>;
   }
-  return <div className="bui-card" data-business-ui-position={position} data-view-id={instance.def.viewId} ref={containerRef} tabIndex={-1}>
+  return <div className="bui-card" data-business-ui-position={position} data-view-id={instance.def.viewId} data-business-module={instance.module?.version} ref={containerRef} tabIndex={-1}>
     <header className="bui-head"><span className="bui-title">{instance.def.title}</span><div className="bui-actions">
       {position === 'inline' && phone && expandButton('fullscreen', '查看详情')}
       {position === 'inline' && !phone && instance.source.context.sessionId === engine.session && expandButton('sidebar', '在右侧栏打开')}
@@ -135,7 +140,7 @@ function focusConversation() {
   const el = document.querySelector<HTMLElement>('[data-conversation-scroll]') ?? document.querySelector<HTMLElement>('[data-chat-flow]');
   if (el) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
 }
-function InlineCard({ engine, reg, source: supplied, fallback }: CardProps & {engine: Engine; reg: Registration}) {
+function InlineCard({ engine, reg, source: supplied, fallback, fresh }: CardProps & {engine: Engine; reg: Registration}) {
   const [instance, setInstance] = useState<Instance | null>(null);
   useEngine(engine, instance);
   const token = useRef(Symbol('business-ui-inline'));
@@ -149,7 +154,7 @@ function InlineCard({ engine, reg, source: supplied, fallback }: CardProps & {en
   let sourceKey = '';
   try { sourceKey = keyOfSource(source); } catch { /* invalid source falls back */ }
   useLayoutEffect(() => {
-    const next = admitted && sourceKey ? engine.acquire(reg, source) : null;
+    const next = admitted && sourceKey ? engine.acquire(reg, source, fresh === true) : null;
     setInstance(next);
     if (!next) return;
     return next.attachInline(token.current, () => requestAnimationFrame(() => {
@@ -179,11 +184,13 @@ function InlineCard({ engine, reg, source: supplied, fallback }: CardProps & {en
 }
 export function createAPI(engine: Engine, contents: Contents): EngineAPI {
   const controls = engine.host?.controls ?? baseControls;
-  const api: EngineAPI = { version: '2.0', controls, supportsAccessPanel: true, registerContent: contents.register as EngineAPI['registerContent'], registerRenderer: adapter => engine.registerRenderer(adapter), registerView: def => {
+  const api: EngineAPI = { version: '2.0', controls, supportsAccessPanel: true, supportsModuleUpdates: true,
+    registerContent: contents.register as EngineAPI['registerContent'], registerRenderer: adapter => engine.registerRenderer(adapter), registerView: def => {
     const registration = engine.register(def);
     if (!registration) return null;
     const handle: ViewHandle = {
       Card: props => <InlineCard engine={engine} reg={registration} {...props}/>,
+      moduleStatus: registration.modules?.status,
       dispose: () => engine.remove(registration), invalidate: preservePending => engine.invalidate(registration, preservePending), release: source => engine.release(registration, source),
     };
     return Object.freeze(handle);

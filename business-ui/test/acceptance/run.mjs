@@ -19,31 +19,59 @@ import { checkChartEdges } from './chart-edges.mjs';
 import { checkPrototype } from './prototype.mjs';
 import { checkImageCard } from './image-card.mjs';
 import { checkTranscript } from './transcript.mjs';
+import { checkUpdates } from './updates.mjs';
 import { workbenchUrl } from './streams.mjs';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 const dev = process.argv.includes('--dev');
-const narrow = process.env.BUI_NARROW === '1';
+const updates = !dev && process.argv.includes('--updates');
+const narrow = !updates && process.env.BUI_NARROW === '1';
 const src = fileURLToPath(new URL('../../', import.meta.url));
 const host = resolve(process.env.MOTHERSHIP_DIR || join(src, '../../mothership'));
 const dsh = join(host, 'packages/local-workbench-launcher/node_modules/.bin/dsh');
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const temp = mkdtempSync(join(tmpdir(), 'dsh-bui-'));
-const profile = join(temp, 'dsh/profiles/web');
-const work = join(temp, 'documents');
-const app = `https://workbench.bui.test:${dev ? 18622 : 18632}`;
 const cert = join(temp, 'cert.pem'), key = join(temp, 'key.pem');
-const overlay = join(temp, 'local.yml');
-const env = { HOME:temp, PATH:process.env.PATH, LANG:'zh_CN.UTF-8', DSH_HOME:join(temp,'dsh'),
-  DSH_TELEMETRY_DISABLED:'1', DEEPSEEK_API_KEY:'offline-fixture' };
+const primary = workbench(temp,dev ? 18622 : 18632,narrow);
+const benches = updates ? [primary,workbench(join(temp,'touch'),18633,true)] : [primary];
+const {profile,work,app} = primary;
 const engine = '@local/business-ui';
 const installed = join(profile,'node_modules',engine);
 const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 const readJSON = file => JSON.parse(readFileSync(file, 'utf8'));
 const writeJSON = (file, value) => writeFileSync(file, JSON.stringify(value, null, 2));
 const run = (cmd, args, options={}) => execFileSync(cmd, args, { encoding:'utf8', ...options });
-let child, browser, page, base;
+let chromiumBrowser, browser, page;
 const errors = [];
+
+function workbench(home, port, touch) {
+  const work = join(home,'documents');
+  return {work,touch,app:`https://workbench.bui.test:${port}`,profile:join(home,'dsh/profiles/web'),
+    ws:join(work,'deepseek-harness/default-workspace'),overlay:join(home,'local.yml'),
+    env:{HOME:home,PATH:process.env.PATH,LANG:'zh_CN.UTF-8',DSH_HOME:join(home,'dsh'),
+      DSH_TELEMETRY_DISABLED:'1',DEEPSEEK_API_KEY:'offline-fixture'}};
+}
+
+function prepare(bench) {
+  const {work,overlay,env,profile,ws} = bench;
+  mkdirSync(work,{recursive:true});
+  env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${model.address().port}`;
+  // Match a managed web workspace even when the test runner has a desktop opener.
+  writeFileSync(overlay,`- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(work)}\n- id: session-controller\n  config:\n    nativeOpen: false\n`);
+  run(dsh,['web','--patch',overlay,'--dump-config'],{cwd:work,env});
+  bench.base = readJSON(join(profile,'package.json'));
+  mkdirSync(ws,{recursive:true});
+}
+
+async function openContext(bench, feedOrigin) {
+  const context = await chromiumBrowser.newContext({locale:'zh-CN',ignoreHTTPSErrors:true,
+    ...(bench.touch && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
+  const allowed = new Set([bench.app]);
+  if (feedOrigin) allowed.add(feedOrigin);
+  await context.route('**/*',route=>allowed.has(new URL(route.request().url()).origin)?route.continue():route.abort());
+  bench.context = context;
+  if (bench === primary) browser = context;
+}
 
 function publishClient(stage) {
   const files = clientFiles(stage);
@@ -60,7 +88,7 @@ async function develop() {
       try {
         await buildDevPackage(src,stage,process.env);
       } catch (error) {
-        if (!child) throw error;
+        if (!primary.child) throw error;
         console.error('构建失败，保留上一版工作台。',error.message);
         return;
       }
@@ -69,7 +97,7 @@ async function develop() {
       mkdirSync(join(profile,'node_modules/@local'),{recursive:true});
       rmSync(installed,{recursive:true,force:true});
       renameSync(stage,installed);
-      base.dependencies[engine] = `file:${src}`;
+      primary.base.dependencies[engine] = `file:${src}`;
       await boot([engine]);
       console.log(`开发工作台已就绪：发送 ${commands.join('、')}。`);
     } finally { rmSync(stage,{recursive:true,force:true}); }
@@ -107,11 +135,13 @@ function packBundle(name, cwd) {
   run('bun',['-e', `import {inspectPluginArchive} from './packages/plugins/src/services/archive.ts';
     import {pluginCompatibility as compatibility} from './packages/dsh-integration/plugin-compatibility.ts';
     await inspectPluginArchive(await Bun.file(process.argv[1]).bytes(), {compatibility, dshVersion:compatibility.dshVersion})`,archive], {cwd:host});
-  const dest = join(profile,'node_modules',name);
-  mkdirSync(dest,{recursive:true});
-  run('tar',['-xzf',archive,'--strip-components=1','-C',dest]);
-  assert.equal(readJSON(join(dest,'package.json')).name,name);
-  base.dependencies[name] = `file:${archive}`;
+  for (const {profile,base} of benches) {
+    const dest = join(profile,'node_modules',name);
+    mkdirSync(dest,{recursive:true});
+    run('tar',['-xzf',archive,'--strip-components=1','-C',dest]);
+    assert.equal(readJSON(join(dest,'package.json')).name,name);
+    base.dependencies[name] = `file:${archive}`;
+  }
   console.log('archive OK:',name);
   return archive;
 }
@@ -126,22 +156,31 @@ function pack() {
 }
 
 async function stop() {
-  if (page && !page.isClosed()) await page.close();
-  if (child?.exitCode === null && child.signalCode === null) {
-    const done = once(child,'exit');
-    child.kill('SIGTERM');
-    await done;
-  }
+  await Promise.all(benches.map(async ({page,child}) => {
+    if (page && !page.isClosed()) await page.close();
+    if (child?.exitCode === null && child.signalCode === null) {
+      const done = once(child,'exit');
+      child.kill('SIGTERM');
+      await done;
+    }
+  }));
 }
 
-async function boot(names) {
+async function boot(names, bench = primary) {
+  const {base,profile,work,env,overlay,app,context} = bench;
   const manifest = { ...base, dsh:{ profile:{ bundles:[...base.dsh.profile.bundles,...names] } } };
   writeJSON(join(profile,'package.json'),manifest);
-  child = spawn(dsh,['web','--patch',overlay,'--host','127.0.0.1','--port',new URL(app).port,'--no-open',
+  const child = bench.child = spawn(dsh,['web','--patch',overlay,'--host','127.0.0.1','--port',new URL(app).port,'--no-open',
     '--public-url',app,'--tls-cert',cert,'--tls-key',key,'--trusted-host',new URL(app).host],{cwd:work,env});
   createInterface({input:child.stderr}).on('line',line=>console.error(line.replace(/https?:\/\/\S+/g,'[local URL]')));
   const url = await workbenchUrl(child, app);
-  page = await browser.newPage();
+  bench.page = await context.newPage();
+  if (bench === primary) page = bench.page;
+  await onboard(bench.page,url);
+  console.log('boot OK:', names.join(', ') || 'native');
+}
+
+async function onboard(page, url) {
   page.setDefaultTimeout(12000);
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',msg=>{
@@ -153,57 +192,58 @@ async function boot(names) {
   await onboarding.or(page.locator('[contenteditable=true]')).first().waitFor();
   if (await onboarding.isVisible()) await onboarding.click();
   await page.locator('[contenteditable=true]').first().waitFor();
-  console.log('boot OK:', names.join(', ') || 'native');
 }
 
 // The waiting indicator disappears on the first visible chunk, not at turn end.
-function waitForIdle() {
-  return page.getByRole('button',{name:'停止生成'}).first().waitFor({state:'hidden'});
+function waitForIdle(target = page) {
+  return target.getByRole('button',{name:'停止生成'}).first().waitFor({state:'hidden'});
 }
 
-async function chat(prompt) {
-  const input = page.locator('[data-conversation-session] [contenteditable=true]').first();
-  await page.getByText(/DeepSeek-V4/).first().waitFor();
-  await waitForIdle();
+async function chat(prompt, target = page) {
+  const input = target.locator('[data-conversation-session] [contenteditable=true]').first();
+  await target.getByText(/DeepSeek-V4/).first().waitFor();
+  await waitForIdle(target);
   await input.fill(prompt);
   await input.getByText(prompt,{exact:true}).first().waitFor();
-  await page.getByRole('button',{name:'发送消息',exact:true}).click();
+  await target.getByRole('button',{name:'发送消息',exact:true}).click();
   await input.getByText(prompt,{exact:true}).first().waitFor({state:'hidden'});
-  await page.getByText(prompt,{exact:true}).last().waitFor();
+  await target.getByText(prompt,{exact:true}).last().waitFor();
 }
 
-const surface = name => page.locator(`[data-business-ui-position=${name}]`);
+const surface = (name,target = page) => target.locator(`[data-business-ui-position=${name}]`);
 const button = (area,name) => area.getByRole('button',{name,exact:true});
 const click = (area,name) => button(area,name).click();
-const waitForFocus = trigger => trigger.and(page.locator(':focus')).waitFor({timeout:3000});
+const waitForFocus = trigger => trigger.and(trigger.page().locator(':focus')).waitFor({timeout:3000});
 
-async function expandCard(card, desktopPosition = 'sidebar') {
-  if (!narrow) {
+async function expandCard(card, desktopPosition = 'sidebar', touch = narrow) {
+  const page = card.page();
+  if (!touch) {
     await click(card,desktopPosition === 'sidebar' ? '在右侧栏打开' : '全屏');
-    return surface(desktopPosition);
+    return surface(desktopPosition,page);
   }
   assert.equal(await card.getByRole('button',{name:/^(在右侧栏打开|全屏)$/}).count(),0);
   await button(card,'查看详情').tap();
-  const full = surface('fullscreen');
+  const full = surface('fullscreen',page);
   await button(full,'返回').waitFor();
   assert.equal(await full.getByRole('button',{name:/^(退出全屏|收起)$/}).count(),0);
-  assert.equal(await surface('sidebar').count(),0);
+  assert.equal(await surface('sidebar',page).count(),0);
   return full;
 }
 
 async function waitForInline(card) {
-  await surface('fullscreen').waitFor({state:'hidden'});
+  await surface('fullscreen',card.page()).waitFor({state:'hidden'});
   await waitForFocus(button(card,'查看详情'));
-  assert.equal(await surface('sidebar').count(),0);
+  assert.equal(await surface('sidebar',card.page()).count(),0);
 }
 
-async function returnToCard(card, desktopPosition = 'sidebar') {
-  if (narrow) {
-    await button(surface('fullscreen'),'返回').tap();
+async function returnToCard(card, desktopPosition = 'sidebar', touch = narrow) {
+  const page = card.page();
+  if (touch) {
+    await button(surface('fullscreen',page),'返回').tap();
     await waitForInline(card);
   } else {
-    await click(surface('fullscreen'),'退出全屏');
-    if (desktopPosition === 'sidebar') await click(surface('sidebar'),'收起');
+    await click(surface('fullscreen',page),'退出全屏');
+    if (desktopPosition === 'sidebar') await click(surface('sidebar',page),'收起');
   }
 }
 
@@ -866,19 +906,7 @@ async function exercise(originalWorkbook) {
   }
 }
 
-try {
-  mkdirSync(work);
-  model.listen(0,'127.0.0.1');
-  await once(model,'listening');
-  env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${model.address().port}`;
-  run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1',
-    '-subj','/CN=workbench.bui.test','-addext','subjectAltName=DNS:workbench.bui.test'],{stdio:'ignore'});
-  // Match a managed web workspace even when the test runner has a desktop opener.
-  writeFileSync(overlay,`- id: workspace-controller\n  config:\n    documentsDirectory: ${JSON.stringify(work)}\n- id: session-controller\n  config:\n    nativeOpen: false\n`);
-  run(dsh,['web','--patch',overlay,'--dump-config'],{cwd:work,env});
-  base = readJSON(join(profile,'package.json'));
-  const ws = join(work,'deepseek-harness/default-workspace');
-  mkdirSync(ws,{recursive:true});
+function prepareWorkbook(ws) {
   const legacy = unzipSync(buildTableXlsx(['项目','件数'],[['已完成',12],['待复核',3]]));
   const sheetPath = 'xl/worksheets/sheet1.xml';
   const sheetXml = strFromU8(legacy[sheetPath]).replace(/<sheetFormatPr\b[^>]*\/>/, '');
@@ -887,12 +915,50 @@ try {
   const originalWorkbook = zipSync(legacy);
   writeFileSync(join(ws,'summary.xlsx'),originalWorkbook);
   writeFileSync(join(ws,'report.txt'),'已完成 12 件，待复核 3 件。\n');
-  const chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
+  return originalWorkbook;
+}
+
+async function exerciseUpdates() {
+  pack();
+  const name = '@local/shift-report';
+  const copy = join(temp,'shift-report');
+  cpSync(join(installed,'skills/business-ui-development/template'),copy,{recursive:true});
+  const installation = () => benches.map(({profile}) => [hash(join(profile,'package.json')),
+    ...[name,engine].flatMap(pkg => ['package.json','client.js'].map(file => hash(join(profile,'node_modules',pkg,file))))]);
+  let before;
+  await checkUpdates({temp,cert,key,chat,expandCard,returnToCard,async install(feed) {
+    const entry = join(copy,'client.js');
+    const client = readFileSync(entry,'utf8');
+    const marker = 'const updateFeed = null;';
+    assert.ok(client.includes(marker),'Missing template updateFeed setting');
+    writeFileSync(entry,client.replace(marker,`const updateFeed = ${JSON.stringify(feed)};`));
+    packBundle(name,copy);
+    for (const bench of benches) {
+      writeFileSync(join(bench.ws,'shift-report.csv'),'班次,产量\n早班,760\n');
+      await openContext(bench,new URL(feed.manifest).origin);
+      await boot([name,engine],bench);
+    }
+    before = installation();
+    return benches.map(bench=>bench.page);
+  }});
+  assert.deepEqual(installation(),before,'DSH profile or installed plugin changed during publication');
+  assert.deepEqual(errors,[]);
+  console.log('PASS: signed module updates across isolated desktop and touch DSH profiles');
+}
+
+try {
+  model.listen(0,'127.0.0.1');
+  await once(model,'listening');
+  run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1',
+    '-subj','/CN=workbench.bui.test','-addext','subjectAltName=DNS:workbench.bui.test'],{stdio:'ignore'});
+  benches.forEach(prepare);
+  const ws = primary.ws;
+  const originalWorkbook = updates ? undefined : prepareWorkbook(ws);
+  chromiumBrowser = await chromium.launch({headless:!dev,channel:process.env.CHROME_CHANNEL || 'chrome',args:[
     '--no-proxy-server','--host-resolver-rules=MAP workbench.bui.test 127.0.0.1, MAP * ~NOTFOUND']});
-  browser = await chromiumBrowser.newContext({locale:'zh-CN',ignoreHTTPSErrors:true,
-    ...(narrow && {viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark'})});
-  await browser.route('**/*',route=>new URL(route.request().url()).origin===app?route.continue():route.abort());
-  if (dev) await develop();
+  if (!updates) await openContext(primary);
+  if (updates) await exerciseUpdates();
+  else if (dev) await develop();
   else if (process.argv.includes('--development')) await checkDevelopment(ws);
   else {
     await checkControls(browser);
@@ -906,15 +972,17 @@ try {
     console.log('PASS: isolated Business UI acceptance');
   }
 } catch(error) {
-  if (page && !page.isClosed()) {
+  for (const {page,touch} of benches) {
+    if (!page || page.isClosed()) continue;
     console.error((await page.locator('body').innerText()).slice(-1200));
-    if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,'failure.png')});
+    const file = updates && touch ? 'failure-touch.png' : 'failure.png';
+    if (process.env.BUI_SHOTS) await page.screenshot({path:join(process.env.BUI_SHOTS,file)});
   }
   console.error(errors);
   throw error;
 } finally {
   await stop();
-  await browser?.browser()?.close();
+  await chromiumBrowser?.close();
   model.close();
   rmSync(temp,{recursive:true,force:true});
 }

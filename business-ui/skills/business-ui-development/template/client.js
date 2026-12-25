@@ -3,6 +3,8 @@ window.__ModuleLoader__.load({
   factory(require) {
     const h = require('react').createElement;
     const pkg = '@local/shift-report';
+    const shell = '0.1.0';
+    const updateFeed = null;
     const filename = 'shift-report.csv';
     const coordinate = n => Number.isSafeInteger(n) && n >= 0;
 
@@ -49,7 +51,22 @@ window.__ModuleLoader__.load({
           .find(e => e.options.id === 'business-ui.engine.v2');
         const api = entry?.component?.businessUI;
         if (api?.version !== '2.0' || api.controls?.version !== '1.0') return () => {};
-        const handle = api.registerView(view);
+        const updates = updateFeed && api.supportsModuleUpdates && {
+          ...updateFeed,
+          appId: 'shift-report', channel: 'stable', shell, capabilities: ['summary'],
+          // Public demo only. Private apps must subscribe to their identity provider.
+          scope: () => ({
+            workbench: location.origin, installation: `${pkg}@${shell}`,
+            tenant: 'public', account: 'public'
+          }),
+          // This public scope has no login transitions.
+          subscribe: () => () => {},
+          parts: {
+            details: view.component,
+            summary: () => h('strong', null, '班次日报摘要')
+          }
+        };
+        const handle = api.registerView(updates ? { ...view, updates } : view);
         if (!handle) return () => {};
         let off;
         try {
@@ -60,7 +77,7 @@ window.__ModuleLoader__.load({
               const source = sourceOf(input);
               return h('div', null,
                 h(input.FileCard, { path: input.file.path, openFile: input.openFile }),
-                h(handle.Card, { source, key: source.id }));
+                h(handle.Card, { source, key: source.id, fresh: input.fresh }));
             },
             // The engine owns the outer reply card and process summary.
             layout: ({ children }) => h('section', {

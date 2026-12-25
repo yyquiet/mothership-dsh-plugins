@@ -1,5 +1,6 @@
 import type { ActionResult, BusinessControls, Confirmation, ConfirmationRef, ContextIdentity, Data, EngineAPI, Identity, JSONValue, RendererAdapter, Snapshot, Source, Status, ViewDefinition } from './contract';
 import { checkConfiguredFields, componentOf, immutable, safeField, safeKey, safePath, validateConfiguration } from './validation';
+import { ModuleRuntime, type ModuleBinding } from './module-runtime';
 
 const MAX_AGE = 60000;
 const REFRESH_AGE = 45000;
@@ -45,7 +46,7 @@ const publicMessage: Record<ActionResult['status'], string> = {
   success: '操作成功。', rejected: '操作被拒绝，请核对数据与权限。', conflict: '业务版本已变化，请刷新后重新确认。',
   unknown: '结果尚未确定。请核对原操作结果，不要重复提交。', unauthorized: '业务授权失效，请重新登录或查询。',
 };
-export interface Registration { def: ViewDefinition; adapter?: RendererAdapter; live: boolean; instances: Map<string, Instance> }
+export interface Registration { def: ViewDefinition; adapter?: RendererAdapter; modules?: ModuleRuntime; live: boolean; instances: Map<string, Instance> }
 type FinalStatus = 'success' | 'conflict' | 'rejected';
 interface ActionOutcome { target: string; identity: Identity; status: FinalStatus; failedRead?: boolean }
 function changedOwner(outcome: ActionOutcome, snapshot: Snapshot) {
@@ -80,6 +81,9 @@ export class Engine extends RevisionStore {
   readonly renderers = new Map<string, RendererAdapter>();
   session: string | undefined;
   private children: ReadonlySet<string> = new Set();
+  // A live event may render repeatedly across view disposal or identity changes.
+  // A missing historical pin must never turn a remount into a fresh delivery.
+  private readonly consumed = new Set<string>();
   expanded: Instance | null = null;
   private expansionRevision = 0;
   host: PositionHost | undefined;
@@ -91,6 +95,7 @@ export class Engine extends RevisionStore {
   setSession(session?: string, children: ReadonlySet<string> = new Set()) {
     const navigated = session !== this.session;
     if (!navigated && children.size === this.children.size && [...children].every(id => this.children.has(id))) return;
+    if (navigated) this.consumed.clear();
     this.session = session;
     this.children = children;
     // Parent navigation revokes every binding, even when promoting a child to main.
@@ -150,11 +155,16 @@ export class Engine extends RevisionStore {
       if (def.renderer.id === 'native' ? !def.component || (def.configuration && !validateConfiguration(def)) :
           !adapter || adapter.version !== def.renderer.version || !validateConfiguration(def) || (adapter.validateConfiguration && !adapter.validateConfiguration(def.configuration!))) return null;
       const reg: Registration = { def, adapter, live: true, instances: new Map() };
+      if (definition.updates) reg.modules = new ModuleRuntime(def, adapter, definition.updates, version => {
+        for (const instance of reg.instances.values()) {
+          if (!version || instance.module?.version === version) instance.blockModule();
+        }
+      });
       this.registrations.set(keyOf(def), reg);
       return reg;
     } catch { return null; }
   }
-  acquire(reg: Registration, raw: Source): Instance | null {
+  acquire(reg: Registration, raw: Source, fresh = false): Instance | null {
     try {
       if (!this.live || !reg.live || !raw || !safeKey(raw.kind) || !reg.def.sourceKinds.includes(raw.kind) || typeof raw.id !== 'string' || !raw.id || raw.id.length > 512 ||
           !raw.context || !this.hasSession(raw.context.sessionId) || (raw.context.sessionId !== this.session && raw.writable === true) ||
@@ -172,7 +182,12 @@ export class Engine extends RevisionStore {
       }
       const instance = new Instance(this, reg, source, key);
       reg.instances.set(key, instance);
-      if (reg.def.autoLoad !== false) void instance.refresh();
+      if (reg.modules) {
+        const event = JSON.stringify([keyOf(reg.def), source.context.sessionId, source.kind, source.id]);
+        const initial = fresh && !this.consumed.has(event);
+        this.consumed.add(event);
+        void instance.bindModule(reg.modules, initial);
+      } else if (reg.def.autoLoad !== false) void instance.refresh();
       return instance;
     } catch { return null; }
   }
@@ -190,6 +205,7 @@ export class Engine extends RevisionStore {
   remove(reg: Registration, clearStorage = false) {
     if (!reg.live) return;
     reg.live = false;
+    reg.modules?.dispose();
     for (const instance of reg.instances.values()) instance.dispose(clearStorage);
     reg.instances.clear();
     if (clearStorage) this.clearStored(key => key[0] === keyOf(reg.def));
@@ -317,10 +333,28 @@ export class Instance extends RevisionStore {
     this.actionBearing = actions.length > 0;
     this.fields = new Set(actions.flatMap(action => action.fields));
   }
-  get def() { return this.registration.def; }
+  module?: ModuleBinding;
+  moduleBlocked = false;
+  get def() { return this.module?.definition ?? this.registration.def; }
+  async bindModule(runtime: ModuleRuntime, fresh: boolean) {
+    const binding = await runtime.bind(this.source, fresh);
+    if (!this.active || this.moduleBlocked) return;
+    if (!binding) { this.blockModule(); return; }
+    this.module = binding;
+    // Source replacement also advances generation, but still needs its initial read.
+    if (this.status !== 'unauthorized' && this.def.autoLoad !== false) await this.refresh();
+    else this.notify();
+  }
+  blockModule() {
+    if (this.moduleBlocked) return;
+    this.moduleBlocked = true;
+    this.invalidate(true);
+    this.module = undefined;
+    this.notify();
+  }
   get active() { return this.live && this.registration.live && this.engine.hasSession(this.source.context.sessionId); }
   get writable() {
-    return this.active && this.status !== 'loading' && !this.revalidating && this.source.writable === true &&
+    return this.active && !this.moduleBlocked && this.status !== 'loading' && !this.revalidating && this.source.writable === true &&
       !!this.snapshot && this.engine.clock() < this.expires && (!this.actionBearing || !!this.recordKey) &&
       !this.record && !this.operation && !this.outcome;
   }
@@ -408,7 +442,7 @@ export class Instance extends RevisionStore {
     } catch { /* retain the stored receipt for later reconciliation */ }
   }
   async refresh(background = false): Promise<void> {
-    if (!this.active || this.operation) return;
+    if (!this.active || this.operation || (this.registration.modules && !this.module)) return;
     this.request?.abort();
     const request = new AbortController(); this.request = request;
     const was = this.snapshot;

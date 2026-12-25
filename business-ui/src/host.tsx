@@ -184,6 +184,7 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
           const chat = conversation ? safeRead(() => conversation.target?.('chat'), undefined) : undefined;
           return {
             groupedChat: () => conversation?.snapshot.getSnapshot().views.grouped('chat'),
+            events: binding?.eventSource,
             suggestions: binding && chat ? suggestions.bind(ctx, binding, chat, engine, isFlowEnabled) : undefined,
           };
         },
@@ -196,11 +197,22 @@ export function mount(ctx: Host, loadExtension: () => Promise<Extension>, Markdo
     for (const listener of listeners) listener();
     restore?.();
   }
-  type BusinessFlowProps = FlowProps & {groupedChat(): Groups | undefined};
-  function BusinessTranscript({groupedChat, ...props}: BusinessFlowProps) {
+  type BusinessFlowProps = FlowProps & {groupedChat(): Groups | undefined; events?: Binding['eventSource']};
+  function BusinessTranscript({groupedChat, events, ...props}: BusinessFlowProps) {
+    // Only append deltas observed while this transcript is live can create a
+    // new version binding. Prepending a page or replaying history never can.
+    const fresh = React.useMemo(() => new Set<number>(), [events]);
+    React.useLayoutEffect(() => events?.subscribe(() => {
+      const { change } = events.getSnapshot();
+      if (change.kind === 'replace') fresh.clear();
+      if (change.kind !== 'append') return;
+      for (const {type, event} of change.entries ?? []) {
+        if (type === 'event' && (event.type === 'deliverables/presented' || event.type === 'tool/result')) fresh.add(event.seq);
+      }
+    }), [events, fresh]);
     return <MarkdownHostContext.Provider value={markdownHost}>
       <TranscriptSession.Provider value={props.sessionId}>
-        <Transcript {...props} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
+        <Transcript {...props} fresh={fresh} contents={contents} groups={groupedChat()} Fence={Fence} TableCard={tables?.Card} MarkdownText={MarkdownText!}/>
       </TranscriptSession.Provider>
     </MarkdownHostContext.Provider>;
   }

@@ -1,6 +1,6 @@
 {
   "name": "@local/business-ui",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "type": "module",
   "description": "Protocol-independent Business UI engine for DSH chat, sidebar, and fullscreen views.",
@@ -42,6 +42,7 @@
     "docs/openui.md",
     "docs/acceptance.md",
     "docs/plan.zh.md",
+    "docs/business-module-updates.zh.md",
     "docs/transcript-renderer.zh.md",
     "docs/suggested-replies.zh.md"
   ],

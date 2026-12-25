@@ -27,7 +27,7 @@ export interface Scope {
 }
 export interface Binding {
   sessionId: string; session: Session; ctx: Scope;
-  eventSource: Observable<{ change: { kind: string } }>;
+  eventSource: Observable<{ change: { kind: string; entries?: readonly {type: string; event: {type: string; seq: number}}[] } }>;
 }
 export interface Chat { nodes: Nodes; order: readonly string[]; timeline: { turnOrder: readonly number[] } }
 export interface SuggestionHost {

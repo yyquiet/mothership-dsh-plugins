@@ -32,7 +32,7 @@ export interface FlowProps extends Actions {
   useSession<T>(select: (state: {running: boolean}) => T): T;
   useSessionStatus<T>(select: (state: Map<string, {pendingInteraction?: unknown}>) => T): T;
 }
-interface Services { contents: Contents; groups?: Groups; MarkdownText: ComponentType<any>; Fence?: ComponentType<any>; TableCard?: ComponentType<CardProps> }
+interface Services { contents: Contents; groups?: Groups; fresh?: ReadonlySet<number>; MarkdownText: ComponentType<any>; Fence?: ComponentType<any>; TableCard?: ComponentType<CardProps> }
 interface Context extends Actions, Services { store: Nodes; definitions: readonly ContentDefinition[] }
 
 export class Boundary extends React.Component<{ children: ReactNode; fallback?: ReactNode; onError?: () => void }> {
@@ -265,6 +265,7 @@ const Reply = memo(function Reply({segment, ctx, suggestions}: {segment: Segment
   const contribute = (input: ContentInput, id: string) => {
     if (consumed.has(id)) return null;
     consumed.add(id);
+    if (ctx.fresh?.has(input.kind === 'deliverable' ? input.file.seq : input.block.seq)) input.fresh = true;
     const def = resolveContent(ctx.definitions, input);
     const fallback = input.kind === 'deliverable' ? <FileCard path={input.file.path} openFile={input.openFile}/> : null;
     if (def === null) ambiguous = true;
@@ -373,8 +374,8 @@ export function Transcript(props: FlowProps & Services) {
   const running = props.useSession(s => s.running);
   const waiting = props.useSessionStatus(s => !!s.get(sessionId)?.pendingInteraction);
   const definitions = useSyncExternalStore(contents.subscribe, contents.snapshot, contents.snapshot);
-  const ctx = useMemo(() => ({contents, groups, MarkdownText, Fence, TableCard, store, definitions, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot}),
-    [contents, groups, MarkdownText, Fence, TableCard, store, definitions, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot]);
+  const ctx = useMemo(() => ({contents, groups, fresh: props.fresh, MarkdownText, Fence, TableCard, store, definitions, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot}),
+    [contents, groups, props.fresh, MarkdownText, Fence, TableCard, store, definitions, sessionId, cwd, openFile, inspectCall, loadImage, renderFactorySlot]);
   const membership = useMemo(() => combine(entries.flatMap(e => {
     if (e.kind !== 'group' || !groups) return [];
     return [select(groups.groupSource(e.key), group => group?.members)];
