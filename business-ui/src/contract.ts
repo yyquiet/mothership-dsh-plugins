@@ -136,6 +136,29 @@ export interface RendererAdapter {
   /** Optional additional validation for adapter-specific configuration. */
   validateConfiguration?(configuration: Configuration): boolean;
 }
+/** Stable, non-secret isolation IDs supplied by the installed shell. */
+export interface ModuleScope { workbench: string; installation: string; tenant: string; account: string }
+export interface ModuleUpdates {
+  appId: string;
+  channel: string;
+  shell: string;
+  manifest: string;
+  publicKey: string;
+  capabilities: string[];
+  /** Return null on logout/revocation. Notify synchronously when the scope changes. */
+  scope(): ModuleScope | null;
+  subscribe(listener: () => void): () => void;
+  intervalMs?: number;
+  fetch?(url: string, init: RequestInit): Promise<Response>;
+  /** Native module resources select only these locally installed, trusted parts. */
+  parts?: Record<string, ComponentType<ViewProps>>;
+}
+export interface ModuleStatus {
+  shell: string;
+  version: string | null;
+  revision: number;
+  state: 'bundled' | 'active' | 'paused' | 'excluded' | 'incompatible' | 'unavailable' | 'rejected' | 'revoked' | 'rollback';
+}
 export interface ViewDefinition {
   packageId: string;
   viewId: string;
@@ -158,9 +181,11 @@ export interface ViewDefinition {
   fieldLayout?: FieldLayout;
   readablePaths?: string[];
   actions?: Record<string, ActionDefinition>;
+  updates?: ModuleUpdates;
 }
-export interface CardProps { source: Source; fallback?: ReactNode }
+export interface CardProps { source: Source; fallback?: ReactNode; fresh?: boolean }
 export interface ViewHandle {
+  moduleStatus?(): ModuleStatus;
   Card: ComponentType<CardProps>;
   dispose(): void;
   invalidate(preservePending?: boolean): void;
@@ -171,7 +196,8 @@ export interface ToolResult {
   kind: 'tool-result'; callId: string; name: string; call: {name: string; argsRaw: string} | null;
   isError: boolean; seq: number; content: readonly unknown[]; meta?: unknown; parentCallId?: string;
 }
-export type ContentInput = { sessionId: string; cwd?: string } & (
+/** fresh is set only for live results, never for replayed history. Forward it to Card. */
+export type ContentInput = { sessionId: string; cwd?: string; fresh?: boolean } & (
   | { kind: 'deliverable'; file: PresentedFile; openFile(path: string): void; FileCard: ComponentType<{path: string; openFile(path: string): void}> }
   | { kind: 'tool'; toolName: string; callId: string; phase: 'result'; block: ToolResult; inspect?: () => void }
 );
@@ -187,6 +213,7 @@ export interface EngineAPI {
   readonly controls?: BusinessControls;
   readonly version: '2.0';
   readonly supportsAccessPanel?: boolean;
+  readonly supportsModuleUpdates?: boolean;
   registerContent<K extends ContentInput['kind']>(definition: ContentDefinition<Extract<ContentInput, {kind: K}>> & {kind: K}): (() => void) | null;
   registerView(definition: ViewDefinition): ViewHandle | null;
   registerRenderer(adapter: RendererAdapter): (() => void) | null;
