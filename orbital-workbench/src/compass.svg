@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 172" fill="none">
+  <defs>
+    <linearGradient id="hull" x2=".4" y2="1">
+      <stop stop-color="#fffbee"/><stop offset=".35" stop-color="#eef5ff"/>
+      <stop offset=".72" stop-color="#91afc8"/><stop offset="1" stop-color="#e1f0ff"/>
+    </linearGradient>
+    <radialGradient id="dial" cx=".38" cy=".26" r=".8">
+      <stop stop-color="#264c70"/><stop offset="1" stop-color="#09182e"/>
+    </radialGradient>
+    <path id="star" d="M0-5 1.1-1.1 5 0 1.1 1.1 0 5-1.1 1.1-5 0-1.1-1.1Z"/>
+    <path id="bearing" d="M0-44v5M-3-35l3-4 3 4z"/>
+  </defs>
+  <!-- The orbital chart fades into the guide's paper in both color schemes. -->
+  <g transform="translate(210 86)">
+    <g stroke="#719bc1">
+      <circle r="72" stroke-opacity=".4" stroke-dasharray="2 5"/>
+      <circle r="80" stroke-opacity=".24" stroke-dasharray="82 42" transform="rotate(-26)"/>
+      <ellipse rx="165" ry="42" transform="rotate(-16)" stroke-opacity=".58"/>
+      <ellipse rx="139" ry="31" transform="rotate(14)" stroke-opacity=".38"/>
+      <path d="M-192 0h81m222 0h81" stroke-opacity=".42" stroke-dasharray="28 4 2 4"/>
+      <path d="M-92 0h9M83 0h9M0-84v9M0 75v9"/>
+    </g>
+    <g fill="#7499b8">
+      <use href="#star" x="-126" y="-45"/><use href="#star" x="139" y="28"/>
+      <circle cx="-174" cy="27" r="1.5"/><circle cx="-94" cy="-31" r="2"/>
+      <circle cx="83" cy="49" r="2.5"/><circle cx="176" cy="-28" r="1.5"/>
+    </g>
+    <circle cx="112" cy="-60" r="6" stroke="#ed8242" stroke-opacity=".5"/>
+    <circle cx="112" cy="-60" r="3" fill="#ff914e"/>
+    <circle cx="-133" cy="57" r="3" fill="#76bde9" stroke="#30669a"/>
+    <!-- Recessed instrument, ceramic bezel and four heading marks. -->
+    <circle cy="3" r="58" fill="#10253c" stroke="#172e48" stroke-width="2"/>
+    <circle r="58" fill="url(#hull)" stroke="#41607e" stroke-width="1.5"/>
+    <circle r="54" stroke="#647f9b" stroke-width="6" stroke-dasharray="1 27.27"/>
+    <circle r="54" stroke="#fa8543" stroke-width="6" stroke-dasharray="22 147.65" transform="rotate(-42)"/>
+    <circle r="50" fill="url(#dial)" stroke="#142b43" stroke-width="2"/>
+    <circle r="46" stroke="#99c3e4" stroke-width="3.5" stroke-dasharray="1 5.02"/>
+    <circle r="31" stroke="#688daf" stroke-opacity=".65"/>
+    <path d="M0-33v66M-33 0h66M-24-24l48 48" stroke="#6283a5" stroke-opacity=".55"/>
+    <g fill="#e3f3ff" stroke="#e3f3ff">
+      <use href="#bearing"/><use href="#bearing" transform="rotate(90)"/>
+      <use href="#bearing" transform="rotate(180)"/><use href="#bearing" transform="rotate(270)"/>
+    </g>
+    <!-- Two facets on each half keep north visible at small sizes. -->
+    <g transform="rotate(39)">
+      <path d="M0-42 12 0 0 42-12 0Z" fill="#deedf7" stroke="#061120" stroke-width="3"/>
+      <path d="M0 0h12L0 42Z" fill="#83a9c8"/>
+      <path d="M0-42 12 0 0-4-12 0Z" fill="#ffb56f"/>
+      <path d="M0-42 12 0 0-4Z" fill="#fc6c2a"/>
+      <circle r="6" fill="#102339" stroke="#e3eff9" stroke-width="2"/>
+      <circle r="2" fill="#ffa464"/>
+    </g>
+  </g>
+</svg>

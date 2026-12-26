@@ -1,13 +1,24 @@
-# Mothership DSH 插件
+# Mothership 插件
 
-本仓库收录为 [Mothership](https://github.com/yyquiet/mothership) 开发的 DeepSeek Harness（DSH）工作台插件。
+本仓库收录为 [Mothership](https://github.com/yyquiet/mothership) 开发的 DeepSeek Harness（DSH）工作台插件和控制台扩展。
 
-每个一级插件目录维护一个独立的 DSH bundle。安装、使用、开发和测试说明请查看对应插件的 README。
+按安装入口选择目录。原有一级插件目录仍是 DSH bundle，通过工作台插件中心分发 `.tgz`。[控制台扩展](./console-extensions/README.md) 位于 `console-extensions/` 下，上传 ZIP 到「控制台扩展」。同一主题 ZIP 可覆盖控制台、登录页和受管工作台的基础外观。配套工作台插件可按需独立安装。
 
 ## 插件索引
 
+### 控制台扩展
+
+| 主题 | 扩展键 | 说明 |
+| --- | --- | --- |
+| 母舰 | `orbital-theme` | [主题 README](./console-extensions/orbital-theme/README.md) |
+
+深绿（Forest）由 Mothership 内置，无需安装。
+
+### DSH 工作台插件
+
 | 插件 | 包名 | 说明 |
 | --- | --- | --- |
+| 母舰工作台 | `@mothership/dsh-orbital-workbench` | [插件 README](./orbital-workbench/README.md) |
 | Business UI 交互引擎 | `@local/business-ui` | [插件 README](./business-ui/README.md) |
 | Peri | `@mothership/dsh-peri` | [插件 README](./peri/README.md) |
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
@@ -18,6 +29,8 @@
 DS Bot（`ds-bot`）的 Mothership 版本在 [KonghaYao/DS-Bot 的 `mothership` 分支](https://github.com/KonghaYao/DS-Bot/tree/mothership) 独立维护。插件源码位于 [`ds-bot/` 目录](https://github.com/KonghaYao/DS-Bot/tree/mothership/ds-bot)，上游同步策略和离线打包步骤见 [MOTHERSHIP.md](https://github.com/KonghaYao/DS-Bot/blob/mothership/MOTHERSHIP.md)。
 
 ## 插件规范
+
+以下检查仅适用于 DSH 工作台插件。控制台扩展遵循[独立打包与验证流程](./console-extensions/README.md)。
 
 **直接上传 `.tgz` 时，Mothership 会检查包内 `package.json` 的 `engines.dsh`。** 字段缺失、为空或范围不包含目标 DSH 版本，都会提示“插件与当前 DSH 版本不兼容”。仅在 README 中写明版本无法通过检查。
 

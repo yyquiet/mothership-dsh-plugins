@@ -1,0 +1,35 @@
+{
+  "name": "@mothership/dsh-orbital-workbench",
+  "version": "1.0.10",
+  "description": "Orbital welcome deck, conversation appearance and authorized Agent shortcuts for managed Mothership workbenches.",
+  "private": true,
+  "type": "module",
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "scripts": {
+    "build": "bun build.mjs",
+    "test": "bun test",
+    "prepack": "bun run build"
+  },
+  "exports": { ".": "./index.js", "./client": "./client.js", "./package.json": "./package.json" },
+  "files": ["index.js", "client.js", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "devDependencies": {
+    "happy-dom": "20.14.6",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  }
+}

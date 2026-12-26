@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mothership Design System · 三版重新设计方案总览 (Issue #8)</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --font-sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+      --bg: #F7F8FA;
+      --surface: #FFFFFF;
+      --ink: #111827;
+      --muted: #4B5563;
+      --border: #E2E6EE;
+      --subtle: #EFF2F7;
+    }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 22px;
+      color: var(--ink);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, p { margin: 0; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 48px 28px 72px; }
+    .hero { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; border-bottom: 1px solid var(--border); }
+    .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; letter-spacing: -0.02em; }
+    .hero h1 { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.025em; }
+    .hero p { max-width: 780px; color: var(--muted); font-size: 15px; line-height: 24px; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+    .pill { font-family: var(--font-mono); font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 32px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(17, 24, 39, 0.08); }
+    .preview { height: 148px; padding: 16px; display: flex; gap: 10px; border-bottom: 1px solid var(--border); }
+    .pv-v1 { background: #F6F7F2; }
+    .pv-v2 { background: #FFFFFF; }
+    .pv-v3 { background: #0B0F14; }
+    .pv-rail { width: 54px; border-radius: 8px; padding: 8px 6px; display: flex; flex-direction: column; gap: 6px; }
+    .pv-main { flex: 1; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .pv-bar { height: 8px; border-radius: 4px; }
+    .pv-row { height: 18px; border-radius: 4px; }
+    .pv-split { flex: 1; display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; }
+
+    .card-body { padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+    .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .card-tag { font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; }
+    .card h2 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.015em; }
+    .card-desc { font-size: 13.5px; line-height: 21px; color: var(--muted); }
+    .swatches { display: flex; gap: 6px; align-items: center; }
+    .sw { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.12); }
+    .meta { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
+    .meta-row { display: flex; justify-content: space-between; gap: 10px; }
+    .meta-row span:first-child { color: var(--muted); }
+    .meta-row strong { font-weight: 500; text-align: right; font-family: var(--font-mono); font-size: 12px; }
+    .actions { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 8px; }
+    .btn-primary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 38px; border-radius: 8px; font-weight: 500; font-size: 14px;
+      transition: filter 140ms ease;
+    }
+    .btn-primary:hover { filter: brightness(0.93); }
+    .sublinks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .sublink {
+      text-align: center; padding: 6px 4px; border-radius: 6px; font-size: 12px;
+      background: var(--subtle); color: var(--ink); font-weight: 500;
+    }
+    .sublink:hover { background: var(--border); }
+
+    .matrix { margin-top: 40px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+    .matrix-head { padding: 18px 24px; border-bottom: 1px solid var(--border); }
+    .matrix-head h2 { font-size: 18px; font-weight: 600; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; min-width: 780px; border-collapse: collapse; }
+    th, td { text-align: left; padding: 13px 20px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+    th { background: var(--bg); font-size: 12px; font-weight: 600; color: var(--muted); }
+    tbody tr:last-child td { border-bottom: 0; }
+    code { font-family: var(--font-mono); font-size: 12px; background: var(--subtle); padding: 1px 5px; border-radius: 4px; }
+
+    @media (max-width: 980px) { .cards { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) { .wrap { padding: 28px 16px 48px; } .hero h1 { font-size: 24px; line-height: 32px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="hero-top">
+        <div class="brand">
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#14332A"/>
+            <path d="M5 24V8l11 11L27 8v16M11 24v-8m10 8v-8" stroke="#CFE6A8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Mothership Design System · Issue #8</span>
+        </div>
+        <span class="pill">3 Independent Systems · 10 Pages Each · Live zh-CN / en-US &amp; Light / Dark</span>
+      </div>
+      <h1>控制台视觉与交互规范 — 三版全新独立设计</h1>
+      <p>完全摒弃旧原型的拼凑式实现，三套方案各自拥有独立的字体层级、经过数学验证的 WCAG AA（≥ 4.5:1）明暗配色体系、严格的 4px 间距与几何圆角规范、定制光学描边 SVG 图标库、非对称动效曲线，以及统一解决「模型已验证已授权但未启用」痛点的交互架构。</p>
+      <div class="pills">
+        <span class="pill">64/64 WCAG AA Contrast Verified</span>
+        <span class="pill">10 Full Interactive Views / Edition</span>
+        <span class="pill">WorkDrawer + Unsaved Guard</span>
+        <span class="pill">OrganizationGrantDrawer Live Diff</span>
+        <span class="pill">Live Spec &amp; Motion Lab</span>
+      </div>
+    </header>
+
+    <section class="cards">
+      <!-- V1 -->
+      <article class="card">
+        <div class="preview pv-v1">
+          <div class="pv-rail" style="background:#14332A">
+            <div class="pv-bar" style="background:#CFE6A8;width:75%"></div>
+            <div class="pv-bar" style="background:#255245;margin-top:8px"></div>
+            <div class="pv-bar" style="background:#1B4136"></div>
+            <div class="pv-bar" style="background:#1B4136"></div>
+          </div>
+          <div class="pv-main" style="background:#FFFFFF;border:1px solid #E3EAE0">
+            <div class="pv-bar" style="background:#1F4B3E;width:42%"></div>
+            <div class="pv-row" style="background:#FDF4E3;border:1px solid #EED4A2"></div>
+            <div class="pv-row" style="background:#F6F7F2"></div>
+            <div class="pv-row" style="background:#F6F7F2"></div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-head">
+            <h2>V1 森林研石</h2>
+            <span class="card-tag" style="background:#EBF5EF;color:#1D5E3F">Botanical Slate</span>
+          </div>
+          <p class="card-desc">延续深绿与暖白的品牌资产，全面重塑字阶、对比度、表格固定操作收纳（查看 · 授权 · 更多 ▾）与顶部可用性提示条，沉静克制、企业信任感强。</p>
+          <div class="swatches" aria-label="Palette">
+            <span class="sw" style="background:#14332A" title="#14332A"></span>
+            <span class="sw" style="background:#1F4B3E" title="#1F4B3E"></span>
+            <span class="sw" style="background:#CFE6A8" title="#CFE6A8"></span>
+            <span class="sw" style="background:#F6F7F2" title="#F6F7F2"></span>
+            <span class="sw" style="background:#4A5C53" title="#4A5C53"></span>
+          </div>
+          <div class="meta">
+            <div class="meta-row"><span>主布局范式</span><strong>精修瓷白宽表 + 顶部就绪横幅</strong></div>
+            <div class="meta-row"><span>字阶 (H1/Body)</span><strong>28/36 · 14/22px</strong></div>
+            <div class="meta-row"><span>几何 / 图标</span><strong>8/12/16px · 1.65px Round</strong></div>
+            <div class="meta-row"><span>动效曲线</span><strong>140/220/280ms · Calm Out</strong></div>
+          </div>
+          <div class="actions">
+            <a class="btn-primary" style="background:#1F4B3E;color:#FFFFFF" href="v1-botanical.html#models">打开 V1 森林研石原型</a>
+            <div class="sublinks">
+              <a class="sublink" href="v1-botanical.html#work">我的工作台</a>
+              <a class="sublink" href="v1-botanical.html#agents">定制 Agent</a>
+              <a class="sublink" href="v1-botanical.html#spec">设计规范</a>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- V2 -->
+      <article class="card">
+        <div class="preview pv-v2">
+          <div class="pv-rail" style="background:#F5F6F9;border:1px solid #E2E6EE">
+            <div class="pv-bar" style="background:#2546C7;width:65%"></div>
+            <div class="pv-bar" style="background:#E8EEFF;margin-top:8px"></div>
+            <div class="pv-bar" style="background:#E5E9F0"></div>
+            <div class="pv-bar" style="background:#E5E9F0"></div>
+          </div>
+          <div class="pv-split">
+            <div class="pv-main" style="background:#FFFFFF;border:1px solid #E5E9F0">
+              <div class="pv-row" style="background:#EEF2FF;border-left:3px solid #2546C7"></div>
+              <div class="pv-row" style="background:#F5F6F9"></div>
+              <div class="pv-row" style="background:#F5F6F9"></div>
+            </div>
+            <div class="pv-main" style="background:#F5F6F9;border:1px solid #E5E9F0">
+              <div class="pv-bar" style="background:#111827;width:60%"></div>
+              <div class="pv-row" style="background:#FFFFFF"></div>
+              <div class="pv-row" style="background:#FFFFFF"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-head">
+            <h2>V2 精密仪表</h2>
+            <span class="card-tag" style="background:#EEF2FF;color:#2240B8">Swiss Instrument</span>
+          </div>
+          <p class="card-desc">低噪中性浅灰导航 + 钴蓝工程强调 + ⌘K 命令栏。四大资源页采用主从双栏实时诊断布局，点击即看三步可用性流水线，大幅减少弹窗跳转。</p>
+          <div class="swatches" aria-label="Palette">
+            <span class="sw" style="background:#2546C7" title="#2546C7"></span>
+            <span class="sw" style="background:#EEF2FF" title="#EEF2FF"></span>
+            <span class="sw" style="background:#F5F6F9" title="#F5F6F9"></span>
+            <span class="sw" style="background:#111827" title="#111827"></span>
+            <span class="sw" style="background:#4B5565" title="#4B5565"></span>
+          </div>
+          <div class="meta">
+            <div class="meta-row"><span>主布局范式</span><strong>主从双栏 Master-Detail + ⌘K</strong></div>
+            <div class="meta-row"><span>字阶 (H1/Body)</span><strong>24/32 · 14/20px</strong></div>
+            <div class="meta-row"><span>几何 / 图标</span><strong>6/10/12px · 1.5px Precision</strong></div>
+            <div class="meta-row"><span>动效曲线</span><strong>110/180/240ms · Snappy</strong></div>
+          </div>
+          <div class="actions">
+            <a class="btn-primary" style="background:#2546C7;color:#FFFFFF" href="v2-instrument.html#models">打开 V2 精密仪表原型</a>
+            <div class="sublinks">
+              <a class="sublink" href="v2-instrument.html#work">我的工作台</a>
+              <a class="sublink" href="v2-instrument.html#agents">定制 Agent</a>
+              <a class="sublink" href="v2-instrument.html#spec">设计规范</a>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- V3 -->
+      <article class="card">
+        <div class="preview pv-v3" style="background:linear-gradient(135deg,#060A12,#0D1422 65%,#1A1722)">
+          <div class="pv-rail" style="background:#090E18;border:1px solid #192438">
+            <div class="pv-bar" style="background:#F5A559;width:72%"></div>
+            <div class="pv-bar" style="background:#261B12;border:1px solid rgba(245,165,89,0.45);margin-top:8px"></div>
+            <div class="pv-bar" style="background:#131D30"></div>
+            <div class="pv-bar" style="background:#131D30"></div>
+          </div>
+          <div class="pv-main" style="background:#0D1422;border:1px solid #192438">
+            <div style="height:44px;border-radius:6px;background:radial-gradient(circle at 80% 110%,rgba(245,165,89,0.42),rgba(124,196,250,0.22) 45%,#09101E 85%);border:1px solid #22304A"></div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
+              <div class="pv-row" style="background:#131D30;border:1px solid rgba(245,165,89,0.45)"></div>
+              <div class="pv-row" style="background:#131D30;border:1px solid #192438"></div>
+              <div class="pv-row" style="background:#131D30;border:1px solid #192438"></div>
+            </div>
+            <div class="pv-row" style="background:#131D30;border:1px solid #22304A"></div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-head">
+            <h2>V3 星际母舰</h2>
+            <span class="card-tag" style="background:#FDF1E8;color:#A64310">Interstellar Command</span>
+          </div>
+          <p class="card-desc">深空黑 × 太阳琥珀 × 离子冰蓝（内置陶瓷浅色模式）。配备定制星际轨道母舰与船坞停机坪矢量插画、全框激活舱室态（彻底摒弃 AI 左边框条）与环形配额仪表。</p>
+          <div class="swatches" aria-label="Palette">
+            <span class="sw" style="background:#060A12" title="#060A12"></span>
+            <span class="sw" style="background:#0D1422" title="#0D1422"></span>
+            <span class="sw" style="background:#F5A559" title="#F5A559"></span>
+            <span class="sw" style="background:#7CC4FA" title="#7CC4FA"></span>
+            <span class="sw" style="background:#B84D14" title="#B84D14 (Light)"></span>
+          </div>
+          <div class="meta">
+            <div class="meta-row"><span>主布局范式</span><strong>轨道母舰头图 + 船坞插画 + 全框舰舱</strong></div>
+            <div class="meta-row"><span>字阶 (H1/Body)</span><strong>26/34 · 14/22px (Plex)</strong></div>
+            <div class="meta-row"><span>几何 / 图标</span><strong>4/7/14px · 1.5px Square/Miter</strong></div>
+            <div class="meta-row"><span>动效曲线</span><strong>120/210/270ms · Orbital</strong></div>
+          </div>
+          <div class="actions">
+            <a class="btn-primary" style="background:#B84D14;color:#FFFFFF" href="v3-orbital.html#models">打开 V3 星际母舰原型</a>
+            <div class="sublinks">
+              <a class="sublink" href="v3-orbital.html#work">我的工作台</a>
+              <a class="sublink" href="v3-orbital.html#agents">定制 Agent</a>
+              <a class="sublink" href="v3-orbital.html#spec">设计规范</a>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="matrix">
+      <div class="matrix-head">
+        <h2>设计规范核心参数横向对照</h2>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:160px">规范维度</th>
+              <th>V1 森林研石 (Botanical Slate)</th>
+              <th>V2 精密仪表 (Swiss Instrument)</th>
+              <th>V3 母舰中枢 (Orbital Command)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>字体类型</strong></td>
+              <td>Inter / PingFang SC + JetBrains Mono</td>
+              <td>SF Pro Text / Inter / PingFang SC + SF Mono</td>
+              <td>IBM Plex Sans / PingFang SC + IBM Plex Mono</td>
+            </tr>
+            <tr>
+              <td><strong>字号 / 行高 / 字重</strong></td>
+              <td>Display <code>32/40/600</code> · H1 <code>28/36/600</code> · H2 <code>20/28/600</code> · Body <code>14/22/400</code> · Caption <code>12/18/400</code></td>
+              <td>Display <code>28/36/600</code> · H1 <code>24/32/600</code> · H2 <code>18/26/600</code> · Body <code>14/20/400</code> · Caption <code>12/16/400</code></td>
+              <td>Display <code>30/38/600</code> · H1 <code>26/34/600</code> · H2 <code>19/26/600</code> · Body <code>14/22/400</code> · Caption <code>12/18/400</code></td>
+            </tr>
+            <tr>
+              <td><strong>图标语言</strong></td>
+              <td>24×24 网格 · <code>1.65px</code> 圆端圆角描边 · 光学尺寸 16/18/20/24px</td>
+              <td>24×24 网格 · <code>1.5px</code> 精密细线圆端 · 紧凑 14/16/18/20px</td>
+              <td>24×24 网格 · <code>1.5px</code> 方端尖角 (square/miter) 仪器美学</td>
+            </tr>
+            <tr>
+              <td><strong>动效语法</strong></td>
+              <td>舒缓建筑阻尼 <code>140 / 220 / 280ms</code>，退出 <code>190ms</code>，<code>cubic-bezier(0.22,1,0.36,1)</code></td>
+              <td>敏捷工具响应 <code>110 / 180 / 240ms</code>，退出 <code>160ms</code>，<code>cubic-bezier(0.16,1,0.3,1)</code></td>
+              <td>精密加权阻尼 <code>120 / 200 / 260ms</code>，退出 <code>180ms</code>，<code>cubic-bezier(0.2,0.8,0.2,1)</code></td>
+            </tr>
+            <tr>
+              <td><strong>授权与就绪交互</strong></td>
+              <td>顶部可用性预警条 + 固定操作列收纳 + 560px 授权抽屉实时 Diff</td>
+              <td>右侧常驻 3 步就绪流水线诊断面板 + ⌘K 快速跳转 + 授权抽屉</td>
+              <td>轨道母舰全景头图 + 船坞停机坪插画 + 全框舰舱列表（无左边框）</td>
+            </tr>
+            <tr>
+              <td><strong>合规能力</strong></td>
+              <td colspan="3">全部支持中英文实时切换（保留输入与抽屉）、浅色/深色主题（64 组色彩对比度全部 ≥ 4.5:1）、桌面侧栏折叠与焦点交接、<code>≤1000px</code> 移动抽屉、<code>prefers-reduced-motion</code> 降级、未保存修改离开保护与收窄授权二次确认。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
