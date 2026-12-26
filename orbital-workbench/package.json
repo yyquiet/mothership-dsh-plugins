@@ -1,6 +1,6 @@
 {
   "name": "@mothership/dsh-orbital-workbench",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Orbital welcome deck, conversation appearance and authorized Agent shortcuts for managed Mothership workbenches.",
   "private": true,
   "type": "module",
@@ -26,5 +26,10 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
     }
+  },
+  "devDependencies": {
+    "happy-dom": "20.14.6",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
   }
 }

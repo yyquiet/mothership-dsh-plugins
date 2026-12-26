@@ -5,7 +5,7 @@ import { lucide } from './lucide'
 export function MothershipMark({ size }) {
   return <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
     <path fill="currentColor" d={emblem.body}/>
-    <path fill={emblem.orange} d={emblem.accent}/>
+    <path fill="var(--orb-mark, currentColor)" d={emblem.accent}/>
   </svg>
 }
 
@@ -22,8 +22,8 @@ export function Icon({ name }) {
     {name === 'orbit' ? <>
       <circle cx="12" cy="12" r="7.6" strokeWidth="1.6" />
       <path d="M7 11a5.4 5.4 0 0 1 5-4.6" strokeWidth="1.5" />
-      <path d="M4.8 13.2C-11 28 34 4 18.7 9" stroke="#ff9c54" strokeWidth="1.65" />
-      <circle cx="20.5" cy="5" r="1.5" fill="#ff9c54" stroke="none" />
+      <path d="M4.8 13.2C-11 28 34 4 18.7 9" stroke="var(--orb-mark, currentColor)" strokeWidth="1.65" />
+      <circle cx="20.5" cy="5" r="1.5" fill="var(--orb-mark, currentColor)" stroke="none" />
     </> : <path d={paths[name]} />}
   </svg>
 }

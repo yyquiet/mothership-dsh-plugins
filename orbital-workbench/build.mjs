@@ -1,12 +1,9 @@
 import { glyphStyles } from './src/glyphs'
 import { name } from './package.json'
+import { assets } from '../console-extensions/orbital-theme/art'
 
-// Use the original artwork at build time. No remote assets or extra runtime packages.
-const art = async file => 'data:image/webp;base64,' + Buffer.from(await Bun.file(
-  '../console-extensions/archive/issue-8/mothership-' + file + '.webp'
-).arrayBuffer()).toString('base64')
-const css = (await Bun.file('src/orbital.css').text())
-  .replace('DECK_URL', await art('deck')).replace('SQUAD_URL', await art('squad'))
+// Reuse just the Agent illustration. The managed host already delivers the scene.
+const css = (await Bun.file('src/orbital.css').text()).replace('AGENT_URL', assets.agent)
 const compass = await Bun.file('src/compass.svg').text()
 const workspace = (await Bun.file('src/workspace.css').text())
   .replace('COMPASS_URL', 'data:image/svg+xml,' + encodeURIComponent(compass))

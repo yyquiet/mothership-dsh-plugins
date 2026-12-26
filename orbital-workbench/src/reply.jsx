@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { MothershipMark } from './icons'
+import { Icon, MothershipMark } from './icons'
 import { replyModels, processRow } from './turn'
 
 // The native process control has no decoration slot. The additive turnTail
@@ -26,7 +26,7 @@ export function Reply({ turn, sessionId, useSessions, useOrbitalModels, t, prese
   return <>
     <span hidden ref={anchor}/>
     {row && createPortal(<div className="orb-reply">
-      {standard ? <MothershipMark/> : <span className="orb-craft" aria-hidden="true"/>}
+      {standard ? <MothershipMark/> : <span className="orb-craft" aria-hidden="true"><Icon name="orbit"/></span>}
       <strong title={name}>{name}</strong>
       {models && <small title={models}>{models}</small>}
     </div>, row)}

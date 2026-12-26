@@ -1,20 +1,19 @@
 /* Follow the real conversation column, including an open file pane. Keep the
    native view strip, title actions and overflow menu in their original slots. */
-html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
+:root [data-slot="main.conversation"] > [data-phase="active"] {
   container: orbital-chat / inline-size;
   & [data-slot="conversation.header"] header {
-    color: light-dark(var(--ms-ink), #dce8f7);
-    border-color: var(--orb-header-line);
-    --dsw-alias-state-business-primary: light-dark(var(--ms-brand), #ffb986);
+    color: var(--ms-ink);
+    border-color: var(--ms-divider);
     & nav > :last-child > span { font-weight: 600; max-width: min(320px, 74cqw); }
     & [data-sidebar-right-expand] svg { width: 18px; height: 18px; }
     & .orb-tools {
       position: static;
       height: auto;
       flex-direction: row;
-      color: light-dark(var(--orb-sub), #dce8f7);
+      color: var(--ms-muted);
       & a, & button { border-radius: 8px; }
-      & a::after { background: light-dark(var(--orb-edge), #36506c); }
+      & a::after { background: var(--ms-border); }
       & a:hover, & button:hover { background: var(--dsw-alias-interactive-bg-hover); }
       & :focus-visible { outline-color: var(--dsw-focus-ring-color); }
       @container (max-width: 660px) {
@@ -45,19 +44,19 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
     & [data-slot="conversation.view"] > :has([data-chat-flow]) > div:has(> button:only-child > [data-icon="dsw-icon-chevron-down-outline-regular"]) {
       padding-right: max(4px, (100% - var(--dsh-chat-content-width)) / 2 - 78px);
       & > button {
-        border: 1px solid var(--orb-edge);
-        background: var(--orb-pane);
-        color: var(--orb-blue);
+        border: 1px solid var(--ms-border);
+        background: var(--ms-surface);
+        color: var(--ms-link);
         border-radius: 12px;
-        box-shadow: 0 3px 10px light-dark(#15294614, #02091733);
-        &:hover { background: var(--orb-hover); }
+        box-shadow: 0 3px 10px rgb(0 0 0 / 10%);
+        &:hover { background: var(--ms-subtle); }
         & svg { width: 20px; height: 20px; }
       }
     }
     & [data-chat-flow-kind="user"] :has(> [data-message-bubble]) { max-width: var(--orb-request-width, 85%); min-width: 0; }
     & [data-message-bubble]:has([data-slot="conversation.user.text.node"]) {
-      background: var(--orb-hover);
-      border: 1px solid var(--orb-line);
+      background: var(--ms-subtle);
+      border: 1px solid var(--ms-divider);
       border-radius: 16px 16px 4px 16px;
       padding: 11px 16px;
       box-sizing: border-box;
@@ -66,16 +65,16 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
        appears on finalized messages, so it cannot drive the typography. */
     & [data-message-bubble]:has([data-slot="conversation.user.text.node"]),
     & [data-chat-flow-kind="assistant-step"] > [data-slot="conversation.chat.node"] > div > div > div:is([data-text-interaction-source], :has(> :is(p, h1, h2, h3, ol, ul, blockquote))) {
-      font-family: var(--orb-font);
+      font-family: var(--ms-font);
       font-size: calc(var(--orb-text-size) + var(--dsh-content-font-delta, 0px));
       line-height: calc(26px + var(--dsh-content-font-delta, 0px));
-      color: var(--orb-ink);
+      color: var(--ms-ink);
       overflow-wrap: anywhere;
     }
     & [data-chat-flow-kind="assistant-step"] > [data-slot="conversation.chat.node"] {
       & h2 { font-size: calc(18px + var(--dsh-content-font-delta, 0px)); line-height: 1.45; }
       & :is(ol, ul) > li + li { margin-top: 0; }
-      & :is(ol, ul) > li::marker { color: var(--orb-sub); }
+      & :is(ol, ul) > li::marker { color: var(--ms-muted); }
       & p + p { margin-top: 1lh; }
     }
 
@@ -94,27 +93,24 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
       display: flex;
       align-items: center;
       gap: 8px;
-      color: var(--orb-ink);
-      font: 14px/26px var(--orb-font);
+      color: var(--ms-ink);
+      font: 14px/26px var(--ms-font);
       & svg { width: 27px; height: 27px; flex: none; }
       & .orb-craft {
         width: 46px;
         height: 32px;
-        flex: none;
-        background: var(--orb-squad) no-repeat left center / 600% 100%;
-        filter: drop-shadow(0 3px 3px #07112455);
       }
       & strong, & small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       & strong { font-weight: 600; flex-shrink: 0; max-width: 52%; }
-      & small { font-size: 12px; color: var(--orb-muted); margin-left: 6px; }
+      & small { font-size: 12px; color: var(--ms-muted); margin-left: 6px; }
     }
     & [data-turn-process] {
       height: calc(26px + var(--dsh-content-font-delta, 0px));
       padding: 0;
       border: 0;
-      color: var(--orb-sub);
+      color: var(--ms-muted);
       font-size: var(--dsh-content-font-size-secondary, 13px);
-      &:enabled:hover { color: var(--orb-blue); }
+      &:enabled:hover { color: var(--ms-link); }
       & svg { order: -1; margin: 0 4px 0 -3px; transform: rotate(-90deg); }
       &[aria-expanded="true"] svg { transform: none; }
     }
@@ -122,7 +118,7 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
 }
 
 @container orbital-chat (min-width: 820px) {
-  html[data-orbital] [data-slot="conversation.header"] header:has([data-conversation-tabs]) {
+  :root [data-slot="conversation.header"] header:has([data-conversation-tabs]) {
     min-height: var(--orb-header-height);
     /* DSH measures the available view strip before choosing which tabs fit. */
     grid-template-columns: auto clamp(288px, 26%, 408px) minmax(0, 1fr);
@@ -144,7 +140,7 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
       border-radius: 8px;
       &:hover { background: var(--dsw-alias-interactive-bg-hover); }
       &[aria-selected="true"] {
-        background: light-dark(color-mix(in srgb, var(--ms-orbit-dot) 20%, var(--ms-surface)), #ffad7217);
+        background: var(--ms-subtle);
       }
       &::after { display: none; }
     }
@@ -157,17 +153,17 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
 }
 
 @container orbital-chat (max-width: 819px) {
-  html[data-orbital] [data-slot="conversation.header"] header {
+  :root [data-slot="conversation.header"] header {
     min-height: 0;
     padding: 4px 24px 0 12px;
     & :has(> [data-slot="conversation.session.header.utilities"]) { margin-left: 6px; gap: 4px; }
-    & .orb-tools a { display: none; }
-    & .orb-tools button { min-width: 30px; }
+    & .orb-tools a span, & .orb-tools a::after { display: none; }
+    & .orb-tools a, & .orb-tools button { min-width: 30px; padding-inline: 0; }
     & [data-conversation-tabs] { gap: 22px; }
   }
 }
 @container orbital-chat (max-width: 720px) {
-  html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] [data-content-phase="active"] {
+  :root [data-slot="main.conversation"] > [data-phase="active"] [data-content-phase="active"] {
     --orb-pad: 16px;
     --orb-text-size: 14px;
     --orb-input-height: 48px;
@@ -197,7 +193,7 @@ html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] {
   }
 }
 @media (max-height: 530px) {
-  html[data-orbital] [data-slot="main.conversation"] > [data-phase="active"] [data-content-phase="active"] {
+  :root [data-slot="main.conversation"] > [data-phase="active"] [data-content-phase="active"] {
     --orb-composer-height: 88px;
     --orb-input-height: 32px;
     --orb-composer-padding: 4px 0 0;

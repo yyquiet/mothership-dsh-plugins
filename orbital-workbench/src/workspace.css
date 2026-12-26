@@ -1,8 +1,7 @@
 /* Dockkit measures the strip and its buttons to decide when to allow splits.
    Keep its horizontal measurements, tab overflow and drag regions. */
-html[data-orbital] [data-sidebar-right-panel] [data-dockkit-strip] {
-  --dsw-alias-interactive-bg-selected: light-dark(var(--ms-surface), #21354c);
-  box-shadow: inset 0 -1px var(--orb-header-line);
+:root [data-sidebar-right-panel] [data-dockkit-strip] {
+  box-shadow: inset 0 -1px var(--ms-divider);
   padding-block: 10px;
   color: var(--dsw-alias-label-secondary);
   & [data-dockkit-tab] {
@@ -13,26 +12,26 @@ html[data-orbital] [data-sidebar-right-panel] [data-dockkit-strip] {
     }
     color: var(--dsw-alias-label-secondary);
     border-radius: 7px;
-    font: 500 13px/18px var(--orb-font);
+    font: 500 13px/18px var(--ms-font);
     &[aria-selected="true"] {
-      color: light-dark(var(--ms-ink), #f5f9ff);
+      color: var(--ms-ink);
       font-weight: 600;
       background: var(--dsw-alias-interactive-bg-selected);
-      box-shadow: inset 0 0 0 1px light-dark(var(--ms-divider), #344b66);
+      box-shadow: inset 0 0 0 1px var(--ms-divider);
     }
     &[data-dockkit-tab-quiet] {
       background: transparent;
       box-shadow: none;
       font-size: 14px;
     }
-    &:hover { background-color: light-dark(var(--orb-hover), #293f58); }
+    &:hover { background-color: var(--ms-subtle); }
   }
   & button {
-    color: light-dark(var(--orb-sub), #cbdcf0);
+    color: var(--ms-muted);
     border-radius: 7px;
     &:enabled:hover, &[aria-expanded="true"] {
-      background: light-dark(var(--orb-hover), #263e59);
-      color: light-dark(var(--ms-ink), white);
+      background: var(--ms-subtle);
+      color: var(--ms-ink);
     }
   }
   & :is([data-dockkit-split-button], [data-sidebar-right-mode], [data-sidebar-right-toggle]) {
@@ -43,12 +42,12 @@ html[data-orbital] [data-sidebar-right-panel] [data-dockkit-strip] {
 
 /* Only a side-by-side dock shares the header baseline. In fullscreen,
    including on phones, retain the compact toolbar above the tool content. */
-html[data-orbital] [data-sidebar-right-panel="push"] [data-dockkit-host="dock"] [data-dockkit-strip] {
+:root [data-sidebar-right-panel="push"] [data-dockkit-host="dock"] [data-dockkit-strip] {
   box-sizing: border-box;
   min-height: var(--orb-conversation-header-height, var(--orb-header-height));
   padding-block: 0;
   box-shadow: none;
-  border-bottom: 1px solid var(--orb-header-line);
+  border-bottom: 1px solid var(--ms-divider);
   & [data-dockkit-strip-tabs], & [data-dockkit-tab] {
     height: var(--orb-tab-height);
   }
@@ -57,11 +56,10 @@ html[data-orbital] [data-sidebar-right-panel="push"] [data-dockkit-host="dock"] 
 
 /* The chart belongs only to the decorative compass above the shortcuts.
    Don't carry artwork, grids or the strip's palette into live tools. */
-html[data-orbital] [data-sidebar-right-guide] {
+:root [data-sidebar-right-guide] {
   --dsl-guide-entry-radius: 12px;
-  --orb-grid: light-dark(#6d99c426, #6d99c420);
   container: orbital-guide / inline-size;
-  background: light-dark(#e7eef7, #0a1525);
+  background: var(--ms-paper);
   padding: 24px 16px;
   gap: 12px;
   &::after { flex-basis: 7%; }
@@ -70,24 +68,10 @@ html[data-orbital] [data-sidebar-right-guide] {
     width: min(100%, 420px);
     height: clamp(100px, 20vh, 172px);
     margin: 0 0 8px;
-    background: url("COMPASS_URL") center / contain no-repeat;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     pointer-events: none;
-    & svg { visibility: hidden; }
-    @media (forced-colors: active) {
-      background: none;
-      align-items: center;
-      justify-content: center;
-      & svg { visibility: visible; }
-    }
-    &::before {
-      content: "";
-      position: absolute;
-      inset: -28px -12px;
-      background:
-        linear-gradient(var(--orb-grid) 1px, transparent 1px) center / 20px 20px,
-        linear-gradient(90deg, var(--orb-grid) 1px, transparent 1px) center / 20px 20px;
-      mask: radial-gradient(ellipse, transparent 19%, black 48%, transparent 72%);
-    }
   }
   & > div, & > span:has(> button[aria-haspopup="menu"]) { width: min(100%, 420px); }
   /* Terminal has its own main button under the icon and shell picker. */
@@ -96,38 +80,38 @@ html[data-orbital] [data-sidebar-right-guide] {
     width: 100%;
     padding: 14px 18px;
     gap: 14px;
-    border: 1px solid var(--orb-line);
+    border: 1px solid var(--ms-divider);
     border-radius: 12px;
-    color: var(--orb-ink);
-    background: var(--orb-pane);
-    box-shadow: 0 3px 8px light-dark(#15365e05, #0209171f);
+    color: var(--ms-ink);
+    background: var(--ms-surface);
+    box-shadow: 0 3px 8px rgb(0 0 0 / 6%);
     &:hover, &:focus-within, &[aria-expanded="true"], &:has([aria-expanded="true"]) {
-      border-color: var(--orb-edge);
-      background: light-dark(#f7fbff, #172b42);
+      border-color: var(--ms-border);
+      background: var(--ms-subtle);
     }
     & > span:has(> svg) {
       width: 40px;
       height: 40px;
       border-radius: 8px;
-      background: light-dark(#eef4fa, #1e344d);
+      background: var(--ms-subtle);
       & > svg { width: 32px; height: 32px; }
     }
     & > span:has(> svg) + span {
       gap: 4px;
       & > span:first-child, & > span:first-child > span[aria-hidden] {
-        font: 600 15px/21px var(--orb-font);
-        color: var(--orb-ink);
+        font: 600 15px/21px var(--ms-font);
+        color: var(--ms-ink);
       }
       & > span:nth-child(2) {
-        color: var(--orb-muted);
-        font: 400 12px/18px var(--orb-font);
+        color: var(--ms-muted);
+        font: 400 12px/18px var(--ms-font);
         white-space: normal;
         overflow-wrap: anywhere;
       }
     }
     & > span:has(> kbd) {
       gap: 4px;
-      color: var(--orb-sub);
+      color: var(--ms-muted);
       & kbd {
         box-sizing: border-box;
         display: grid;
@@ -135,11 +119,11 @@ html[data-orbital] [data-sidebar-right-guide] {
         min-width: 21px;
         height: 22px;
         padding: 0 4px;
-        border: 1px solid var(--orb-line);
+        border: 1px solid var(--ms-divider);
         border-bottom-width: 2px;
         border-radius: 5px;
-        background: light-dark(#f4f7fb, #16283f);
-        font: 500 12px/16px var(--orb-font);
+        background: var(--ms-subtle);
+        font: 500 12px/16px var(--ms-font);
       }
     }
     @container orbital-guide (max-width: 350px) {
@@ -155,14 +139,14 @@ html[data-orbital] [data-sidebar-right-guide] {
     width: 24px;
     height: 22px;
     border-radius: 6px;
-    color: var(--orb-sub);
-    &:hover, &[aria-expanded="true"] { background: var(--orb-hover); }
+    color: var(--ms-muted);
+    &:hover, &[aria-expanded="true"] { background: var(--ms-subtle); }
     & svg { width: 16px; height: 16px; }
   }
   & > span > button[aria-haspopup="menu"] {
     padding-block: 10px;
     @media (forced-colors: none) {
-      &::after { content: ""; width: 18px; height: 18px; color: var(--orb-sub); }
+      &::after { content: ""; width: 18px; height: 18px; color: var(--ms-muted); }
     }
     &[aria-expanded="true"]::after { transform: rotate(180deg); }
   }
@@ -175,11 +159,28 @@ html[data-orbital] [data-sidebar-right-guide] {
     & > span[aria-hidden="true"] { display: none; }
   }
 }
-html[data-orbital] [data-files-page] {
+:root [data-files-page] {
   & > :has(> [data-files-path]) {
-    background: var(--orb-pane);
-    border-color: var(--orb-line);
-    color: var(--orb-sub);
+    background: var(--ms-surface);
+    border-color: var(--ms-divider);
+    color: var(--ms-muted);
   }
-  & [data-files-navigator] [data-icon^="dsw-icon-folder-"] { color: var(--orb-blue); }
+  & [data-files-navigator] [data-icon^="dsw-icon-folder-"] { color: var(--ms-link); }
+}
+
+@media (forced-colors: none) {
+  html[data-orbital] [data-sidebar-right-guide] > span[aria-hidden="true"] {
+    --orb-grid: color-mix(in srgb, var(--ms-link) 12%, transparent);
+    background: url("COMPASS_URL") center / contain no-repeat;
+    & svg { visibility: hidden; }
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -28px -12px;
+      background:
+        linear-gradient(var(--orb-grid) 1px, transparent 1px) center / 20px 20px,
+        linear-gradient(90deg, var(--orb-grid) 1px, transparent 1px) center / 20px 20px;
+      mask: radial-gradient(ellipse, transparent 19%, black 48%, transparent 72%);
+    }
+  }
 }
