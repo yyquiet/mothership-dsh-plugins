@@ -1,13 +1,10 @@
-/* Installed for the lifetime of this plugin. DSH owns all palette and font tokens. */
+/* Loaded only while the workbench plugin is enabled. */
 :root {
   --orb-width: 810px;
   --orb-header-height: 58px;
   --orb-tab-height: 34px;
   --orb-pad: 32px;
-  --orb-horizon: radial-gradient(ellipse 70% 100% at 50% 110%, var(--ms-forest-raised) 64%, var(--ms-forest-selected) 65%, transparent 66%);
-}
-
-html[data-orbital] {
+  --orb-deck: url(SCENE_URL);
   --orb-agent: url(AGENT_URL);
   --orb-mark: var(--ms-orbit-dot);
 }
@@ -82,7 +79,18 @@ html[data-orbital] {
     & button { color: inherit; }
     & button:hover { background: var(--ms-forest-selected); }
     & [data-icon] { color: var(--ms-muted-on-forest); }
-    & [data-slot="conversation.hero.agentPreset"] > * { min-width: 0; }
+    /* Both selectors need room for their icon and chevron, even when the
+       workspace name is long. DSH places the preset inside a contents slot. */
+    & > button:first-child, & [data-slot="conversation.hero.agentPreset"] > * { min-width: 54px; }
+    @container (max-width: 430px) {
+      & > button:first-child { max-width: calc(50% - 3px); }
+    }
+    @container (max-width: 360px) {
+      & > button:first-child > span, & [data-slot="conversation.hero.agentPreset"] button > span {
+        max-width: 0;
+        overflow: hidden;
+      }
+    }
   }
   & [data-slot="conversation.composer.bar"] > :has([data-composer-card]) { padding-bottom: 0; }
 }
@@ -155,7 +163,7 @@ html[data-orbital] {
   box-sizing: border-box;
   height: clamp(240px, min(33vw, 42dvh), 500px);
   max-height: 35cqw;
-  background: linear-gradient(transparent 72%, var(--ms-forest)), var(--orb-deck, var(--orb-horizon)) center / 100% 100% no-repeat, var(--ms-forest);
+  background: linear-gradient(transparent 72%, var(--ms-forest)), var(--orb-deck) center / 100% 100% no-repeat, var(--ms-forest);
 }
 .orb-deck::before {
   content: '';
@@ -328,7 +336,7 @@ html[data-orbital] {
     text-decoration: none;
     border-radius: 10px;
     border: 1px solid var(--ms-forest-selected);
-    background: linear-gradient(transparent 46%, var(--ms-forest) 98%), var(--orb-deck, var(--orb-horizon)) center 2% / auto 88% no-repeat, var(--ms-forest);
+    background: linear-gradient(transparent 46%, var(--ms-forest) 98%), var(--orb-deck) center 2% / auto 88% no-repeat, var(--ms-forest);
     &[data-quiet="true"] { background: var(--ms-forest-raised); height: auto; }
     & span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     & svg:last-child { margin-inline-start: auto; }

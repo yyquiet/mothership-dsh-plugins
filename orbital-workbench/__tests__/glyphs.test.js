@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { glyphStyles } from '../src/glyphs'
 
-test('glyph overrides stay inside the active theme and never select localized labels', () => {
+test('glyph overrides stay inside the enabled plugin and never select localized labels', () => {
   const css = glyphStyles()
   const rules = css.split('\n').filter(line => line.includes('visibility: hidden'))
   expect(rules.length).toBeGreaterThan(0)

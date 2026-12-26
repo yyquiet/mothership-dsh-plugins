@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 import { Window } from 'happy-dom'
 import { resolve } from 'node:path'
 
-test('the built plugin keeps the picker, drafts, selected Agent and conversation across presentations', async () => {
+let fixtureScript, clientScript
+beforeAll(async () => {
   const directory = resolve(import.meta.dir, '..')
   await Bun.$`bun run build`.cwd(directory).quiet()
   const fixture = await Bun.build({
@@ -10,13 +11,24 @@ test('the built plugin keeps the picker, drafts, selected Agent and conversation
     define: { 'process.env.NODE_ENV': '"production"' },
   })
   if (!fixture.success) throw new AggregateError(fixture.logs)
-  const window = new Window({ url: 'https://workbench.invalid/' })
+  fixtureScript = await fixture.outputs[0].text()
+  clientScript = await Bun.file(resolve(directory, 'client.js')).text()
+})
+
+async function exercise(path, run) {
+  const window = new Window({ url: 'https://workbench.invalid' + path })
   try {
     window.document.body.innerHTML = '<div id="root"></div>'
-    window.eval(await fixture.outputs[0].text())
-    window.eval(await Bun.file(resolve(directory, 'client.js')).text())
-    expect(await window.exercise()).toBe('passed')
+    window.eval(fixtureScript)
+    window.eval(clientScript)
+    expect(await run(window)).toBe('passed')
   } finally {
     await window.happyDOM.close()
   }
-})
+}
+
+test('the built plugin keeps the picker, drafts, selected Agent and conversation across presentations', () =>
+  exercise('/', window => window.exercise()))
+
+test('without a console handoff the plugin provides local visuals and never requests enterprise data', () =>
+  exercise('/standalone', window => window.exerciseStandalone()))

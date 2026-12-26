@@ -8,7 +8,6 @@ import { presetNames } from './turn'
 
 export const inject = ['slots', 'locale', 'theme', 'sessions', 'connection', 'sidebarRight', 'remote', 'remote.agentPresets']
 const namespace = 'mothership.orbital'
-const maxSceneLength = 'data:image/webp;base64,'.length + Math.ceil(1024 * 1024 / 3) * 4
 
 function consoleOrigin() {
   const url = URL.parse(window.__MOTHERSHIP_WORKBENCH__?.consoleUrl)
@@ -38,7 +37,6 @@ function ConsoleMark() {
 
 export function apply(ctx) {
   const origin = consoleOrigin()
-  if (!origin) return
   ctx.effect(() => ctx.locale.register(namespace, { zh, en }))
   const t = ctx.locale.bind(namespace)
   const listeners = new Set()
@@ -56,34 +54,23 @@ export function apply(ctx) {
     style.textContent = ORBITAL_STYLES
     document.head.append(style)
     const root = document.documentElement
-    let scene
+    root.setAttribute('data-orbital', '')
+    return () => {
+      root.removeAttribute('data-orbital')
+      style.remove()
+    }
+  })
+  // Only a managed handoff can supply member identity and enterprise links.
+  if (origin) ctx.effect(() => {
     function receive(event) {
-      const { name, device, visualTheme, themeKey } = event.detail ?? {}
-      // The host owns the palette and scene. The key only selects our extra artwork.
-      const theme = visualTheme?.themeApiVersion === 1 ? visualTheme : null
-      root.toggleAttribute('data-orbital', !!theme && themeKey === 'orbital-theme')
-      if (scene !== theme?.scene) {
-        scene = theme?.scene
-        // Never interpolate a remote URL or CSS from a window event.
-        if (typeof scene === 'string' && scene.length <= maxSceneLength &&
-            /^data:image\/(?:webp|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(scene)) {
-          root.style.setProperty('--orb-deck', `url("${scene}")`)
-        } else {
-          root.style.removeProperty('--orb-deck')
-        }
-      }
+      const { name, device } = event.detail ?? {}
       const nextName = typeof name === 'string' ? name : ''
       const nextDevice = typeof device === 'string' ? device : ''
       if (state.name !== nextName || state.device !== nextDevice) update({ ...state, name: nextName, device: nextDevice })
     }
     window.addEventListener('mothership:presentation', receive)
     window.dispatchEvent(new Event('mothership:presentation-request'))
-    return () => {
-      window.removeEventListener('mothership:presentation', receive)
-      root.removeAttribute('data-orbital')
-      root.style.removeProperty('--orb-deck')
-      style.remove()
-    }
+    return () => window.removeEventListener('mothership:presentation', receive)
   })
   const subscribeLocale = listener => ctx.locale.subscribe(listener)
   function useLocale() {
@@ -100,9 +87,9 @@ export function apply(ctx) {
     const mode = t(dark ? 'light' : 'dark')
     const scene = t(quiet ? 'show' : 'hide')
     return <div className="orb-tools" ref={tools}>
-      <a href={origin} target="_blank" rel="noopener noreferrer" aria-label={t('home')} title={t('home')}>
+      {origin && <a href={origin} target="_blank" rel="noopener noreferrer" aria-label={t('home')} title={t('home')}>
         <ConsoleMark/><span>{t('home')}</span>
-      </a>
+      </a>}
       {hero && <button type="button" aria-pressed={!quiet} title={scene} aria-label={scene}
         onClick={() => update({ ...state, quiet: !quiet })}><Icon name="orbit"/></button>}
       <button type="button" title={mode} aria-label={mode} onClick={() => ctx.theme.setTheme(dark ? 'light' : 'dark')}>
@@ -139,13 +126,13 @@ export function apply(ctx) {
     return <>
       {hero ? <Deck/> : null}
       {children}
-      {hero ? <Fleet ctx={ctx} t={t}/> : null}
+      {hero && origin ? <Fleet ctx={ctx} t={t}/> : null}
     </>
   }
   function Berth({ wide }) {
     useLocale()
     const { device, quiet } = useSyncExternalStore(subscribe, snapshot)
-    return wide ? <a className="orb-berth" data-quiet={quiet} href={origin} target="_blank" rel="noopener noreferrer">
+    return wide && origin ? <a className="orb-berth" data-quiet={quiet} href={origin} target="_blank" rel="noopener noreferrer">
       <Icon name="cloud"/><span>{device || t('home')}</span><Icon name="next"/>
     </a> : null
   }

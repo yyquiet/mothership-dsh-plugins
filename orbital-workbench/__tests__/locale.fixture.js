@@ -294,12 +294,28 @@ async function checkVisibility(picker, fourth) {
 window.__ModuleLoader__ = {
   load({ factory }) {
     const client = factory(id => ({ react: React, 'react-dom': ReactDOM })[id])
-    client.apply(ctx)
-    check(!views.size && !cleanup.length, 'an export without a console handoff activated the plugin')
-    window.__MOTHERSHIP_WORKBENCH__ = { consoleUrl: location.origin }
+    if (location.pathname !== '/standalone') window.__MOTHERSHIP_WORKBENCH__ = { consoleUrl: location.origin }
     client.apply(ctx)
     render(true)
   },
+}
+
+window.exerciseStandalone = async () => {
+  const input = find('textarea')
+  check(input && find('.orb-window') && html.hasAttribute('data-orbital'), 'missing standalone UI')
+  check(getComputedStyle(html).getPropertyValue('--orb-deck').includes('data:image/webp;base64,'), 'missing standalone artwork')
+  present(orbital)
+  window.dispatchEvent(new Event('focus'))
+  check(find('.orb-welcome span').textContent === zh.hello, 'unmanaged identity used')
+  check(!find('.orb-berth, .orb-tools a, .orb-fleet') && !catalogReads && !rosterReads, 'enterprise services used without handoff')
+  ReactDOM.flushSync(() => find('.orb-tools [aria-pressed]').click())
+  check(!find('.orb-window') && input === find('textarea'), 'standalone toggle replaced composer')
+  render(false)
+  check(find('header .orb-tools button') && !find('.orb-tools a'), 'wrong standalone header')
+  root.unmount()
+  for (const dispose of cleanup.reverse()) dispose()
+  check(!html.hasAttribute('data-orbital') && !find('style[data-plugin="mothership.orbital"]'), 'standalone styles leaked')
+  return 'passed'
 }
 
 // Chromium's actual blur / visibility / focus ordering is separate from
@@ -317,7 +333,7 @@ window.prepareTabSwitch = () => {
   }
   window.checkTabReturn = async () => {
     await until(() => picker.querySelector('.orb-card'), 'missing Agent after tab switch')
-    check(!html.hasAttribute('data-orbital') && picker.open && picker === find('dialog'), 'lost dialog after console change')
+    check(html.hasAttribute('data-orbital') && picker.open && picker === find('dialog'), 'lost dialog after console change')
     check(document.activeElement === picker.querySelectorAll('.orb-card')[3], 'lost fourth Agent on tab return')
     check(catalogReads > 1 && !calls.length, 'tab switch skipped revalidation or selected an Agent')
     return 'passed'
@@ -336,9 +352,20 @@ window.exercise = async ({ checkPaint = false } = {}) => {
   input.value = 'draft'
   input.focus()
   input.setSelectionRange(1, 4)
-  html.style.setProperty('--ms-orbit-dot', '#267546')
+  const scene = getComputedStyle(html).getPropertyValue('--orb-deck')
+  check(html.hasAttribute('data-orbital') && scene.includes('data:image/webp;base64,'), 'no built-in panorama before presentation')
+  if (checkPaint) {
+    const pad = getComputedStyle(html).getPropertyValue('--orb-pad').trim()
+    check(pad === (innerWidth <= 720 ? '16px' : innerWidth <= 1150 ? '22px' : '32px'), 'wrong responsive gutter')
+    const image = new Image()
+    image.src = scene.match(/data:image\/webp;base64,[A-Za-z0-9+/=]+/)[0]
+    await image.decode()
+    check(image.naturalWidth === 1920 && getComputedStyle(find('.orb-window')).backgroundImage.includes(image.src), 'panorama did not render')
+    document.body.style.setProperty('--dsw-alias-bg-base', '#f8f9f5')
+    document.body.style.backgroundColor = 'var(--dsw-alias-bg-base)'
+    check(getComputedStyle(document.body).backgroundColor === 'rgb(238, 242, 247)', 'native canvas did not adopt Orbital')
+  }
   present(orbital)
-  check(html.hasAttribute('data-orbital') && html.style.getPropertyValue('--orb-deck').includes(orbital.visualTheme.scene), 'artwork not applied')
   check(document.activeElement === input && input.selectionStart === 1 && input.selectionEnd === 4, 'lost composer focus or selection')
   const toggle = tools.querySelector('[aria-pressed]')
   ReactDOM.flushSync(() => toggle.click())
@@ -358,20 +385,26 @@ window.exercise = async ({ checkPaint = false } = {}) => {
   for (const detail of [forest, other, { brand: {} }, null, wrongVersion, remote, orbital]) {
     present(detail)
     stable()
-    check(html.hasAttribute('data-orbital') === (detail === orbital), 'stale orbital icons')
-    check(!!html.style.getPropertyValue('--orb-deck') === (detail === orbital), 'stale panorama')
     const palette = getComputedStyle(html)
-    check(palette.getPropertyValue('--ms-orbit-dot').trim() === '#267546', 'host color changed')
-    check(!!palette.getPropertyValue('--orb-agent') === (detail === orbital), 'stale Agent artwork')
-    check(!!palette.getPropertyValue('--orb-mark') === (detail === orbital), 'stale mark color')
+    check(html.hasAttribute('data-orbital') && palette.getPropertyValue('--orb-deck') === scene, 'presentation replaced the built-in scene')
+    check(palette.getPropertyValue('--ms-orbit-dot').trim() === '#ffa464', 'lost Orbital palette')
+    check(palette.getPropertyValue('--orb-agent').includes('data:image/webp;base64,'), 'missing Agent artwork')
+    check(!!palette.getPropertyValue('--orb-mark'), 'missing mark color')
     check(welcome.textContent === (detail?.name ? zh.welcome.replace('{name}', 'Ada') : zh.hello), 'incorrect native greeting')
     check(document.activeElement === fourth, 'lost picker focus')
     if (checkPaint && detail === forest) {
-      check(getComputedStyle(welcome).color === 'rgb(20, 61, 46)', 'greeting ignored the host ink')
-      check(getComputedStyle(fourth).backgroundColor === 'rgb(248, 255, 248)', 'card ignored the host surface')
-      check(getComputedStyle(tools).color === 'rgb(242, 255, 245)', 'toolbar ignored the host foreground')
+      check(getComputedStyle(welcome).color === 'rgb(23, 35, 58)', 'missing Orbital ink')
+      check(getComputedStyle(fourth).backgroundColor === 'rgb(255, 255, 255)', 'missing Orbital surface')
+      check(getComputedStyle(tools).color === 'rgb(241, 247, 255)', 'missing Orbital toolbar foreground')
       check(tools.querySelector('a').getClientRects().length && toggle.getClientRects().length, 'hero control hidden')
     }
+  }
+  if (checkPaint) {
+    html.style.colorScheme = 'dark'
+    check(getComputedStyle(document.body).backgroundColor === 'rgb(9, 17, 30)', 'wrong dark canvas')
+    check(getComputedStyle(welcome).color === 'rgb(237, 243, 252)', 'wrong dark greeting')
+    check(getComputedStyle(fourth).backgroundColor === 'rgb(16, 28, 44)', 'wrong dark card')
+    html.style.colorScheme = 'light'
   }
   setLanguage('en')
   stable()
@@ -421,6 +454,10 @@ window.exercise = async ({ checkPaint = false } = {}) => {
   root.unmount()
   for (const dispose of cleanup.reverse()) dispose()
   present(orbital)
-  check(!style.isConnected && !html.hasAttribute('data-orbital') && !html.style.getPropertyValue('--orb-deck') && !views.size && !messages, 'plugin did not release effects on disable')
+  check(!style.isConnected && !html.hasAttribute('data-orbital') && !getComputedStyle(html).getPropertyValue('--orb-deck') && !views.size && !messages, 'plugin did not release effects on disable')
+  if (checkPaint) {
+    check(getComputedStyle(document.body).backgroundColor === 'rgb(248, 249, 245)', 'native canvas not restored')
+    check(getComputedStyle(html).getPropertyValue('--ms-ink').trim() === '#143d2e', 'host palette not restored')
+  }
   return 'passed'
 }

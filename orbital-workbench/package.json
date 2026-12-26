@@ -1,7 +1,7 @@
 {
   "name": "@mothership/dsh-orbital-workbench",
-  "version": "1.0.10",
-  "description": "Orbital welcome deck, conversation appearance and authorized Agent shortcuts for managed Mothership workbenches.",
+  "version": "1.0.12",
+  "description": "Self-contained Orbital artwork, palette and conversation UI for DSH, with authorized Agent shortcuts on managed workbenches.",
   "private": true,
   "type": "module",
   "engines": { "dsh": "0.2.2-rc.5" },
