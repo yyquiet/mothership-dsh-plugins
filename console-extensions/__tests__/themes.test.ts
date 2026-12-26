@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import orbital from "../orbital-theme/extension";
-import { zh, en } from "../../orbital-workbench/src/locale.js";
 
 test("Orbital keeps its package identity and covers both optional targets", async () => {
   const directory = new URL("../orbital-theme/", import.meta.url);
@@ -17,39 +16,33 @@ test("Orbital keeps its package identity and covers both optional targets", asyn
   expect(orbital.contributes.theme.targets).toEqual({ login: true, workbench: true });
 });
 
-test("Orbital pairs the public greeting with the native workbench vocabulary", () => {
-  const { copy } = orbital.contributes.theme;
-  for (const [language, baseline] of [["zh-CN", zh], ["en-US", en]] as const) {
-    const greeting = copy.console[language]["identity.welcomeBack"];
-    const deck = copy.workbench[language]["mothership.orbital"];
-    expect(greeting).toBe(language === "zh-CN" ? "欢迎登舰" : "Welcome aboard");
-    expect(deck.hello).toBe(greeting);
-    expect(deck.welcome).toContain("{name}");
-    expect(Object.keys(copy.console[language])).toEqual(["identity.welcomeBack"]);
-    expect(Object.keys(copy.workbench[language])).toEqual(["mothership.orbital"]);
-    expect(Object.keys(deck).sort()).toEqual(["hello", "welcome"]);
-    // The host declares slots and variables; the actual baseline lives in the DSH bundle.
-    for (const [key, value] of Object.entries(deck)) {
-      const original = baseline[key as keyof typeof baseline];
-      expect(original).toBeString();
-      expect(value.match(/\{[^}]+\}/g)).toEqual(original.match(/\{[^}]+\}/g));
-    }
-  }
+test("Orbital declares only visual settings and optional delivery targets", () => {
+  const theme = orbital.contributes.theme;
+  expect(Object.keys(theme).sort()).toEqual(["assets", "dark", "light", "metrics", "targets", "themeApiVersion"]);
+  expect(theme.themeApiVersion).toBe(1);
+  expect(Object.keys(theme.light).sort()).toEqual(Object.keys(theme.dark).sort());
 });
 
-test("Orbital supplies the workbench scene, five distinct headers, drawings and semantic masks", () => {
-  const { assets, variants } = orbital.contributes.theme;
-  expect(variants).toMatchObject({ pageHeader: "illustrated", resourceBrowser: "master-detail",
-    resourceSummary: "dossier", iconography: "custom" });
-  const scenes = [assets.scene, assets.modelScene, assets.agentScene, assets.skillScene, assets.mcpScene, assets.directoryScene];
-  expect(new Set(scenes).size).toBe(6);
-  for (const scene of scenes) expect(scene.startsWith("data:image/webp;base64,")).toBe(true);
-  const keys = new Set(Object.keys(assets));
-  for (const kind of ["organization", "user", "model", "agent", "skill", "mcp", "module", "usage", "workspace", "brand"])
-    expect(keys.has(kind + "Emblem")).toBe(true);
-  for (let n = 1; n <= 6; n++) {
-    expect(keys.has("agent" + n)).toBe(true);
-    expect(keys.has("agent" + n + "Icon")).toBe(true);
-    expect(keys.has("modelMark" + n)).toBe(true);
+test("Orbital ships one scene, one drawing per resource and ten semantic masks", async () => {
+  const { assets } = orbital.contributes.theme;
+  const resources = ["model", "agent", "skill", "mcp", "organization", "user", "workspace"];
+  const emblems = [...resources, "module", "usage", "brand"].map(kind => kind + "Emblem");
+  const keys = ["scene", ...resources, ...emblems];
+  expect(Object.keys(assets).sort()).toEqual(keys.sort());
+  expect(new Set(Object.values(assets)).size).toBe(keys.length);
+
+  let totalBytes = 0, totalPixels = 0;
+  for (const [key, url] of Object.entries(assets)) {
+    const format = emblems.includes(key) ? "png" : "webp";
+    const prefix = `data:image/${format};base64,`;
+    expect(url.startsWith(prefix)).toBe(true);
+    const bytes = Buffer.from(url.slice(prefix.length), "base64");
+    const image = await new Bun.Image(bytes).metadata();
+    expect(image.format).toBe(format);
+    expect(Math.max(image.width, image.height)).toBeLessThanOrEqual(2048);
+    totalBytes += bytes.length;
+    totalPixels += image.width * image.height;
   }
+  expect(totalBytes).toBeLessThanOrEqual(1024 * 1024);
+  expect(totalPixels).toBeLessThanOrEqual(16 * 1024 * 1024);
 });

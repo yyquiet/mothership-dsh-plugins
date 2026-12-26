@@ -1,6 +1,5 @@
 import { icons } from "./icons";
 import { assets } from "./art";
-import copy from "./copy.json";
 
 const light = {
   brand: "#a6470e", "brand-hover": "#96400d", "brand-active": "#81370b",
@@ -31,7 +30,6 @@ const dark = {
 
 export const visualTheme = {
   themeApiVersion: 1,
-  copy,
   light,
   dark,
   metrics: {
@@ -43,18 +41,6 @@ export const visualTheme = {
     cardRadius: 14,
     selectionRadius: 12,
     spacing: 16,
-  },
-  variants: {
-    resourceBrowser: "master-detail",
-    pageHeader: "illustrated",
-    resourceSummary: "dossier",
-    navigation: "grouped",
-    header: "overlay",
-    iconography: "custom",
-    toolbar: "integrated",
-    resourceRow: "structured",
-    resourceActions: "hierarchical",
-    drawer: "sectioned",
   },
   assets: { ...assets, ...icons },
   targets: { login: true, workbench: true },

@@ -15,8 +15,8 @@
 ## 受管工作台的交付路径
 
 1. **交接先于外观。** [浏览器交接](https://github.com/yyquiet/mothership/blob/main/docs/arch/architecture.md#工作台浏览器交接)建立工作台身份。切换控制台账号不能改变旧工作台的归属；原身份已失效时按原流程拒绝访问，不能靠已有样式延长会话。
-2. **管理插件取数据。** [管理插件](https://github.com/yyquiet/mothership/blob/main/packages/dsh-integration/image/workbench/client.mjs)读取现有 `GET /api/v1/workbench/appearance` 并发布品牌变化，同时负责账号、语言同步与连接恢复。旧响应保持不变。新客户端使用 `?themeApiVersion=1` 协商受限主题数据，详见[受管主题](https://github.com/yyquiet/mothership/blob/main/packages/dsh-integration/README.md#受管主题)。不把主题目录、票据或凭据交给渲染层。
-3. **纯外观插件只呈现。** [外观插件](https://github.com/yyquiet/mothership/blob/main/packages/dsh-integration/image/appearance/client.mjs)接收品牌、映射原生 `theme.overrideTokens` 和公开插槽。拟议增强也只接受已验证的数据。原生端缺少舷窗能力时显示标志，不替换会话页面，不修改 DSH 源码。主题资产失败不触发重连或业务请求重放。
+2. **管理插件取数据。** [管理插件](https://github.com/yyquiet/mothership/blob/main/packages/dsh-integration/image/workbench/client.mjs)读取现有 `GET /api/v1/workbench/appearance` 并发布品牌变化，同时负责账号、语言同步与连接恢复。旧响应保持不变。新客户端使用 `?visualTheme=1` 协商受限主题数据，详见[受管主题](https://github.com/yyquiet/mothership/blob/main/packages/dsh-integration/README.md#受管主题)。不把主题目录、票据或凭据交给渲染层。
+3. **纯外观插件只呈现。** [外观插件](https://github.com/yyquiet/mothership/blob/main/packages/dsh-integration/image/appearance/client.mjs)接收品牌、映射原生 `theme.overrideTokens` 和公开插槽。只接受已验证的明暗色板、字体和可选场景图。原生端缺少舷窗能力时显示标志，不替换会话页面，不修改 DSH 源码。主题资产失败不触发重连或业务请求重放。
 4. **分别验证版本。** 更新控制层不等于更新运行包。受管管理插件和纯外观插件按整代升级或回退，不能混装。两端均支持 `directApi: 2` 才提供本机直连；只升级运行包不能升级固定启动器的交接协议。见[应用导出运维](https://github.com/yyquiet/mothership/blob/main/docs/operations/deployment.md#应用导出运维)和[本地接入](https://github.com/yyquiet/mothership/blob/main/docs/operations/deployment.md#本地原生工作台接入)。
 
 ## 独立应用不继承受管权限
@@ -37,5 +37,6 @@
 
 - 同一浏览器依次匿名、登录、切换账号、退出；旧请求晚到时不覆盖新身份的结果。已打开的工作台不随控制台换人。
 - 分别验证旧运行包、新运行包缺插槽、新运行包支持增强。品牌响应保持兼容；云端与本地均能操作原生侧栏、输入和恢复入口。
+- 在受管工作台启用[母舰工作台插件](../../../orbital-workbench/README.md)，分别验证无主题键、母舰、深绿和撤回。切换时保持原生中英文、工具栏、问候语、会话署名、选择弹窗和草稿。核对图片摘要命中后保留装饰，换账号或撤权后清理旧图。
 - 新运行包搭配旧启动器仍走中转；支持直连时再测直连。区分交接失败、会话失效和装饰图损坏，按 [#8 工作台模板](../issue-8/patterns/workbench.md)检查提示与动作。
 - 导出后检查交付清单和品牌字段，断开原控制层验证独立外观。未获准再分发的主题资产、平台地址依赖和成员凭据不得由外观路径带入。

@@ -3,30 +3,16 @@ import { writeFileSync } from "node:fs";
 
 // Authoring paths stay here. Only the static alpha masks enter the ZIP.
 const paths = {
-  modelMark1: [28, '<path fill="white" fill-rule="evenodd" d="M2 24 12 4h6L8 24zM14 24l7-13 6 13z"/>'],
-  modelMark2: [28, '<path fill="white" fill-rule="evenodd" d="M2 11Q8 9 12 15Q15 8 22 10L27 5V11L23 15Q20 25 9 21Q4 19 2 11Z"/>'],
-  modelMark3: [28, '<path fill="white" fill-rule="evenodd" d="M12 2h4l-1 8 6-6 3 3-6 6 9-2v4l-9 1 7 5-3 3-6-6 1 9h-4l-1-9-5 7-3-3 6-6-9 1v-4l9-1-7-5 3-3 6 6z"/>'],
-  modelMark4: [28, '<path fill="white" fill-rule="evenodd" d="M14 2l4 7h8l-4 7 4 7h-8l-4 5-4-5H2l4-7-4-7h8zM14 9l-5 9h10z"/>'],
-  modelMark5: [28, '<path fill="white" fill-rule="evenodd" d="M14 0Q15 13 28 14Q15 15 14 28Q13 15 0 14Q13 13 14 0"/>'],
-  modelMark6: [28, '<path fill="white" fill-rule="evenodd" d="M14 2l11 6v12l-11 6-11-6V8zM14 7L7 11v6l7 4 7-4v-6z"/>'],
   organizationEmblem: [24, '<path fill="white" d="M6 8 1 20l5-2 4 1-2-5zM18 8l-2 6-2 5 4-1 5 2z"/><path stroke="white" stroke-width="1.6" d="M12 15v6"/>'],
-  organizationAccent: [24, '<path fill="white" d="m12 1 4 12-4-2-4 2z"/>'],
   modelEmblem: [24, '<path d="M12 2 3 7v10l9 5 9-5V7zM12 2v5m-9 10 5-3m13 3-5-3" stroke="white" stroke-width="1.8"/>'],
-  modelAccent: [24, '<path fill="white" d="m12 8 4 2v4l-4 2-4-2v-4z"/>'],
   skillEmblem: [24, '<path stroke="white" stroke-width="1.8" d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10"/>'],
-  skillAccent: [24, '<path d="m7 5 9 5v5" stroke="white" stroke-width="2"/>'],
   mcpEmblem: [24, '<path stroke="white" stroke-width="1.8" d="m3 6 15 15M5 8a7.5 7.5 0 0 0 11 11M10 15l5-5M4 21l3-3"/>'],
-  mcpAccent: [24, '<path stroke="white" stroke-width="1.8" d="M13 3a8 8 0 0 1 8 8m-8-4a4 4 0 0 1 4 4"/>'],
   agentEmblem: [24, '<path fill="white" fill-rule="evenodd" d="M12 1 9.5 10 2 15l-1 5 8-3 3 3 3-3 8 3-1-5-7.5-5zM12 9l-1.6 6h3.2z"/>'],
-  agentAccent: [24, '<path fill="white" d="m9 20 3 3 3-3z"/>'],
   userEmblem: [24, '<path stroke="white" stroke-width="1.7" d="M5 15V9a7 7 0 0 1 14 0v6l-4 4H9zM8 9q4-2 8 0v4q-4 2-8 0zM3 11v4m18-4v4"/>'],
-  userAccent: [24, '<path d="M8 22h8" stroke="white" stroke-width="2"/>'],
   moduleEmblem: [24, '<path stroke="white" stroke-width="1.7" d="M2 8l4-4h12l4 4v9H2zM5 8h14M6 20h12"/>'],
-  moduleAccent: [24, '<path d="M6 12h4" stroke="white" stroke-width="2"/>'],
   workspaceEmblem: [24, '<path d="M3 4h18v13H3zM12 17v4m-4 0h8" stroke="white" stroke-width="1.7"/>'],
   usageEmblem: [24, '<path d="M4 20h16M5 16v-4m7 4V4m7 12V8" stroke="white" stroke-width="1.7"/>'],
   brandEmblem: [40, '<path fill="white" d="M2 28 8 10l12 11 12-11 6 18-6 5-4-12-8 8-8-8-4 12z"/>'],
-  brandAccent: [40, '<path d="M12 5h16l-8 9z" fill="white"/>'],
 };
 
 const masks = Object.entries(paths).map(([key, [size, path]]) => {
