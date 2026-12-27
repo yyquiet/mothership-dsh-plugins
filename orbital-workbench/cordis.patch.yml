@@ -1,0 +1,3 @@
+- insert:
+    - id: orbital-workbench
+      name: '@mothership/dsh-orbital-workbench'
