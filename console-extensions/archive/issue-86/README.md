@@ -64,7 +64,7 @@
 
 以[模型、Skill、MCP、Agent 授权](../issue-8/patterns/authorization.md)为例：业务包提供真实 `id`、名称、版本、访问范围、能力与合法动作；业务页面固定浏览布局，按屏幕尺寸适配。授权入口始终由同一业务代码校验版本、影响与依赖。更换主题不应使用户获得额外入口、丢掉范围草稿或把授权变成自动启用。
 
-同样，[舷窗工作台](../issue-8/patterns/workbench.md)只接收可选的场景图。[独立工作台插件](../../../orbital-workbench/README.md)启用后，Agent 卡片取决于授权和原生预设。主题键只用于匹配装饰，切换后保留弹窗、选择、会话和草稿。
+同样，[舷窗工作台](../issue-8/patterns/workbench.md)只接收可选的场景图。[独立工作台插件 1.0.10](https://github.com/yyquiet/mothership-dsh-plugins/blob/a97145cf67d22d1b8cca2c68450a33f33b89929e/orbital-workbench/README.md)启用后，Agent 卡片取决于授权和原生预设。主题键只用于匹配装饰，切换后保留弹窗、选择、会话和草稿。
 
 ## 接入条件与实施边界
 
