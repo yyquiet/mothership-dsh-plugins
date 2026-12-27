@@ -1,0 +1,4063 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mothership · V1 森林研石 (Botanical Slate)</title>
+  <style>
+/* ==========================================================================
+   Mothership Design System — Shared Structural Primitives & Overlay Mechanics
+   All visual tokens (color, type, radius, spacing, motion, shadow) are supplied
+   exclusively by each edition's own token stylesheet.
+   ========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: 400;
+  color: var(--ms-ink);
+  background: var(--ms-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled { cursor: not-allowed; opacity: 0.48; }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, dt, pre { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+
+:focus-visible {
+  outline: 2px solid var(--ms-focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--ms-selection-bg);
+  color: var(--ms-selection-fg);
+}
+
+/* ---------- Typography Roles ---------- */
+.ms-display {
+  font-size: var(--fs-display);
+  line-height: var(--lh-display);
+  font-weight: var(--fw-display, 600);
+  letter-spacing: var(--ls-display, -0.025em);
+  font-variant-numeric: tabular-nums;
+}
+.ms-h1 {
+  font-size: var(--fs-h1);
+  line-height: var(--lh-h1);
+  font-weight: var(--fw-heading, 600);
+  letter-spacing: var(--ls-h1, -0.02em);
+  text-wrap: balance;
+}
+.ms-h2 {
+  font-size: var(--fs-h2);
+  line-height: var(--lh-h2);
+  font-weight: var(--fw-heading, 600);
+  letter-spacing: var(--ls-h2, -0.015em);
+}
+.ms-h3 {
+  font-size: var(--fs-h3);
+  line-height: var(--lh-h3);
+  font-weight: var(--fw-heading, 600);
+  letter-spacing: var(--ls-h3, -0.01em);
+}
+.ms-body { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 400; }
+.ms-body-strong { font-size: var(--fs-body); line-height: var(--lh-body); font-weight: 500; }
+.ms-label { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 500; color: var(--ms-ink-secondary); }
+.ms-caption { font-size: var(--fs-caption); line-height: var(--lh-caption); font-weight: 400; color: var(--ms-ink-secondary); }
+.ms-muted { color: var(--ms-ink-secondary); }
+.ms-num { font-variant-numeric: tabular-nums; }
+.ms-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ms-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: var(--lh-code);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--ms-subtle);
+  color: var(--ms-ink);
+  overflow-wrap: anywhere;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.ms-ico { display: inline-block; flex: none; vertical-align: middle; }
+.ms-mb-8 { margin-bottom: var(--space-2); }
+.ms-mb-12 { margin-bottom: var(--space-3); }
+.ms-wrap { flex-wrap: wrap; }
+.ms-inline-gap { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.ms-spread { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ms-btn-group { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+/* ---------- Buttons ---------- */
+.ms-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--ctrl-md);
+  padding: 0 14px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid transparent;
+  font-size: var(--fs-body);
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.ms-btn:active:not(:disabled) { transform: scale(0.98); }
+.ms-btn--sm { min-height: var(--ctrl-sm); padding: 0 10px; font-size: var(--fs-label); }
+.ms-btn--primary {
+  background: var(--ms-brand);
+  color: var(--ms-on-brand);
+  border-color: var(--ms-brand);
+  box-shadow: var(--shadow-btn, none);
+}
+.ms-btn--primary:hover:not(:disabled) {
+  background: var(--ms-brand-hover);
+  border-color: var(--ms-brand-hover);
+}
+.ms-btn--default {
+  background: var(--ms-surface);
+  color: var(--ms-ink);
+  border-color: var(--ms-border);
+}
+.ms-btn--default:hover:not(:disabled) {
+  background: var(--ms-subtle);
+  border-color: var(--ms-border-strong);
+}
+.ms-btn--ghost {
+  background: transparent;
+  color: var(--ms-ink-secondary);
+}
+.ms-btn--ghost:hover:not(:disabled) {
+  background: var(--ms-subtle);
+  color: var(--ms-ink);
+}
+.ms-btn--danger {
+  background: var(--ms-danger);
+  color: #ffffff;
+  border-color: var(--ms-danger);
+}
+.ms-btn--danger:hover:not(:disabled) { filter: brightness(0.93); }
+.ms-btn--link {
+  min-height: auto;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ms-brand-text, var(--ms-brand));
+  font-weight: 500;
+  font-size: var(--fs-label);
+}
+.ms-btn--link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.ms-btn--link-danger { color: var(--ms-danger); }
+
+.ms-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctrl-sm);
+  height: var(--ctrl-sm);
+  border-radius: var(--radius-ctrl);
+  color: var(--ms-ink-secondary);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.ms-icon-btn:hover:not(:disabled) { background: var(--ms-subtle); color: var(--ms-ink); }
+
+/* ---------- Inputs & Filters ---------- */
+.ms-input, .ms-select {
+  width: 100%;
+  min-height: var(--ctrl-md);
+  padding: 0 12px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-field);
+  color: var(--ms-ink);
+  font-size: var(--fs-body);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.ms-select { width: auto; min-width: 120px; max-width: 100%; padding-right: 28px; cursor: pointer; }
+.ms-input:hover:not(:disabled), .ms-select:hover:not(:disabled) { border-color: var(--ms-border-strong); }
+.ms-input:focus, .ms-select:focus {
+  outline: none;
+  border-color: var(--ms-brand);
+  box-shadow: 0 0 0 3px var(--ms-focus-ring);
+}
+.ms-input.is-error { border-color: var(--ms-danger); }
+.ms-input[readonly] { background: var(--ms-subtle); color: var(--ms-ink-secondary); }
+.ms-input:disabled { opacity: 0.55; cursor: not-allowed; }
+.ms-input::placeholder { color: var(--ms-placeholder); }
+
+.ms-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ctrl-md);
+  padding: 0 12px;
+  border-radius: var(--radius-ctrl);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-field);
+  color: var(--ms-ink-secondary);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.ms-input-wrap:focus-within {
+  border-color: var(--ms-brand);
+  box-shadow: 0 0 0 3px var(--ms-focus-ring);
+}
+.ms-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ms-ink);
+  outline: none;
+}
+.ms-input-wrap input::placeholder { color: var(--ms-placeholder); }
+
+/* ---------- Semantic Tags & Alerts ---------- */
+.ms-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-caption);
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.ms-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.ms-tag--success { color: var(--ms-success); background: var(--ms-success-bg); border-color: var(--ms-success-border, transparent); }
+.ms-tag--warning { color: var(--ms-warning); background: var(--ms-warning-bg); border-color: var(--ms-warning-border, transparent); }
+.ms-tag--danger  { color: var(--ms-danger);  background: var(--ms-danger-bg);  border-color: var(--ms-danger-border, transparent); }
+.ms-tag--info    { color: var(--ms-info);    background: var(--ms-info-bg);    border-color: var(--ms-info-border, transparent); }
+.ms-tag--neutral { color: var(--ms-ink-secondary); background: var(--ms-subtle); border-color: var(--ms-divider); }
+
+.ms-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
+  border: 1px solid transparent;
+}
+.ms-alert .ms-ico { margin-top: 2px; }
+.ms-alert--warning { background: var(--ms-warning-bg); color: var(--ms-warning); border-color: var(--ms-warning-border, transparent); }
+.ms-alert--info    { background: var(--ms-info-bg);    color: var(--ms-info);    border-color: var(--ms-info-border, transparent); }
+.ms-alert--danger  { background: var(--ms-danger-bg);  color: var(--ms-danger);  border-color: var(--ms-danger-border, transparent); }
+.ms-alert--success { background: var(--ms-success-bg); color: var(--ms-success); border-color: var(--ms-success-border, transparent); }
+
+/* ---------- Table Date Time (2-line spec) ---------- */
+.ms-dt {
+  display: inline-flex;
+  flex-direction: column;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-label);
+  line-height: 18px;
+}
+.ms-dt-time { font-size: var(--fs-caption); color: var(--ms-ink-secondary); }
+
+/* ---------- Popover Menus ---------- */
+.ms-popover-wrap { position: relative; display: inline-flex; }
+.ms-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 188px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--ms-elevated, var(--ms-surface));
+  border: 1px solid var(--ms-border);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.ms-popover.is-open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+.ms-popover-sec { padding: 6px 10px 4px; font-size: 11px; font-weight: 500; color: var(--ms-ink-secondary); }
+.ms-popover-sep { height: 1px; background: var(--ms-divider); margin: 6px 0; }
+.ms-popover-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-label);
+  color: var(--ms-ink);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ms-popover-item:hover:not(:disabled) { background: var(--ms-subtle); }
+.ms-popover-item--danger { color: var(--ms-danger); }
+.ms-popover-item-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* ---------- WorkDrawer (Right Slide-Over) ---------- */
+dialog.ms-drawer {
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--ms-border);
+  width: min(100vw, 560px);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  background: var(--ms-surface);
+  color: var(--ms-ink);
+  box-shadow: var(--shadow-drawer);
+}
+dialog.ms-drawer.ms-drawer--wide { width: min(100vw, 680px); }
+dialog.ms-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  animation: msDrawerIn var(--dur-drawer) var(--ease-out) both;
+}
+dialog.ms-drawer.is-closing {
+  animation: msDrawerOut var(--dur-drawer-exit) var(--ease-in) both;
+}
+dialog.ms-drawer::backdrop, dialog.ms-modal::backdrop, dialog.ms-cmd-modal::backdrop {
+  background: var(--ms-backdrop);
+  backdrop-filter: blur(3px);
+}
+@keyframes msDrawerIn { from { transform: translateX(36px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes msDrawerOut { from { transform: translateX(0); opacity: 1; } to { transform: translateX(28px); opacity: 0; } }
+
+.ms-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--ms-divider);
+  flex: none;
+}
+.ms-drawer-title { font-size: var(--fs-h2); line-height: var(--lh-h2); font-weight: 600; }
+.ms-drawer-sub { margin-top: 4px; font-size: var(--fs-caption); color: var(--ms-ink-secondary); overflow-wrap: anywhere; }
+.ms-drawer-tabs {
+  display: flex;
+  gap: 20px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--ms-divider);
+  flex: none;
+  overflow-x: auto;
+}
+.ms-dtab {
+  padding: 12px 0;
+  font-size: var(--fs-label);
+  font-weight: 500;
+  color: var(--ms-ink-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.ms-dtab.is-active { color: var(--ms-brand-text, var(--ms-brand)); border-bottom-color: var(--ms-brand); }
+.ms-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ms-drawer-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--ms-divider);
+  background: var(--ms-surface);
+}
+
+/* ---------- Grant Drawer & Form Patterns ---------- */
+.ms-form-section { display: flex; flex-direction: column; gap: 10px; }
+.ms-form-section-title { font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: 600; }
+.ms-radio-cards { display: grid; gap: 8px; }
+.ms-radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-surface);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.ms-radio-card:hover { border-color: var(--ms-border-strong); }
+.ms-radio-card.is-selected { border-color: var(--ms-brand); background: var(--ms-brand-soft); }
+.ms-radio-card input { margin-top: 3px; accent-color: var(--ms-brand); }
+.ms-radio-card-title { font-size: var(--fs-body); font-weight: 500; }
+
+.ms-sub-panel { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.ms-check-list {
+  border: 1px solid var(--ms-divider);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--ms-surface);
+}
+.ms-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ms-divider);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ms-check-row:last-child { border-bottom: 0; }
+.ms-check-row:hover { background: var(--ms-subtle); }
+.ms-check-row input { width: 16px; height: 16px; accent-color: var(--ms-brand); flex: none; }
+.ms-check-label { flex: 1; min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.ms-check-row.is-muted .ms-check-label { color: var(--ms-ink-secondary); }
+
+.ms-diff-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+.ms-diff-pill--same { background: var(--ms-subtle); color: var(--ms-ink-secondary); }
+.ms-diff-pill--added { background: var(--ms-success-bg); color: var(--ms-success); }
+.ms-diff-pill--revoked { background: var(--ms-danger-bg); color: var(--ms-danger); }
+
+.ms-diff-box {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ms-border);
+  background: var(--ms-subtle);
+}
+.ms-diff-box-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-label); margin-bottom: 8px; }
+.ms-diff-list { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-label); }
+.ms-diff-item--added { color: var(--ms-success); }
+.ms-diff-item--revoked { color: var(--ms-danger); }
+.ms-field-error { color: var(--ms-danger); font-size: var(--fs-caption); font-weight: 500; }
+
+.ms-form { display: flex; flex-direction: column; gap: 16px; }
+.ms-field { display: flex; flex-direction: column; gap: 6px; }
+.ms-field label { font-size: var(--fs-label); font-weight: 500; }
+.ms-req { color: var(--ms-danger); }
+
+/* ---------- Detail Readiness Pipeline ---------- */
+.ms-readiness-box {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--ms-divider);
+  background: var(--ms-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ms-readiness-box--warning { border-color: var(--ms-warning-border, var(--ms-border)); background: var(--ms-warning-bg); }
+.ms-readiness-box--danger  { border-color: var(--ms-danger-border, var(--ms-border)); background: var(--ms-danger-bg); }
+.ms-readiness-box--success { border-color: var(--ms-success-border, var(--ms-border)); background: var(--ms-success-bg); }
+.ms-readiness-head { display: flex; align-items: flex-start; gap: 10px; }
+.ms-readiness-box--warning .ms-readiness-head > .ms-ico { color: var(--ms-warning); }
+.ms-readiness-box--danger .ms-readiness-head > .ms-ico { color: var(--ms-danger); }
+.ms-readiness-box--success .ms-readiness-head > .ms-ico { color: var(--ms-success); }
+.ms-pipeline { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ms-pipe-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-ctrl);
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-divider);
+}
+.ms-pipe-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+  background: var(--ms-subtle);
+  color: var(--ms-ink-secondary);
+}
+.ms-pipe-step.is-done .ms-pipe-num { background: var(--ms-success); color: #fff; }
+.ms-pipe-step.is-pending .ms-pipe-num { background: var(--ms-warning); color: #fff; }
+.ms-pipe-step.is-error .ms-pipe-num { background: var(--ms-danger); color: #fff; }
+.ms-pipe-label { font-size: var(--fs-caption); font-weight: 600; }
+
+.ms-failure-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-ctrl);
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-divider);
+  font-size: var(--fs-caption);
+}
+.ms-failure-box summary { cursor: pointer; font-weight: 500; }
+.ms-failure-box p { margin-top: 6px; }
+
+.ms-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+.ms-kv-grid dt { font-size: var(--fs-caption); color: var(--ms-ink-secondary); margin-bottom: 3px; }
+.ms-kv-grid dd { font-size: var(--fs-body); font-weight: 500; overflow-wrap: anywhere; }
+.ms-surface-note { padding: 14px; border-radius: var(--radius-md); background: var(--ms-canvas); border: 1px solid var(--ms-divider); display: flex; flex-direction: column; gap: 8px; }
+.ms-pre {
+  padding: 12px;
+  border-radius: var(--radius-ctrl);
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-divider);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ms-chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.ms-version-card { padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--ms-divider); background: var(--ms-canvas); display: flex; flex-direction: column; gap: 12px; }
+.ms-tool-list { display: flex; flex-direction: column; gap: 8px; }
+.ms-timeline { display: flex; flex-direction: column; gap: 16px; }
+.ms-timeline li { display: flex; align-items: flex-start; gap: 12px; }
+.ms-timeline-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ms-brand); margin-top: 7px; flex: none; }
+
+/* ---------- Centered Confirm Modal ---------- */
+dialog.ms-modal {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ms-border);
+  border-radius: var(--radius-lg);
+  width: min(440px, 92vw);
+  background: var(--ms-surface);
+  color: var(--ms-ink);
+  box-shadow: var(--shadow-lg);
+}
+dialog.ms-modal[open] { animation: msModalIn var(--dur-base) var(--ease-out) both; }
+@keyframes msModalIn { from { opacity: 0; transform: scale(0.96) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.ms-modal-panel { padding: 24px; display: flex; flex-direction: column; gap: 18px; }
+.ms-modal-head { display: flex; align-items: flex-start; gap: 14px; }
+.ms-modal-icon {
+  width: 38px; height: 38px; border-radius: var(--radius-md);
+  display: grid; place-items: center; flex: none;
+}
+.ms-modal-icon--info { background: var(--ms-info-bg); color: var(--ms-info); }
+.ms-modal-icon--danger { background: var(--ms-danger-bg); color: var(--ms-danger); }
+.ms-modal-title { font-size: 17px; line-height: 24px; font-weight: 600; }
+.ms-modal-desc { margin-top: 6px; font-size: var(--fs-body); color: var(--ms-ink-secondary); }
+.ms-modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- Command Palette Modal ---------- */
+dialog.ms-cmd-modal {
+  margin: 10vh auto auto;
+  padding: 0;
+  border: 1px solid var(--ms-border);
+  border-radius: var(--radius-lg);
+  width: min(560px, 92vw);
+  background: var(--ms-surface);
+  color: var(--ms-ink);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+dialog.ms-cmd-modal[open] { animation: msModalIn var(--dur-fast) var(--ease-out) both; }
+.ms-cmd-input-row { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--ms-divider); color: var(--ms-ink-secondary); }
+.ms-cmd-input-row input { flex: 1; border: 0; background: transparent; color: var(--ms-ink); outline: none; font-size: 15px; }
+.ms-kbd { font-family: var(--font-mono); font-size: 11px; padding: 2px 6px; border-radius: 4px; border: 1px solid var(--ms-border); background: var(--ms-subtle); color: var(--ms-ink-secondary); }
+.ms-cmd-list { max-height: 360px; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.ms-cmd-item {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  border-radius: var(--radius-ctrl); text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ms-cmd-item:hover { background: var(--ms-subtle); }
+.ms-cmd-item-title { font-weight: 500; font-size: var(--fs-body); }
+.ms-cmd-item-sub { font-size: var(--fs-caption); color: var(--ms-ink-secondary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-cmd-item-group { font-size: 11px; color: var(--ms-ink-secondary); padding: 2px 6px; border-radius: 4px; background: var(--ms-subtle); }
+
+/* ---------- Toast ---------- */
+.ms-toast {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-16px);
+  z-index: 120;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background: var(--ms-elevated, var(--ms-surface));
+  color: var(--ms-ink);
+  border: 1px solid var(--ms-border);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  max-width: min(520px, 92vw);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+}
+.ms-toast.is-visible { display: inline-flex; opacity: 1; transform: translateX(-50%) translateY(0); }
+.ms-toast--success .ms-ico { color: var(--ms-success); }
+.ms-toast--warning .ms-ico { color: var(--ms-warning); }
+.ms-toast--danger .ms-ico { color: var(--ms-danger); }
+.ms-toast--info .ms-ico { color: var(--ms-info); }
+
+/* ---------- Design System Specimen Page ---------- */
+.ms-spec-page { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.ms-spec-card {
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--ms-divider);
+  background: var(--ms-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+.ms-spec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ms-spec-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.ms-font-stacks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ms-font-stack-box { padding: 12px 14px; border-radius: var(--radius-md); background: var(--ms-canvas); border: 1px solid var(--ms-divider); display: flex; flex-direction: column; gap: 6px; }
+.ms-type-table { display: flex; flex-direction: column; border-top: 1px solid var(--ms-divider); }
+.ms-type-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) 210px;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ms-divider);
+}
+.ms-type-role { display: flex; flex-direction: column; gap: 2px; }
+.ms-type-sample { min-width: 0; overflow-wrap: anywhere; }
+.ms-type-metrics { text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--ms-ink-secondary); }
+.ms-swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; }
+.ms-swatch { border: 1px solid var(--ms-divider); border-radius: var(--radius-md); overflow: hidden; background: var(--ms-surface); }
+.ms-swatch-chip { height: 64px; padding: 8px 10px; display: flex; align-items: flex-end; justify-content: flex-end; border-bottom: 1px solid var(--ms-divider); }
+.ms-swatch-ratio { font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.22); color: #fff; }
+.ms-swatch-meta { padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.ms-space-list { display: flex; flex-direction: column; gap: 8px; }
+.ms-space-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) 44px; align-items: center; gap: 12px; }
+.ms-space-bar-wrap { display: flex; align-items: center; overflow: hidden; }
+.ms-space-bar { height: 10px; border-radius: 3px; background: var(--ms-brand); max-width: 100%; }
+.ms-geo-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 8px; border-top: 1px solid var(--ms-divider); }
+.ms-geo-pill { padding: 8px 10px; border-radius: var(--radius-ctrl); background: var(--ms-canvas); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: var(--fs-caption); }
+.ms-icon-sizes { display: flex; gap: 12px; flex-wrap: wrap; }
+.ms-icon-size-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-ctrl); background: var(--ms-canvas); border: 1px solid var(--ms-divider); }
+.ms-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+.ms-icon-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px 6px; border-radius: var(--radius-ctrl); border: 1px solid var(--ms-divider);
+  background: var(--ms-canvas); font-size: 11px; color: var(--ms-ink-secondary);
+}
+.ms-icon-cell .ms-ico { color: var(--ms-ink); }
+.ms-motion-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; }
+.ms-motion-tokens { display: flex; flex-direction: column; gap: 8px; }
+.ms-motion-tok-row {
+  display: grid; grid-template-columns: 120px 150px minmax(0, 1fr); gap: 10px; align-items: center;
+  padding: 8px 10px; border-radius: var(--radius-ctrl); background: var(--ms-canvas); font-size: var(--fs-caption);
+}
+.ms-motion-lab { display: flex; flex-direction: column; gap: 12px; }
+.ms-motion-stage {
+  height: 116px; border-radius: var(--radius-md); border: 1px dashed var(--ms-border-strong);
+  background: var(--ms-canvas); display: grid; place-items: center; overflow: hidden;
+}
+.ms-motion-actor {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
+  border-radius: var(--radius-md); background: var(--ms-brand); color: var(--ms-on-brand);
+  font-size: var(--fs-label); font-weight: 500; box-shadow: var(--shadow-sm);
+}
+.ms-motion-stage.demo-micro .ms-motion-actor { animation: labMicro var(--dur-fast) var(--ease-out) 2 alternate; }
+.ms-motion-stage.demo-state .ms-motion-actor { animation: labState var(--dur-base) var(--ease-out) 2 alternate; }
+.ms-motion-stage.demo-drawer .ms-motion-actor { animation: labDrawer var(--dur-drawer) var(--ease-out) 1; }
+.ms-motion-stage.demo-modal .ms-motion-actor { animation: labModal var(--dur-base) var(--ease-out) 1; }
+@keyframes labMicro { from { transform: scale(1); } to { transform: scale(0.95); } }
+@keyframes labState { from { transform: translateX(-28px); opacity: 0.7; } to { transform: translateX(28px); opacity: 1; } }
+@keyframes labDrawer { from { transform: translateX(120px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@keyframes labModal { from { transform: scale(0.92) translateY(10px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
+
+.ms-comp-gallery { display: flex; flex-direction: column; gap: 16px; }
+.ms-comp-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 16px; align-items: center; }
+.ms-comp-inputs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ms-empty-box {
+  padding: 48px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  border-radius: var(--radius-md); border: 1px dashed var(--ms-border); background: var(--ms-surface);
+}
+.ms-empty-inline { padding: 20px; text-align: center; color: var(--ms-ink-secondary); font-size: var(--fs-label); }
+
+/* ---------- Reduced Motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .ms-spec-two-col, .ms-font-stacks, .ms-motion-grid, .ms-comp-inputs { grid-template-columns: 1fr; }
+  .ms-type-row { grid-template-columns: 1fr; gap: 6px; }
+  .ms-type-metrics { text-align: left; }
+  .ms-comp-row { grid-template-columns: 1fr; gap: 8px; }
+  .ms-pipeline { grid-template-columns: 1fr; }
+  .ms-kv-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .ms-drawer-head, .ms-drawer-body, .ms-drawer-foot { padding-inline: 16px; }
+  .ms-drawer-foot { flex-wrap: wrap; }
+  .ms-spec-card { padding: 16px; }
+  .ms-motion-tok-row { grid-template-columns: 1fr; gap: 4px; }
+  .ms-spec-head .ms-tag { white-space: normal; }
+  .ms-btn-group { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .ms-lang-label { display: none; }
+}
+
+
+/* ==========================================================================
+   EDITION 1: BOTANICAL SLATE (森林研石)
+   Editorial Deep Forest Brand Refinement · Warm Alabaster & Porcelain Surfaces
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+  /* Typography */
+  --font-sans: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, "Menlo", "Consolas", monospace;
+  --fs-display: 32px; --lh-display: 40px; --fw-display: 600; --ls-display: -0.025em;
+  --fs-h1: 28px;      --lh-h1: 36px;      --fw-heading: 600; --ls-h1: -0.02em;
+  --fs-h2: 20px;      --lh-h2: 28px;      --ls-h2: -0.015em;
+  --fs-h3: 16px;      --lh-h3: 24px;      --ls-h3: -0.01em;
+  --fs-body: 14px;    --lh-body: 22px;
+  --fs-label: 13px;   --lh-label: 20px;
+  --fs-caption: 12px; --lh-caption: 18px;
+  --fs-code: 12.5px;  --lh-code: 18px;
+
+  /* 4px Spacing Scale */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-7: 28px; --space-8: 32px;
+
+  /* Geometry */
+  --nav-w: 240px;
+  --header-h: 58px;
+  --ctrl-sm: 30px;
+  --ctrl-md: 36px;
+  --ctrl-lg: 44px;
+  --radius-xs: 5px;
+  --radius-ctrl: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  /* Motion — Calm Architectural */
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-drawer: 280ms;
+  --dur-drawer-exit: 190ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Palette — Light (Verified WCAG AA) */
+  --ms-canvas: #F6F7F2;
+  --ms-surface: #FFFFFF;
+  --ms-elevated: #FFFFFF;
+  --ms-field: #FFFFFF;
+  --ms-subtle: #EAEFE4;
+  --ms-rail: #14332A;
+  --ms-rail-raised: #1B4136;
+  --ms-rail-active: #255245;
+  --ms-rail-ink: #EDF3EE;
+  --ms-rail-muted: #B6CCC2;
+  --ms-rail-accent: #CFE6A8;
+  --ms-rail-border: #23493E;
+
+  --ms-brand: #1F4B3E;
+  --ms-brand-hover: #295E4E;
+  --ms-brand-text: #1F4B3E;
+  --ms-brand-soft: #EDF4EE;
+  --ms-on-brand: #FFFFFF;
+  --ms-focus: #1F4B3E;
+  --ms-focus-ring: rgba(31, 75, 62, 0.16);
+  --ms-selection-bg: #CFE6A8;
+  --ms-selection-fg: #14332A;
+
+  --ms-ink: #162A23;
+  --ms-ink-secondary: #4A5C53;
+  --ms-placeholder: #6B7B73;
+  --ms-border: #D4DDD0;
+  --ms-border-strong: #B8C6B3;
+  --ms-divider: #E3EAE0;
+
+  --ms-success: #1D5E3F; --ms-success-bg: #EBF5EF; --ms-success-border: #C4E2D0;
+  --ms-warning: #8A530B; --ms-warning-bg: #FDF4E3; --ms-warning-border: #EED4A2;
+  --ms-danger:  #A82E26; --ms-danger-bg:  #FDECEC; --ms-danger-border:  #F3C2BE;
+  --ms-info:    #1E5649; --ms-info-bg:    #EAF3F0; --ms-info-border:    #C1DCD4;
+
+  --ms-backdrop: rgba(16, 32, 26, 0.44);
+  --shadow-sm: 0 1px 2px rgba(20, 51, 42, 0.05);
+  --shadow-card: 0 1px 3px rgba(20, 51, 42, 0.04), 0 6px 18px rgba(20, 51, 42, 0.03);
+  --shadow-lg: 0 12px 32px rgba(16, 36, 29, 0.12), 0 2px 6px rgba(16, 36, 29, 0.06);
+  --shadow-drawer: -12px 0 36px rgba(16, 36, 29, 0.14);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ms-canvas: #111615;
+  --ms-surface: #18201E;
+  --ms-elevated: #1F2926;
+  --ms-field: #131A18;
+  --ms-subtle: #222C29;
+  --ms-rail: #102821;
+  --ms-rail-raised: #17372E;
+  --ms-rail-active: #21493D;
+  --ms-rail-ink: #ECF2EE;
+  --ms-rail-muted: #A9C2B6;
+  --ms-rail-accent: #CFE6A8;
+  --ms-rail-border: #1D3D33;
+
+  --ms-brand: #CFE6A8;
+  --ms-brand-hover: #DCEDBD;
+  --ms-brand-text: #CFE6A8;
+  --ms-brand-soft: #1E3129;
+  --ms-on-brand: #102821;
+  --ms-focus: #CFE6A8;
+  --ms-focus-ring: rgba(207, 230, 168, 0.22);
+
+  --ms-ink: #ECF2EE;
+  --ms-ink-secondary: #9EAEA6;
+  --ms-placeholder: #7D8E86;
+  --ms-border: #2F3C38;
+  --ms-border-strong: #42544E;
+  --ms-divider: #26312E;
+
+  --ms-success: #86D4A7; --ms-success-bg: #192E23; --ms-success-border: #294E3B;
+  --ms-warning: #F0BE6E; --ms-warning-bg: #302617; --ms-warning-border: #534022;
+  --ms-danger:  #F59C95; --ms-danger-bg:  #351E1E; --ms-danger-border:  #5C3030;
+  --ms-info:    #8FD1BE; --ms-info-bg:    #192C28; --ms-info-border:    #2A4A43;
+
+  --ms-backdrop: rgba(6, 12, 10, 0.65);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.24);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --shadow-drawer: -14px 0 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Shell Architecture ---------- */
+.v1-shell {
+  display: flex;
+  min-height: 100dvh;
+  width: 100%;
+  overflow-x: clip;
+}
+.v1-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  width: var(--nav-w);
+  background: var(--ms-rail);
+  color: var(--ms-rail-ink);
+  border-right: 1px solid var(--ms-rail-border);
+  display: flex;
+  flex-direction: column;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.v1-shell.is-collapsed .v1-sidebar { transform: translateX(-100%); }
+.v1-shell.is-collapsed .v1-main-wrap { margin-left: 0; }
+
+.v1-brand-row {
+  height: var(--header-h);
+  padding: 0 14px 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--ms-rail-border);
+  flex: none;
+}
+.v1-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--ms-rail-ink);
+}
+.v1-brand-mark { width: 28px; height: 28px; color: var(--ms-rail-accent); display: grid; place-items: center; }
+.v1-rail-btn {
+  width: 30px; height: 30px; border-radius: var(--radius-ctrl);
+  display: grid; place-items: center; color: var(--ms-rail-muted);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.v1-rail-btn:hover { background: var(--ms-rail-raised); color: var(--ms-rail-ink); }
+
+.v1-mode-switch {
+  margin: 14px 14px 8px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+.v1-mode-btn {
+  height: 32px;
+  border-radius: 7px;
+  font-size: var(--fs-label);
+  font-weight: 500;
+  color: var(--ms-rail-muted);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.v1-mode-btn.is-active {
+  background: var(--ms-rail-accent);
+  color: #102821;
+  font-weight: 600;
+}
+
+.v1-nav-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.v1-nav-group-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ms-rail-muted);
+}
+.v1-nav-group-btn .ms-ico { transition: transform var(--dur-fast) var(--ease-out); }
+.v1-nav-group-btn[aria-expanded="false"] .ms-ico { transform: rotate(-90deg); }
+.v1-nav-group-btn.has-active { color: var(--ms-rail-accent); }
+.v1-nav-sublabel {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  color: rgba(182, 204, 194, 0.72);
+}
+.v1-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-ctrl);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--ms-rail-muted);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.v1-nav-item:hover { background: var(--ms-rail-raised); color: var(--ms-rail-ink); }
+.v1-nav-item.is-active {
+  background: var(--ms-rail-active);
+  color: var(--ms-rail-accent);
+  font-weight: 500;
+}
+
+.v1-sidebar-foot {
+  padding: 12px;
+  border-top: 1px solid var(--ms-rail-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.v1-edition-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.v1-edition-link {
+  text-align: center;
+  padding: 5px 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ms-rail-muted);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.v1-edition-link:hover { color: var(--ms-rail-ink); }
+.v1-edition-link.is-current { background: var(--ms-rail-active); color: var(--ms-rail-accent); font-weight: 600; }
+
+/* ---------- Topbar & Main Content ---------- */
+.v1-main-wrap {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--nav-w);
+  display: flex;
+  flex-direction: column;
+  transition: margin-left var(--dur-base) var(--ease-out);
+}
+.v1-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--header-h);
+  padding: 0 28px;
+  background: color-mix(in srgb, var(--ms-canvas) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--ms-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.v1-topbar-left, .v1-topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.v1-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-label);
+  color: var(--ms-ink-secondary);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v1-crumb strong { color: var(--ms-ink); font-weight: 500; }
+.v1-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ms-subtle);
+  color: var(--ms-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v1-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-surface);
+  max-width: 180px;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.v1-account-btn:hover { border-color: var(--ms-border-strong); background: var(--ms-subtle); }
+.v1-avatar {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--ms-brand); color: var(--ms-on-brand);
+  display: grid; place-items: center; font-size: 12px; font-weight: 600; flex: none;
+}
+.v1-account-name { font-size: var(--fs-label); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.v1-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: var(--space-7);
+}
+.ms-page { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.ms-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--ms-divider);
+}
+.ms-page-desc { margin-top: 6px; max-width: 760px; font-size: var(--fs-body); color: var(--ms-ink-secondary); }
+
+/* ---------- Tabs & Toolbar ---------- */
+.v1-tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  border-bottom: 1px solid var(--ms-divider);
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.v1-tab {
+  position: relative;
+  padding: 10px 0 12px;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ms-ink-secondary);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.v1-tab:hover { color: var(--ms-ink); }
+.v1-tab.is-active { color: var(--ms-brand-text); font-weight: 600; }
+.v1-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 2px;
+  background: var(--ms-brand);
+  border-radius: 2px 2px 0 0;
+}
+.v1-tab-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ms-subtle);
+  color: var(--ms-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.v1-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.v1-toolbar .ms-input-wrap { flex: 1 1 260px; max-width: 380px; }
+
+/* ---------- Readiness Callout Banner ---------- */
+.v1-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: var(--ms-warning-bg);
+  border: 1px solid var(--ms-warning-border);
+  color: var(--ms-warning);
+}
+.v1-callout-left { display: flex; align-items: center; gap: 10px; font-size: var(--fs-label); font-weight: 500; }
+
+/* ---------- Porcelain Data Table ---------- */
+.v1-table-card {
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-divider);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.v1-table-scroll { width: 100%; overflow-x: auto; }
+.v1-table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.v1-table th {
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--ms-ink-secondary);
+  background: var(--ms-canvas);
+  border-bottom: 1px solid var(--ms-divider);
+  white-space: nowrap;
+}
+.v1-table td {
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--ms-divider);
+  vertical-align: top;
+  background: var(--ms-surface);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.v1-table tbody tr:last-child td { border-bottom: 0; }
+.v1-table tbody tr:hover td { background: color-mix(in srgb, var(--ms-subtle) 55%, var(--ms-surface)); }
+.v1-table th.col-fixed, .v1-table td.col-fixed {
+  position: sticky;
+  right: 0;
+  z-index: 5;
+  box-shadow: -6px 0 12px -6px rgba(16, 40, 32, 0.1);
+}
+.v1-table th.col-fixed { background: var(--ms-canvas); }
+.v1-cell-primary { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.v1-cell-link {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ms-ink);
+  text-align: left;
+  width: fit-content;
+}
+.v1-cell-link:hover { color: var(--ms-brand-text); text-decoration: underline; text-underline-offset: 3px; }
+.v1-cell-sub { font-size: var(--fs-caption); color: var(--ms-ink-secondary); overflow-wrap: anywhere; }
+.v1-table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-top: 1px solid var(--ms-divider);
+  background: var(--ms-canvas);
+  font-size: var(--fs-caption);
+  color: var(--ms-ink-secondary);
+}
+.v1-actions-cell { display: inline-flex; align-items: center; gap: 10px; }
+
+/* ---------- Workspace & Usage Cards ---------- */
+.v1-card-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.v1-card-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.v1-card {
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-divider);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.v1-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.v1-card-icon {
+  width: 40px; height: 40px; border-radius: 10px;
+  background: var(--ms-brand-soft); color: var(--ms-brand-text);
+  display: grid; place-items: center; flex: none;
+}
+.v1-kpi-card {
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-divider);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v1-progress-track {
+  width: 100%; height: 8px; border-radius: 999px;
+  background: var(--ms-subtle); overflow: hidden;
+}
+.v1-progress-fill { height: 100%; border-radius: 999px; background: var(--ms-brand); transition: width var(--dur-base) var(--ease-out); }
+.v1-model-pills { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.v1-model-pill {
+  padding: 12px 14px; border-radius: var(--radius-md);
+  border: 1px solid var(--ms-divider); background: var(--ms-canvas);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+
+/* ---------- Chart ---------- */
+.v1-bar-chart { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; align-items: end; height: 168px; padding-top: 20px; }
+.v1-bar-col { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 100%; justify-content: flex-end; }
+.v1-bar-val { font-size: 11px; color: var(--ms-ink-secondary); font-variant-numeric: tabular-nums; }
+.v1-bar-fill { width: 100%; max-width: 36px; border-radius: 6px 6px 2px 2px; background: var(--ms-brand); transition: height var(--dur-base) var(--ease-out); }
+
+/* ---------- Mobile Drawer & Responsive ---------- */
+.v1-mobile-only { display: none !important; }
+.v1-nav-backdrop { display: none; }
+
+@media (max-width: 1000px) {
+  .v1-sidebar { transform: translateX(-100%); box-shadow: var(--shadow-lg); }
+  .v1-main-wrap { margin-left: 0; }
+  .v1-mobile-only { display: inline-flex !important; }
+  .v1-desktop-only { display: none !important; }
+  body.nav-open .v1-sidebar { transform: translateX(0); }
+  body.nav-open .v1-nav-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 35;
+    background: var(--ms-backdrop); backdrop-filter: blur(2px);
+  }
+  .v1-card-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .v1-topbar { padding: 0 12px; gap: 8px; }
+  .v1-main { padding: 16px; }
+  .ms-h1 { font-size: 24px; line-height: 32px; }
+  .v1-card-grid-2, .v1-card-grid-4 { grid-template-columns: 1fr; }
+  .v1-scope-pill, .v1-crumb > span:not(:last-child) { display: none; }
+  .v1-account-name { display: none; }
+  .v1-account-btn { padding: 0 5px; }
+  .v1-toolbar .ms-input-wrap, .v1-toolbar .ms-select { flex: 1 1 100%; max-width: 100%; width: 100%; }
+}
+
+  </style>
+</head>
+<body>
+  <div class="v1-nav-backdrop" onclick="toggleMobileNav(false)" aria-hidden="true"></div>
+  <div class="v1-shell" id="v1-shell">
+    <aside class="v1-sidebar" id="v1-sidebar" aria-label="Sidebar"></aside>
+    <div class="v1-main-wrap">
+      <header class="v1-topbar" id="v1-topbar"></header>
+      <main class="v1-main" id="v1-main"></main>
+    </div>
+  </div>
+
+  <dialog class="ms-drawer" id="ms-drawer" aria-modal="true"></dialog>
+  <dialog class="ms-modal" id="ms-confirm" aria-modal="true" aria-labelledby="ms-confirm-title"></dialog>
+  <dialog class="ms-cmd-modal" id="ms-cmd-modal" aria-modal="true"></dialog>
+  <div class="ms-toast" id="ms-toast" role="status" aria-live="polite"></div>
+
+  <script>
+/* ==========================================================================
+   Mothership Design System Prototypes — Shared Domain Data & Bilingual i18n
+   ========================================================================== */
+
+const I18N = {
+  'zh-CN': {
+    // Shell & Nav
+    modeWork: '工作',
+    modeAdmin: '管理',
+    groupWork: '个人空间',
+    groupUsers: '平台账号',
+    groupOrgAccess: '组织与访问',
+    groupResources: '资源管理',
+    groupRuntime: '运行资源',
+    groupSystem: '设计系统',
+    navWork: '我的工作台',
+    navUsage: '我的用量',
+    navUsers: '用户管理',
+    navOrgs: '组织管理',
+    navMembers: '成员工作台',
+    navModels: '模型网关',
+    navSkills: 'Skill',
+    navMcp: 'MCP',
+    navAgents: '定制 Agent',
+    navSpec: '设计规范',
+    scopePlatform: '平台范围 · 全部组织',
+    scopePersonal: '本人范围',
+    scopeOrgPrefix: '当前组织',
+    collapseSidebar: '收起侧边栏',
+    expandSidebar: '展开侧边栏',
+    openNav: '打开导航',
+    closeNav: '关闭导航',
+    switchLang: '切换语言',
+    themeLight: '浅色',
+    themeDark: '深色',
+    toggleTheme: '切换外观主题',
+    accountMenu: '账号菜单',
+    signedInAccounts: '已登录账号',
+    addAccount: '添加账号',
+    accountSettings: '设置',
+    editName: '修改姓名',
+    editPassword: '修改密码',
+    signOutCurrent: '退出当前账号',
+    signOutAll: '退出全部账号',
+    signOutConfirmTitle: '确认退出当前账号？',
+    signOutConfirmDesc: '退出后将返回登录页，本浏览器中保留的其他已登录账号不受影响。',
+    switchEditionLabel: '方案对照',
+    editionV1: 'V1 森林研石',
+    editionV2: 'V2 精密仪表',
+    editionV3: 'V3 母舰中枢',
+    backToHub: '方案总览',
+    quickSearch: '快速搜索页面或资源…',
+    commandPaletteTitle: '快速跳转与搜索',
+    commandPlaceholder: '输入模型名、Skill、MCP 或页面名称…',
+    noCommandMatch: '未找到匹配的页面或资源',
+
+    // Page Titles & Descriptions
+    titleModels: '模型网关',
+    descModels: '统一接入企业模型、核验连接状态、配置组织与个人授权，并追踪平台用量与预算。',
+    titleSkills: 'Skill',
+    descSkills: '上传并审阅团队知识技能包，管理不可变发布版本与组织访问范围。',
+    titleMcp: 'MCP',
+    descMcp: '登记 HTTP 与 stdio 企业工具服务，检查实时工具快照与受管会话状态。',
+    titleAgents: '定制 Agent',
+    descAgents: '组合系统指令、固定版本 Skill、MCP 与知识库，构建团队专用智能体。',
+    titleWork: '我的工作台',
+    descWork: '进入专属云端 DSH 工作台或连接本机启动器，查看当前已生效的企业模型配额。',
+    titleUsage: '我的用量',
+    descUsage: '查看个人模型费用预算、近 7 日消耗趋势以及逐笔模型调用明细。',
+    titleUsers: '用户管理',
+    descUsers: '管理平台全部注册账号、系统角色与注册邀请；独立于当前组织选择。',
+    titleOrgs: '组织管理',
+    descOrgs: '维护企业组织结构、启停状态以及各组织的成员与工作台规模。',
+    titleMembers: '成员工作台',
+    descMembers: '按成员分配和调整云端计算规格，独立诊断计算实例与 DSH 服务就绪状态。',
+    titleSpec: '设计系统规范',
+    descSpec: '实时核验当前方案的字体排版层级、语义配色与 WCAG 对比度、间距几何、图标、动效与组件交互状态。',
+
+    // Model Gateway Tabs & Columns
+    tabModels: '模型',
+    tabQuotas: '个人配额',
+    tabExtensions: '扩展预算',
+    tabUsage: '用量记录',
+    connectModel: '接入模型',
+    uploadSkill: '上传 Skill',
+    registerMcp: '接入 MCP',
+    createAgent: '新建 Agent',
+    connectLocalDsh: '接入本地 DSH',
+    inviteUser: '邀请成员',
+    createOrg: '新建组织',
+    searchModels: '搜索模型名称、别名或模型 ID…',
+    searchSkills: '搜索 Skill 名称或标识…',
+    searchMcp: '搜索 MCP 服务或工具…',
+    searchAgents: '搜索 Agent 名称或依赖…',
+    searchUsers: '搜索姓名或邮箱…',
+    searchOrgs: '搜索组织名称…',
+    filterAllStatus: '全部状态',
+    filterEnabled: '已启用',
+    filterPendingEnable: '已验证 · 待启用',
+    filterFailed: '验证失败',
+    filterAllProtocol: '全部协议',
+    filterAllTransport: '全部传输类型',
+
+    // Status & Readiness
+    statusEnabled: '已启用',
+    statusDisabled: '未启用',
+    statusFailed: '验证失败',
+    statusVerified: '验证通过',
+    statusNotVerified: '未通过验证',
+    statusRunning: '运行中',
+    statusStopped: '已停止',
+    statusDegraded: '连接异常',
+    statusPublished: '已发布',
+    statusDraft: '草稿待发布',
+    statusOrgDisabled: '已停用',
+    statusOnline: '本机在线',
+    availabilityTitle: '工作台可用性诊断',
+    availReady: '工作台可用',
+    availReadyDesc: '模型已通过连接验证、完成授权且已启用，获授权的工作台可直接选用。',
+    availNeedEnable: '不可供工作台使用 · 尚未启用',
+    availNeedEnableDesc: '连接验证已通过且已配置授权，但尚未启用生效版本。启用后获授权的工作台立即可见。',
+    availNeedGrant: '不可供工作台使用 · 尚未授权',
+    availNeedGrantDesc: '模型已启用，但未授予任何组织、用户或扩展访问权限。',
+    availFailed: '不可供工作台使用 · 连接验证失败',
+    availFailedDesc: '上游连接检查未通过，请检查凭据或网关地址后重新测试验证。',
+    stepVerify: '连接验证',
+    stepGrant: '授权范围',
+    stepActivate: '启用生效',
+    stepDone: '已完成',
+    stepPending: '待操作',
+    stepError: '失败',
+    activeVersion: '生效版本',
+    candidateVersion: '候选版本',
+    noneYet: '暂无',
+    lastTest: '最近测试',
+    accessScope: '授权范围',
+    actions: '操作',
+    colModel: '模型',
+    colProtocolModel: '协议 / 模型',
+    colVersionStatus: '版本与状态',
+    colNameKey: '名称与标识',
+    colCurrentVersion: '当前版本',
+    colFiles: '制品文件',
+    colTransport: '传输协议',
+    colTools: '工具数',
+    colRuntime: '运行状态',
+    colDependencies: '固定依赖',
+    colOrg: '组织',
+    colMembersCount: '成员数',
+    colWorkspacesCount: '工作台',
+    colStatus: '状态',
+    colUser: '用户',
+    colSystemRole: '平台角色',
+    colOrgsJoined: '所属组织',
+    colInviteType: '邀请类型',
+    colTargetOrg: '目标组织',
+    colInviter: '邀请人',
+    colCompute: '计算实例',
+    colDshReady: 'DSH 状态',
+    colSpec: '配置规格',
+
+    // Actions
+    actView: '查看',
+    actEdit: '编辑',
+    actTest: '测试连接',
+    actGrant: '授权',
+    actEnable: '启用模型',
+    actDisable: '停用',
+    actRestore: '恢复',
+    actDelete: '删除',
+    actMore: '更多',
+    actCancel: '取消',
+    actClose: '关闭',
+    actSave: '保存',
+    actSaveGrant: '保存授权',
+    actConfirmGrant: '确认调整授权',
+    actSaving: '保存中…',
+    actTesting: '测试中…',
+    actOpenDsh: '打开 DSH 工作台',
+    actOpenLocal: '在本机打开',
+    actOpenRelay: '中转打开',
+    actUpdateRestart: '更新并重启',
+    actViewUsage: '查看我的用量',
+    actConfigure: '调整配置',
+    actResetFilter: '重置筛选',
+
+    // Grant Drawer
+    grantTitle: '管理授权',
+    grantCurrent: '当前授权范围',
+    grantModelNotEnabledHint: '提示：该模型当前未启用，单独保存授权不会使其出现在工作台，保存后还需执行「启用模型」。',
+    grantModelEnabledHint: '该模型已启用，保存授权变更后对目标成员立即生效。',
+    grantOrgSection: '组织授权范围',
+    grantModeNone: '不授权组织',
+    grantModeNoneDesc: '不通过组织维度授予访问权限，仅个人或扩展授权有效。',
+    grantModeAll: '全部启用组织',
+    grantModeAllDesc: '覆盖当前及后续新增或恢复启用的全部组织。',
+    grantModeSome: '指定组织',
+    grantModeSomeDesc: '精确勾选可访问该资源的企业组织。',
+    grantSearchOrg: '搜索组织名称…',
+    grantSelectOrgRequired: '选择「指定组织」时，请至少勾选一个组织。',
+    grantUsersSection: '指定用户授权',
+    grantUsersHint: '个人授权独立于组织授权，成员跨组织工作时依然有效。',
+    grantExtSection: '指定控制台扩展',
+    grantExtHint: '仅展示已通过清单声明模型访问能力的受信任扩展。',
+    grantDiffTitle: '本次变更预览',
+    grantNoChanges: '尚未修改授权范围',
+    grantHasChanges: '有未保存的授权变更',
+    grantTagAuthorized: '已授权',
+    grantTagAdded: '新增',
+    grantTagRevoked: '待撤销',
+    grantNarrowTitle: '确认收窄授权范围？',
+    grantNarrowDesc: '以下受众将失去该资源的访问权限，正在使用该资源的成员或 Agent 可能受影响：',
+    grantDepWarnTitle: '依赖授权校验提醒',
+    grantDepWarnDesc: '检测到该定制 Agent 依赖的资源「企业知识库」仅授权给「产品研发中心」，其他组织成员调用时将无法读取知识库。',
+    unsavedTitle: '放弃未保存的修改？',
+    unsavedDesc: '关闭后，本次尚未保存的表单或授权调整将会丢失。',
+    unsavedStay: '继续编辑',
+    unsavedLeave: '放弃修改',
+
+    // Enable / Disable / Connect Modals & Drawers
+    enableConfirmTitle: '启用模型版本',
+    enableConfirmDesc: '启用已验证的候选版本 v{{v}} 后，获授权的工作台和定制 Agent 即可开始调用此模型。',
+    enableConfirmNoGrantNote: '注意：当前尚未配置授权范围，启用后请继续配置组织或个人授权。',
+    disableConfirmTitle: '停用资源',
+    disableConfirmDesc: '停用后，已授权的工作台和 Agent 将无法继续调用该资源。历史用量与审计记录会完整保留。',
+    testSuccessToast: '{{name}} 连接测试通过（延迟 {{ms}}ms）',
+    enableSuccessToast: '{{name}} 已启用 v{{v}}，工作台立即可见',
+    disableSuccessToast: '{{name}} 已停用',
+    grantSavedToast: '{{name}} 授权已保存',
+    grantSavedNeedEnableToast: '{{name}} 授权已保存（模型仍未启用，启用后工作台才可见）',
+    connectDrawerTitle: '接入企业模型',
+    connectModelName: '模型展示名称',
+    connectModelAlias: '网关标识 (Alias)',
+    connectProtocol: '上游协议',
+    connectUpstreamId: '上游模型 ID',
+    connectBaseUrl: '接口地址 (Base URL)',
+    connectSuccessToast: '已接入模型「{{name}}」并完成连接验证（待启用）',
+
+    // Scope Labels
+    scopeAllOrgs: '全部组织',
+    scopeNOrgs: '{{n}} 个组织',
+    scopeNUsers: '指定 {{n}} 位用户',
+    scopeNExts: '{{n}} 个扩展',
+    scopeNone: '未授权',
+    bannerNeedEnable: '有 {{n}} 个已验证且已授权的模型尚未启用（如「{{name}}」），因此工作台暂时无法看到它们。',
+    bannerQuickEnable: '立即检查并启用',
+
+    // Detail Drawer
+    detailOverview: '状态与配置',
+    detailVersions: '版本与制品',
+    detailHistory: '操作记录',
+    detailTools: '工具 Schema',
+    detailRequestId: '追踪编号 Request ID',
+    detailErrorCode: '业务错误码',
+
+    // Workspace & Usage
+    cloudWorkspace: '云端工作台',
+    localWorkspace: '本地原生工作台',
+    wsRunningSpec: '4 vCPU · 16 GB 内存 · 50 GB 持久卷',
+    wsPoolName: '内置工作台池 · cn-east-01',
+    wsRuntimeVer: '运行包 v2.8.4（可更新至 v2.9.0）',
+    wsLocalDevice: 'MacBook Pro (M4 Pro) · 本地启动器 v1.4.2',
+    wsLocalDesc: '直连模式下项目文件与终端留在本地，企业模型、Skill 与 MCP 通过一次性许可经由控制层网关访问。',
+    wsQuotaTitle: '个人模型配额与可用模型',
+    wsMonthlyBudget: '本月已用额度',
+    wsRemaining: '剩余可用',
+    wsAvailableModels: '当前工作台可见模型',
+    wsUnavailableNote: '未启用或未授权的模型不会出现在工作台模型选择器中。',
+    usageTotalSpend: '本月累计费用',
+    usageTotalCalls: '总调用次数',
+    usageTotalTokens: '总 Token 消耗',
+    usageActiveAgents: '活跃 Agent',
+    usageTrendTitle: '近 7 日费用趋势 (CNY)',
+    usageByModel: '按模型分布',
+    usageLogTitle: '调用明细',
+
+    // Users & Invitations
+    tabRegisteredUsers: '已注册用户',
+    tabInvitations: '邀请记录',
+    inviteTypeRegister: '注册账户',
+    inviteTypeJoin: '加入组织',
+    inviteTypeBoth: '注册并加入',
+    rolePlatformAdmin: '系统管理员',
+    roleOrgAdmin: '组织管理员',
+    roleMember: '普通成员',
+
+    // Totals & Empty
+    totalRecords: '共 {{n}} 条记录',
+    emptyTitle: '没有匹配的结果',
+    emptyDesc: '请调整搜索关键词或清空状态筛选后重试。',
+
+    // Design System Spec Page
+    specTypography: '字体与排版层级 (Typography)',
+    specFontFamily: '字体栈定义',
+    specTypeScale: '文字层级矩阵（实时读取渲染值）',
+    specColors: '语义色彩与 WCAG AA 对比度',
+    specSpacing: '4px 间距与几何圆角系统',
+    specIcons: '图标体系（24×24 网格与光学尺寸）',
+    specMotion: '动效编排与缓动曲线实验室',
+    specComponents: '基础组件全状态画廊',
+    specReducedMotionNote: '所有动效严格遵循 prefers-reduced-motion，开启系统减少动画时自动降级为瞬时切换。',
+  },
+
+  'en-US': {
+    modeWork: 'Work',
+    modeAdmin: 'Admin',
+    groupWork: 'Workspace',
+    groupUsers: 'Accounts',
+    groupOrgAccess: 'Org & Access',
+    groupResources: 'Resources',
+    groupRuntime: 'Runtime',
+    groupSystem: 'Design System',
+    navWork: 'My Workspace',
+    navUsage: 'My Usage',
+    navUsers: 'Users',
+    navOrgs: 'Organizations',
+    navMembers: 'Member Workspaces',
+    navModels: 'Model Gateway',
+    navSkills: 'Skills',
+    navMcp: 'MCP',
+    navAgents: 'Custom Agents',
+    navSpec: 'Design System',
+    scopePlatform: 'Platform · All Organizations',
+    scopePersonal: 'Personal Scope',
+    scopeOrgPrefix: 'Organization',
+    collapseSidebar: 'Collapse sidebar',
+    expandSidebar: 'Expand sidebar',
+    openNav: 'Open navigation',
+    closeNav: 'Close navigation',
+    switchLang: 'Switch language',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    toggleTheme: 'Toggle color theme',
+    accountMenu: 'Account menu',
+    signedInAccounts: 'Signed-in accounts',
+    addAccount: 'Add account',
+    accountSettings: 'Settings',
+    editName: 'Change name',
+    editPassword: 'Change password',
+    signOutCurrent: 'Sign out current account',
+    signOutAll: 'Sign out all accounts',
+    signOutConfirmTitle: 'Sign out of current account?',
+    signOutConfirmDesc: 'You will return to the sign-in screen. Other signed-in accounts in this browser remain active.',
+    switchEditionLabel: 'Compare Editions',
+    editionV1: 'V1 Botanical Slate',
+    editionV2: 'V2 Swiss Instrument',
+    editionV3: 'V3 Orbital Command',
+    backToHub: 'All Editions',
+    quickSearch: 'Quick search pages or resources…',
+    commandPaletteTitle: 'Quick Jump & Search',
+    commandPlaceholder: 'Type a model, skill, MCP, or page name…',
+    noCommandMatch: 'No matching page or resource found',
+
+    titleModels: 'Model Gateway',
+    descModels: 'Connect enterprise models, verify upstream connectivity, manage org & user access, and track platform usage.',
+    titleSkills: 'Skills',
+    descSkills: 'Upload and review team skill packages, manage immutable releases, and control organization access.',
+    titleMcp: 'MCP',
+    descMcp: 'Register HTTP and stdio enterprise tool services, inspect tool snapshots, and monitor managed runtime sessions.',
+    titleAgents: 'Custom Agents',
+    descAgents: 'Combine instructions with pinned Skills, MCP tools, and knowledge bases for dedicated team agents.',
+    titleWork: 'My Workspace',
+    descWork: 'Launch your dedicated cloud DSH workspace or local launcher, and review active enterprise model quotas.',
+    titleUsage: 'My Usage',
+    descUsage: 'Monitor personal model budget utilization, 7-day spend trend, and per-request invocation logs.',
+    titleUsers: 'Users',
+    descUsers: 'Manage all platform accounts, system roles, and pending invitations across all organizations.',
+    titleOrgs: 'Organizations',
+    descOrgs: 'Manage enterprise organizations, active states, membership counts, and workspace allocations.',
+    titleMembers: 'Member Workspaces',
+    descMembers: 'Allocate compute resources for members and independently diagnose compute instances vs. DSH readiness.',
+    titleSpec: 'Design System Spec',
+    descSpec: 'Inspect live computed typography tokens, WCAG AA color contrast, 4px spacing & geometry, iconography, motion curves, and component states.',
+
+    tabModels: 'Models',
+    tabQuotas: 'Personal Quotas',
+    tabExtensions: 'Extension Budgets',
+    tabUsage: 'Usage Logs',
+    connectModel: 'Connect Model',
+    uploadSkill: 'Upload Skill',
+    registerMcp: 'Register MCP',
+    createAgent: 'Create Agent',
+    connectLocalDsh: 'Connect Local DSH',
+    inviteUser: 'Invite Member',
+    createOrg: 'New Organization',
+    searchModels: 'Search model name, alias, or ID…',
+    searchSkills: 'Search skill name or key…',
+    searchMcp: 'Search MCP service or tools…',
+    searchAgents: 'Search agent name or dependencies…',
+    searchUsers: 'Search name or email…',
+    searchOrgs: 'Search organization name…',
+    filterAllStatus: 'All Statuses',
+    filterEnabled: 'Enabled',
+    filterPendingEnable: 'Verified · Pending Enable',
+    filterFailed: 'Verification Failed',
+    filterAllProtocol: 'All Protocols',
+    filterAllTransport: 'All Transports',
+
+    statusEnabled: 'Enabled',
+    statusDisabled: 'Disabled',
+    statusFailed: 'Failed',
+    statusVerified: 'Verified',
+    statusNotVerified: 'Unverified',
+    statusRunning: 'Running',
+    statusStopped: 'Stopped',
+    statusDegraded: 'Degraded',
+    statusPublished: 'Published',
+    statusDraft: 'Draft',
+    statusOrgDisabled: 'Disabled',
+    statusOnline: 'Online',
+    availabilityTitle: 'Workspace Availability',
+    availReady: 'Available in Workspaces',
+    availReadyDesc: 'Connection verified, access granted, and version enabled. Authorized workspaces can select this model immediately.',
+    availNeedEnable: 'Unavailable · Pending Activation',
+    availNeedEnableDesc: 'Verification passed and access is granted, but no serving version is enabled yet. Enable it to expose it to workspaces.',
+    availNeedGrant: 'Unavailable · No Access Granted',
+    availNeedGrantDesc: 'The model is enabled, but no organization, user, or extension has been granted access.',
+    availFailed: 'Unavailable · Verification Failed',
+    availFailedDesc: 'Upstream connectivity check failed. Inspect credentials or endpoint URL and re-test.',
+    stepVerify: 'Connectivity',
+    stepGrant: 'Access Scope',
+    stepActivate: 'Activation',
+    stepDone: 'Done',
+    stepPending: 'Action needed',
+    stepError: 'Failed',
+    activeVersion: 'Active Version',
+    candidateVersion: 'Candidate',
+    noneYet: 'None',
+    lastTest: 'Last Test',
+    accessScope: 'Access Scope',
+    actions: 'Actions',
+    colModel: 'Model',
+    colProtocolModel: 'Protocol / Model',
+    colVersionStatus: 'Version & Status',
+    colNameKey: 'Name & Key',
+    colCurrentVersion: 'Version',
+    colFiles: 'Artifacts',
+    colTransport: 'Transport',
+    colTools: 'Tools',
+    colRuntime: 'Runtime',
+    colDependencies: 'Pinned Dependencies',
+    colOrg: 'Organization',
+    colMembersCount: 'Members',
+    colWorkspacesCount: 'Workspaces',
+    colStatus: 'Status',
+    colUser: 'User',
+    colSystemRole: 'Platform Role',
+    colOrgsJoined: 'Organizations',
+    colInviteType: 'Invitation Type',
+    colTargetOrg: 'Target Organization',
+    colInviter: 'Invited By',
+    colCompute: 'Compute Instance',
+    colDshReady: 'DSH Readiness',
+    colSpec: 'Resource Spec',
+
+    actView: 'View',
+    actEdit: 'Edit',
+    actTest: 'Test',
+    actGrant: 'Access',
+    actEnable: 'Enable Model',
+    actDisable: 'Disable',
+    actRestore: 'Restore',
+    actDelete: 'Delete',
+    actMore: 'More',
+    actCancel: 'Cancel',
+    actClose: 'Close',
+    actSave: 'Save',
+    actSaveGrant: 'Save Access',
+    actConfirmGrant: 'Confirm Changes',
+    actSaving: 'Saving…',
+    actTesting: 'Testing…',
+    actOpenDsh: 'Open DSH Workspace',
+    actOpenLocal: 'Open Locally',
+    actOpenRelay: 'Open via Relay',
+    actUpdateRestart: 'Update & Restart',
+    actViewUsage: 'View My Usage',
+    actConfigure: 'Configure',
+    actResetFilter: 'Reset filters',
+
+    grantTitle: 'Manage Access',
+    grantCurrent: 'Current Access Scope',
+    grantModelNotEnabledHint: 'Note: This model is not enabled yet. Saving access alone will not expose it in workspaces until you enable it.',
+    grantModelEnabledHint: 'This model is active. Saved access changes take effect immediately.',
+    grantOrgSection: 'Organization Access',
+    grantModeNone: 'No organizations',
+    grantModeNoneDesc: 'Do not grant access via organizations. Individual user or extension grants still apply.',
+    grantModeAll: 'All enabled organizations',
+    grantModeAllDesc: 'Includes all currently enabled organizations and any enabled in the future.',
+    grantModeSome: 'Selected organizations',
+    grantModeSomeDesc: 'Explicitly select which enterprise organizations can use this resource.',
+    grantSearchOrg: 'Search organizations…',
+    grantSelectOrgRequired: 'Select at least one organization for this mode.',
+    grantUsersSection: 'Individual Users',
+    grantUsersHint: 'User grants apply independently of organization scope and persist across org switches.',
+    grantExtSection: 'Console Extensions',
+    grantExtHint: 'Only trusted extensions declaring model access in their manifest are shown.',
+    grantDiffTitle: 'Change Preview',
+    grantNoChanges: 'No unsaved changes',
+    grantHasChanges: 'Unsaved access changes',
+    grantTagAuthorized: 'Granted',
+    grantTagAdded: 'Added',
+    grantTagRevoked: 'Revoking',
+    grantNarrowTitle: 'Confirm narrowed access?',
+    grantNarrowDesc: 'The following audiences will lose access to this resource, which may impact active workspaces or agents:',
+    grantDepWarnTitle: 'Dependency Authorization Warning',
+    grantDepWarnDesc: 'Pinned dependency "Enterprise Knowledge" is only authorized for "Product R&D". Members in other orgs will not have retrieval access.',
+    unsavedTitle: 'Discard unsaved changes?',
+    unsavedDesc: 'Closing now will discard your unsaved edits in this drawer.',
+    unsavedStay: 'Keep editing',
+    unsavedLeave: 'Discard',
+
+    enableConfirmTitle: 'Enable Model Version',
+    enableConfirmDesc: 'Enabling verified candidate v{{v}} immediately exposes this model to authorized workspaces and custom agents.',
+    enableConfirmNoGrantNote: 'Note: No access scope is granted yet. Configure access after enabling.',
+    disableConfirmTitle: 'Disable Resource',
+    disableConfirmDesc: 'Authorized workspaces and agents will stop calling this resource. Historical usage and audit logs are preserved.',
+    testSuccessToast: '{{name}} connectivity verified ({{ms}}ms)',
+    enableSuccessToast: '{{name}} v{{v}} enabled and live in workspaces',
+    disableSuccessToast: '{{name}} disabled',
+    grantSavedToast: 'Access saved for {{name}}',
+    grantSavedNeedEnableToast: 'Access saved for {{name}} (still disabled — enable to expose in workspaces)',
+    connectDrawerTitle: 'Connect Enterprise Model',
+    connectModelName: 'Display Name',
+    connectModelAlias: 'Gateway Alias',
+    connectProtocol: 'Protocol',
+    connectUpstreamId: 'Upstream Model ID',
+    connectBaseUrl: 'Base URL',
+    connectSuccessToast: 'Connected "{{name}}" and verified upstream (pending activation)',
+
+    scopeAllOrgs: 'All orgs',
+    scopeNOrgs: '{{n}} orgs',
+    scopeNUsers: '{{n}} users',
+    scopeNExts: '{{n}} extensions',
+    scopeNone: 'Unassigned',
+    bannerNeedEnable: '{{n}} verified & authorized model (e.g. "{{name}}") is still disabled and hidden from workspaces.',
+    bannerQuickEnable: 'Inspect & Enable',
+
+    detailOverview: 'Status & Config',
+    detailVersions: 'Versions & Artifacts',
+    detailHistory: 'Activity Log',
+    detailTools: 'Tool Schemas',
+    detailRequestId: 'Request ID',
+    detailErrorCode: 'Error Code',
+
+    cloudWorkspace: 'Cloud Workspace',
+    localWorkspace: 'Local Native Workspace',
+    wsRunningSpec: '4 vCPU · 16 GB RAM · 50 GB Volume',
+    wsPoolName: 'Built-in Workspace Pool · cn-east-01',
+    wsRuntimeVer: 'Runtime v2.8.4 (v2.9.0 available)',
+    wsLocalDevice: 'MacBook Pro (M4 Pro) · Launcher v1.4.2',
+    wsLocalDesc: 'Direct local mode keeps project files and terminal on your machine while routing enterprise models, Skills, and MCP via control plane gateway.',
+    wsQuotaTitle: 'Personal Model Quota & Active Models',
+    wsMonthlyBudget: 'Monthly Spend',
+    wsRemaining: 'Remaining',
+    wsAvailableModels: 'Models Visible in Your Workspace',
+    wsUnavailableNote: 'Disabled or unauthorized models are hidden from the workspace model picker.',
+    usageTotalSpend: 'Monthly Spend',
+    usageTotalCalls: 'Total Requests',
+    usageTotalTokens: 'Total Tokens',
+    usageActiveAgents: 'Active Agents',
+    usageTrendTitle: '7-Day Spend Trend (CNY)',
+    usageByModel: 'Breakdown by Model',
+    usageLogTitle: 'Invocation History',
+
+    tabRegisteredUsers: 'Registered Users',
+    tabInvitations: 'Invitations',
+    inviteTypeRegister: 'Register Account',
+    inviteTypeJoin: 'Join Organization',
+    inviteTypeBoth: 'Register & Join',
+    rolePlatformAdmin: 'System Admin',
+    roleOrgAdmin: 'Org Admin',
+    roleMember: 'Member',
+
+    totalRecords: '{{n}} records',
+    emptyTitle: 'No matching results',
+    emptyDesc: 'Try adjusting your search keywords or clearing filters.',
+
+    specTypography: 'Typography & Type Scale',
+    specFontFamily: 'Font Stack Tokens',
+    specTypeScale: 'Type Role Matrix (Live Computed Metrics)',
+    specColors: 'Semantic Color Palette & WCAG AA Contrast',
+    specSpacing: '4px Spacing & Geometry System',
+    specIcons: 'Iconography System (24×24 Grid & Optical Sizes)',
+    specMotion: 'Motion Choreography & Easing Lab',
+    specComponents: 'Component Interactive State Gallery',
+    specReducedMotionNote: 'All motion respects prefers-reduced-motion and gracefully falls back to instant state updates.',
+  }
+};
+
+function createInitialState() {
+  return {
+    lang: 'zh-CN',
+    mode: 'admin', // 'work' | 'admin'
+    page: 'models',
+    modelTab: 'models',
+    userTab: 'users',
+    orgSelected: 0,
+    sidebarCollapsed: false,
+    groupOpen: { orgAccess: true, resources: true },
+    search: '',
+    filterStatus: 'all',
+    filterSecondary: 'all',
+    selectedResourceId: { models: 'm-hpx', skills: 's-doc', mcp: 'mcp-kb', agents: 'a-research' },
+    activeAccountIdx: 0,
+    accounts: [
+      { id: 'u1', name: '林知夏', enName: 'Zhixia Lin', email: 'lin.zhixia@mothership.corp', role: 'rolePlatformAdmin', initial: '林', orgs: [0, 1] },
+      { id: 'u2', name: '陈宇', enName: 'Yu Chen', email: 'chen.yu@mothership.corp', role: 'roleOrgAdmin', initial: '陈', orgs: [0] },
+      { id: 'u3', name: '沈舟', enName: 'Zhou Shen', email: 'shen.zhou@mothership.corp', role: 'roleMember', initial: '沈', orgs: [2] },
+    ],
+    orgs: [
+      { id: 'org-rd', name: '产品研发中心', enName: 'Product R&D', active: true, members: 48, workspaces: 42, updated: '2026-12-22 14:10:22' },
+      { id: 'org-mkt', name: '市场运营中心', enName: 'Marketing Ops', active: true, members: 26, workspaces: 19, updated: '2026-12-21 18:05:11' },
+      { id: 'org-fin', name: '财务管理中心', enName: 'Finance & Legal', active: true, members: 14, workspaces: 11, updated: '2026-12-20 09:42:08' },
+      { id: 'org-cs', name: '客户成功部', enName: 'Customer Success', active: true, members: 31, workspaces: 27, updated: '2026-12-22 11:20:03' },
+      { id: 'org-des', name: '设计中心', enName: 'Design Studio', active: true, members: 18, workspaces: 16, updated: '2026-12-19 16:30:45' },
+      { id: 'org-legacy', name: '旧试点项目组', enName: 'Legacy Pilot', active: false, members: 4, workspaces: 0, updated: '2026-11-08 10:12:00' },
+    ],
+    users: [
+      { id: 'u1', name: '林知夏', email: 'lin.zhixia@mothership.corp', role: 'rolePlatformAdmin', active: true, orgs: ['org-rd', 'org-mkt'], lastActive: '2026-12-22 15:30:12' },
+      { id: 'u2', name: '陈宇', email: 'chen.yu@mothership.corp', role: 'roleOrgAdmin', active: true, orgs: ['org-rd'], lastActive: '2026-12-22 14:48:05' },
+      { id: 'u3', name: '沈舟', email: 'shen.zhou@mothership.corp', role: 'roleMember', active: true, orgs: ['org-fin', 'org-rd'], lastActive: '2026-12-22 13:19:44' },
+      { id: 'u4', name: '周晓宁', email: 'zhou.xiaoning@mothership.corp', role: 'roleMember', active: true, orgs: ['org-des'], lastActive: '2026-12-21 19:22:18' },
+      { id: 'u5', name: '陆明远', email: 'lu.mingyuan@mothership.corp', role: 'roleMember', active: false, orgs: ['org-legacy'], lastActive: '2026-11-15 11:04:09' },
+    ],
+    invitations: [
+      { id: 'inv-1', email: 'xu.ran@mothership.corp', type: 'both', targetOrg: 'org-rd', inviter: '林知夏', expires: '2026-12-25 14:00:00', status: 'pending' },
+      { id: 'inv-2', email: 'he.qi@mothership.corp', type: 'register', targetOrg: null, inviter: '林知夏', expires: '2026-12-24 18:30:00', status: 'pending' },
+      { id: 'inv-3', email: 'chen.yu@mothership.corp', type: 'join', targetOrg: 'org-des', inviter: '周晓宁', expires: '2026-12-23 11:15:00', status: 'pending' },
+    ],
+    extensions: [
+      { id: 'ext-kb', name: '企业知识助手', enName: 'Knowledge Assistant', installed: true },
+      { id: 'ext-meet', name: '智能会议纪要', enName: 'Meeting Digest', installed: true },
+    ],
+    models: [
+      {
+        id: 'm-hpx', name: '中转-HPX', alias: 'mothership', upstreamId: 'gpt-6.2-sol',
+        protocol: 'OpenAI 兼容', baseUrl: 'https://relay.hpx.internal/v1',
+        status: 'pending_enable', // 'enabled' | 'pending_enable' | 'failed'
+        verified: true, activeRev: null, candidateRev: 1,
+        testedAt: '2026-12-22 14:32:05', latencyMs: 412,
+        priceIn: '¥14.0 / 1M', priceOut: '¥42.0 / 1M',
+        grant: { mode: 'all', orgIds: [], userIds: ['u1'], extIds: [] },
+        history: [
+          { time: '2026-12-22 14:32:05', actor: '林知夏', action: '验证候选版本 v1 通过（412ms）' },
+          { time: '2026-12-22 14:30:18', actor: '林知夏', action: '更新授权范围：全部启用组织 + 指定 1 位用户' },
+          { time: '2026-12-22 14:28:40', actor: '林知夏', action: '创建模型接入记录并保存候选版本 v1' },
+        ]
+      },
+      {
+        id: 'm-ds32', name: 'DeepSeek V3.2', alias: 'deepseek-chat', upstreamId: 'deepseek-v3.2',
+        protocol: 'OpenAI 兼容', baseUrl: 'https://api.deepseek.internal/v1',
+        status: 'enabled', verified: true, activeRev: 3, candidateRev: 3,
+        testedAt: '2026-12-22 13:20:41', latencyMs: 285,
+        priceIn: '¥2.0 / 1M', priceOut: '¥8.0 / 1M',
+        grant: { mode: 'all', orgIds: [], userIds: [], extIds: ['ext-kb'] },
+        history: [
+          { time: '2026-12-22 13:20:41', actor: '林知夏', action: '定时健康探测通过（285ms）' },
+          { time: '2026-12-18 10:12:04', actor: '林知夏', action: '启用候选版本 v3 作为当前服务版本' },
+        ]
+      },
+      {
+        id: 'm-sonnet', name: 'Claude Sonnet 4.5', alias: 'sonnet', upstreamId: 'claude-sonnet-4-5',
+        protocol: 'Anthropic', baseUrl: 'https://anthropic.gateway.internal/v1',
+        status: 'enabled', verified: true, activeRev: 2, candidateRev: 2,
+        testedAt: '2026-12-22 12:08:11', latencyMs: 530,
+        priceIn: '¥21.6 / 1M', priceOut: '¥108.0 / 1M',
+        grant: { mode: 'some', orgIds: ['org-rd', 'org-fin'], userIds: ['u2', 'u3'], extIds: ['ext-meet'] },
+        history: [
+          { time: '2026-12-22 12:08:11', actor: '陈宇', action: '验证连接通过（530ms）' },
+          { time: '2026-12-15 16:45:00', actor: '林知夏', action: '授权范围调整为产品研发中心、财务管理中心' },
+        ]
+      },
+      {
+        id: 'm-qwen', name: 'Qwen3 Max', alias: 'qwen-max', upstreamId: 'qwen3-max-2026',
+        protocol: 'OpenAI 兼容', baseUrl: 'https://dashscope.internal/compatible-mode/v1',
+        status: 'enabled', verified: true, activeRev: 5, candidateRev: 5,
+        testedAt: '2026-12-22 11:26:40', latencyMs: 340,
+        priceIn: '¥6.0 / 1M', priceOut: '¥18.0 / 1M',
+        grant: { mode: 'some', orgIds: ['org-rd', 'org-mkt', 'org-cs'], userIds: [], extIds: [] },
+        history: [
+          { time: '2026-12-22 11:26:40', actor: '林知夏', action: '启用候选版本 v5' },
+        ]
+      },
+      {
+        id: 'm-gemini', name: 'Gemini 2.5 Flash', alias: 'gemini-flash', upstreamId: 'gemini-2.5-flash',
+        protocol: 'OpenAI 兼容', baseUrl: 'https://vertex-proxy.internal/v1',
+        status: 'failed', verified: false, activeRev: null, candidateRev: 2,
+        testedAt: '2026-12-22 10:14:22', latencyMs: null,
+        errorCode: 'MODEL_UPSTREAM_AUTH_FAILED',
+        requestId: 'req_01JGM9A7X4V2P8K1',
+        errorDetail: 'Upstream returned HTTP 401: invalid API credential for proxy route.',
+        priceIn: '¥1.1 / 1M', priceOut: '¥4.4 / 1M',
+        grant: { mode: 'none', orgIds: [], userIds: [], extIds: [] },
+        history: [
+          { time: '2026-12-22 10:14:22', actor: '林知夏', action: '连接验证失败 [MODEL_UPSTREAM_AUTH_FAILED]' },
+        ]
+      },
+      {
+        id: 'm-r1', name: 'DeepSeek R1', alias: 'reasoner', upstreamId: 'deepseek-reasoner',
+        protocol: 'OpenAI 兼容', baseUrl: 'https://api.deepseek.internal/v1',
+        status: 'enabled', verified: true, activeRev: 4, candidateRev: 4,
+        testedAt: '2026-12-22 09:26:15', latencyMs: 620,
+        priceIn: '¥4.0 / 1M', priceOut: '¥16.0 / 1M',
+        grant: { mode: 'some', orgIds: ['org-rd'], userIds: ['u1'], extIds: [] },
+        history: [
+          { time: '2026-12-22 09:26:15', actor: '林知夏', action: '启用候选版本 v4' },
+        ]
+      },
+      {
+        id: 'm-mini', name: 'GPT-4.1 Mini', alias: 'gpt-mini', upstreamId: 'gpt-4.1-mini',
+        protocol: 'OpenAI 兼容', baseUrl: 'https://openai-eu.internal/v1',
+        status: 'pending_enable', verified: true, activeRev: null, candidateRev: 1,
+        testedAt: '2026-12-22 08:47:00', latencyMs: 245,
+        priceIn: '¥2.8 / 1M', priceOut: '¥11.2 / 1M',
+        grant: { mode: 'none', orgIds: [], userIds: [], extIds: [] },
+        history: [
+          { time: '2026-12-22 08:47:00', actor: '陈宇', action: '连接测试通过，尚未授权且未启用' },
+        ]
+      },
+    ],
+    skills: [
+      {
+        id: 's-doc', name: '文档解析与抽取', alias: 'document-reader', status: 'enabled', activeRev: 3, files: '12 files · 184 KB',
+        updatedAt: '2026-12-22 11:40:12', description: '从 PDF、Word、表格中结构化提取章节、表格与引用出处。',
+        grant: { mode: 'all', orgIds: [], userIds: [], extIds: [] },
+        codePreview: `---\nname: document-reader\nversion: 3\nentry: SKILL.md\n---\n# Extraction Rules\n1. Preserve heading hierarchy & table headers.\n2. Attach source page numbers to every citation.`
+      },
+      {
+        id: 's-code', name: '代码变更审阅', alias: 'code-review', status: 'enabled', activeRev: 5, files: '16 files · 242 KB',
+        updatedAt: '2026-12-21 17:15:30', description: '按团队安全与分层规范检查 PR Diff、回归风险与缺失测试。',
+        grant: { mode: 'some', orgIds: ['org-rd'], userIds: ['u1'], extIds: [] },
+        codePreview: `---\nname: code-review\nversion: 5\n---\n- Verify authorization checks on every route\n- Reject hardcoded colors outside theme.ts`
+      },
+      {
+        id: 's-meet', name: '会议纪要与行动项', alias: 'meeting-notes', status: 'enabled', activeRev: 2, files: '8 files · 96 KB',
+        updatedAt: '2026-12-20 15:02:19', description: '将长语音转写压缩为决策结论、责任人与截止时间。',
+        grant: { mode: 'some', orgIds: ['org-rd', 'org-mkt', 'org-cs'], userIds: [], extIds: [] },
+        codePreview: `---\nname: meeting-notes\nversion: 2\n---\nOutput JSON + Markdown summary with owner tags.`
+      },
+      {
+        id: 's-brand', name: '企业品牌文案润色', alias: 'brand-writer', status: 'pending_enable', activeRev: null, candidateRev: 1, files: '6 files · 64 KB',
+        updatedAt: '2026-12-22 09:12:04', description: '依据企业术语表统一对外公告与帮助中心语调。',
+        grant: { mode: 'some', orgIds: ['org-mkt', 'org-des'], userIds: [], extIds: [] },
+        codePreview: `---\nname: brand-writer\nversion: 1 (draft)\n---\nTone: direct, active voice, zero filler.`
+      },
+    ],
+    mcp: [
+      {
+        id: 'mcp-kb', name: '企业知识库检索', alias: 'enterprise-knowledge', transport: 'Streamable HTTP', toolsCount: 12,
+        runtimeState: 'running', sessions: 14, status: 'enabled', activeRev: 4, updatedAt: '2026-12-22 14:15:00',
+        endpoint: 'https://weknora.internal/mcp',
+        grant: { mode: 'some', orgIds: ['org-rd'], userIds: ['u1'], extIds: [] },
+        tools: ['search_documents(query, space_id)', 'read_chunk(doc_id, page)', 'list_collections()']
+      },
+      {
+        id: 'mcp-git', name: '代码仓库服务', alias: 'git-repository', transport: 'stdio (沙盒托管)', toolsCount: 15,
+        runtimeState: 'running', sessions: 9, status: 'enabled', activeRev: 3, updatedAt: '2026-12-22 12:40:21',
+        endpoint: 'sandbox://tool-pool/git-mcp:v3',
+        grant: { mode: 'some', orgIds: ['org-rd'], userIds: [], extIds: [] },
+        tools: ['list_pull_requests(repo)', 'get_file_diff(sha)', 'read_commit_log(branch)']
+      },
+      {
+        id: 'mcp-jira', name: '项目协作与迭代', alias: 'project-tracker', transport: 'Streamable HTTP', toolsCount: 8,
+        runtimeState: 'running', sessions: 6, status: 'enabled', activeRev: 2, updatedAt: '2026-12-21 16:50:10',
+        endpoint: 'https://tracker.internal/mcp',
+        grant: { mode: 'all', orgIds: [], userIds: [], extIds: [] },
+        tools: ['query_issues(sprint)', 'create_task_draft(title, assignee)', 'get_sprint_burndown()']
+      },
+      {
+        id: 'mcp-ticket', name: '客户工单中心', alias: 'support-tickets', transport: 'Streamable HTTP', toolsCount: 5,
+        runtimeState: 'degraded', sessions: 0, status: 'failed', activeRev: 1, updatedAt: '2026-12-22 09:05:33',
+        endpoint: 'https://tickets.internal/mcp',
+        errorCode: 'MCP_UPSTREAM_TIMEOUT', requestId: 'req_01JGM4K9Z2M8Q3T0',
+        grant: { mode: 'some', orgIds: ['org-cs'], userIds: [], extIds: [] },
+        tools: ['list_open_tickets()', 'get_ticket_timeline(id)']
+      },
+    ],
+    agents: [
+      {
+        id: 'a-research', name: '企业知识助手', alias: 'knowledge-researcher', status: 'enabled', activeRev: 3,
+        updatedAt: '2026-12-22 13:55:10',
+        deps: ['Skill: 文档解析 v3', 'MCP: 企业知识库 v4', 'KB: 研发架构库'],
+        hasDepWarning: true,
+        instructions: '基于企业知识库与上传文档回答内部架构与流程问题，每条关键结论必须附带出处链接；禁止编造未索引的内部制度。',
+        grant: { mode: 'some', orgIds: ['org-rd', 'org-mkt'], userIds: ['u1'], extIds: [] },
+      },
+      {
+        id: 'a-code', name: '研发评审搭档', alias: 'code-partner', status: 'enabled', activeRev: 4,
+        updatedAt: '2026-12-22 10:22:08',
+        deps: ['Skill: 代码变更审阅 v5', 'MCP: 代码仓库服务 v3'],
+        hasDepWarning: false,
+        instructions: '读取当前 PR 变更，核查权限校验、业务错误码规范及双语词典覆盖，输出按严重程度排序的评审清单。',
+        grant: { mode: 'some', orgIds: ['org-rd'], userIds: [], extIds: [] },
+      },
+      {
+        id: 'a-pm', name: '会议与迭代助理', alias: 'sprint-assistant', status: 'enabled', activeRev: 2,
+        updatedAt: '2026-12-21 15:18:45',
+        deps: ['Skill: 会议纪要 v2', 'MCP: 项目协作 v2'],
+        hasDepWarning: false,
+        instructions: '整理每日站会和评审会纪要，自动关联项目协作中的任务编号，并在人工确认后生成待办草稿。',
+        grant: { mode: 'all', orgIds: [], userIds: [], extIds: [] },
+      },
+      {
+        id: 'a-cs', name: '客户排障专员', alias: 'support-triage', status: 'pending_enable', activeRev: null, candidateRev: 1,
+        updatedAt: '2026-12-22 08:30:19',
+        deps: ['MCP: 客户工单中心 v1', 'Skill: 文档解析 v3'],
+        hasDepWarning: false,
+        instructions: '汇总客户工单上下文并检索历史排障手册，给出可复现检查步骤。',
+        grant: { mode: 'some', orgIds: ['org-cs'], userIds: [], extIds: [] },
+      },
+    ],
+    memberWorkspaces: [
+      { id: 'mw-1', user: '林知夏', email: 'lin.zhixia@mothership.corp', org: '产品研发中心', pool: '内置工作台池', spec: '4C / 16G / 50G', compute: 'running', dsh: 'ready', runtime: 'v2.8.4', updated: '2026-12-22 15:12:00' },
+      { id: 'mw-2', user: '陈宇', email: 'chen.yu@mothership.corp', org: '产品研发中心', pool: '内置工作台池', spec: '4C / 16G / 50G', compute: 'running', dsh: 'ready', runtime: 'v2.8.4', updated: '2026-12-22 14:40:18' },
+      { id: 'mw-3', user: '沈舟', email: 'shen.zhou@mothership.corp', org: '财务管理中心', pool: '高性能计算池', spec: '8C / 32G / 100G', compute: 'running', dsh: 'degraded', runtime: 'v2.7.9', updated: '2026-12-22 13:05:42' },
+      { id: 'mw-4', user: '周晓宁', email: 'zhou.xiaoning@mothership.corp', org: '设计中心', pool: '内置工作台池', spec: '2C / 8G / 30G', compute: 'stopped', dsh: 'stopped', runtime: 'v2.8.4', updated: '2026-12-21 19:22:18' },
+    ],
+    quotas: [
+      { user: '林知夏', org: '产品研发中心', monthlyLimit: 500, used: 142.80, calls: 684, status: 'enabled' },
+      { user: '陈宇', org: '产品研发中心', monthlyLimit: 300, used: 218.40, calls: 912, status: 'enabled' },
+      { user: '沈舟', org: '财务管理中心', monthlyLimit: 200, used: 186.50, calls: 520, status: 'pending_enable' },
+      { user: '周晓宁', org: '设计中心', monthlyLimit: 200, used: 48.20, calls: 195, status: 'enabled' },
+    ],
+    usageTrend: [
+      { day: '12/16', cost: 16.4, calls: 78 },
+      { day: '12/17', cost: 22.8, calls: 112 },
+      { day: '12/18', cost: 19.2, calls: 95 },
+      { day: '12/19', cost: 28.5, calls: 142 },
+      { day: '12/20', cost: 11.6, calls: 56 },
+      { day: '12/21', cost: 18.9, calls: 89 },
+      { day: '12/22', cost: 25.4, calls: 112 },
+    ],
+    usageLogs: [
+      { time: '2026-12-22 15:18:42', model: 'DeepSeek V3.2', source: '企业知识助手', tokens: '14,820', cost: '¥0.062', latency: '290ms' },
+      { time: '2026-12-22 14:52:11', model: 'Claude Sonnet 4.5', source: '研发评审搭档', tokens: '22,410', cost: '¥1.148', latency: '540ms' },
+      { time: '2026-12-22 14:15:09', model: 'Qwen3 Max', source: '云端工作台', tokens: '9,650', cost: '¥0.112', latency: '335ms' },
+      { time: '2026-12-22 13:44:27', model: 'DeepSeek R1', source: '研发评审搭档', tokens: '18,900', cost: '¥0.214', latency: '615ms' },
+      { time: '2026-12-22 11:20:04', model: 'DeepSeek V3.2', source: '会议与迭代助理', tokens: '11,200', cost: '¥0.048', latency: '275ms' },
+    ],
+  };
+}
+
+
+/* ==========================================================================
+   Mothership Design System — Crisp 24x24 Geometric SVG Icon System
+   Zero emoji icons. Every icon adheres to a strict 24x24 optical grid.
+   Each edition injects its own stroke-width & linecap/linejoin grammar.
+   ========================================================================== */
+
+const ICON_PATHS = {
+  // Navigation & App Shell
+  workspace: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  usage: '<path d="M4 20h16"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  org: '<rect x="3" y="4" width="10" height="17" rx="1.5"/><path d="M13 10h6.5A1.5 1.5 0 0 1 21 11.5V21H13"/><path d="M6.5 8.5h3M6.5 12h3M6.5 15.5h3M16 14h2M16 17.5h2"/>',
+  members: '<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><circle cx="7" cy="7.5" r="0.75" fill="currentColor" stroke="none"/><circle cx="7" cy="16.5" r="0.75" fill="currentColor" stroke="none"/>',
+  models: '<path d="M12 3 3 7.5 12 12l9-4.5L12 3Z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5 12 21l9-4.5"/>',
+  skills: '<path d="M13 2 4.5 13.5h6.5L10 22l9.5-11.5H13L13 2Z"/>',
+  mcp: '<path d="M9 3v5M15 3v5"/><path d="M5 8h14v3a7 7 0 0 1-14 0V8Z"/><path d="M12 18v3"/>',
+  agents: '<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V4M9.5 4h5"/><circle cx="9.5" cy="13" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="13" r="1" fill="currentColor" stroke="none"/><path d="M9.5 16.5h5"/>',
+  spec: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+
+  // Controls & Chrome
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  sidebarCollapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15 9-3 3 3 3"/>',
+  sidebarExpand: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m13 9 3 3-3 3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronRight: '<path d="m9 6 6 6-6 6"/>',
+  more: '<circle cx="6" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.25" fill="currentColor" stroke="none"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
+  moon: '<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13.5 13.5 0 0 1 0 18 13.5 13.5 0 0 1 0-18Z"/>',
+  external: '<path d="M14 5h5v5"/><path d="M10 14 19 5"/><path d="M19 14v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18V6.5A1.5 1.5 0 0 1 6.5 5H10"/>',
+  shield: '<path d="M12 3 4.5 6.5v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6.5L12 3Z"/><path d="m9 12 2 2 4-4"/>',
+  key: '<circle cx="8.5" cy="15.5" r="4"/><path d="m11.5 12.5 8-8"/><path d="m16.5 7.5 2.5 2.5"/><path d="m14 10 2 2"/>',
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  cloud: '<path d="M7.5 19h9a4.5 4.5 0 0 0 .8-8.93A6 6 0 0 0 5.6 11.4 3.8 3.8 0 0 0 7.5 19Z"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+  alertTriangle: '<path d="M10.3 4.3 2.7 17.5A1.8 1.8 0 0 0 4.3 20h15.4a1.8 1.8 0 0 0 1.6-2.5L13.7 4.3a1.8 1.8 0 0 0-3.4 0Z"/><path d="M12 9v4"/><circle cx="12" cy="16.2" r="0.85" fill="currentColor" stroke="none"/>',
+  xCircle: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.85" fill="currentColor" stroke="none"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.3-4.9L3 9"/><path d="M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L21 15"/><path d="M21 20v-5h-5"/>',
+  command: '<path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3Z"/>',
+  sparkles: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 16v4M17 18h4"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+  play: '<path d="m7 5 12 7-12 7V5Z"/>',
+};
+
+function icon(name, size = 18, cls = '') {
+  const cfg = window.EDITION_ICON_CFG || { strokeWidth: 1.65, linecap: 'round', linejoin: 'round' };
+  const body = ICON_PATHS[name] || ICON_PATHS.spec;
+  return `<svg class="ms-ico ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${cfg.strokeWidth}" stroke-linecap="${cfg.linecap}" stroke-linejoin="${cfg.linejoin}" aria-hidden="true">${body}</svg>`;
+}
+
+
+/* ==========================================================================
+   Mothership Design System — Shared Interactive State, Overlays & Spec Lab
+   ========================================================================== */
+
+const state = createInitialState();
+let drawerCtx = null; // { kind: 'grant'|'detail'|'connect', collection, id, draft, detailTab, busy }
+let activePopover = null; // 'account' | 'org' | 'action-...'
+let toastTimer = null;
+
+function t(key, params = {}) {
+  const dict = I18N[state.lang] || I18N['zh-CN'];
+  let str = dict[key] ?? I18N['zh-CN'][key] ?? key;
+  for (const [k, v] of Object.entries(params)) {
+    str = str.replaceAll(`{{${k}}}`, String(v));
+  }
+  return str;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function orgName(id) {
+  const o = state.orgs.find(x => x.id === id);
+  if (!o) return '—';
+  return state.lang === 'en-US' ? o.enName : o.name;
+}
+
+function extName(id) {
+  const e = state.extensions.find(x => x.id === id);
+  if (!e) return id;
+  return state.lang === 'en-US' ? e.enName : e.name;
+}
+
+function accountName(acc) {
+  return state.lang === 'en-US' ? acc.enName : acc.name;
+}
+
+function formatDateTime(ts) {
+  if (!ts) return '<span>—</span>';
+  const [d, time] = ts.split(' ');
+  const dateDisplay = state.lang === 'en-US' ? d.replace(/-/g, '/') : d.replace(/-/g, '/');
+  return `<span class="ms-dt"><span>${esc(dateDisplay)}</span><span class="ms-dt-time">${esc(time || '')}</span></span>`;
+}
+
+function formatScope(grant) {
+  const parts = [];
+  if (grant.mode === 'all') parts.push(t('scopeAllOrgs'));
+  else if (grant.mode === 'some' && grant.orgIds.length) parts.push(t('scopeNOrgs', { n: grant.orgIds.length }));
+  if (grant.userIds?.length) parts.push(t('scopeNUsers', { n: grant.userIds.length }));
+  if (grant.extIds?.length) parts.push(t('scopeNExts', { n: grant.extIds.length }));
+  return parts.length ? parts.join(' · ') : t('scopeNone');
+}
+
+function hasAnyGrant(grant) {
+  return grant.mode === 'all' || (grant.mode === 'some' && grant.orgIds.length > 0) || (grant.userIds?.length > 0) || (grant.extIds?.length > 0);
+}
+
+function modelAvailability(m) {
+  if (m.status === 'failed' || !m.verified) return { tone: 'danger', key: 'availFailed', desc: 'availFailedDesc', ready: false };
+  if (m.status !== 'enabled') return { tone: 'warning', key: 'availNeedEnable', desc: 'availNeedEnableDesc', ready: false };
+  if (!hasAnyGrant(m.grant)) return { tone: 'warning', key: 'availNeedGrant', desc: 'availNeedGrantDesc', ready: false };
+  return { tone: 'success', key: 'availReady', desc: 'availReadyDesc', ready: true };
+}
+
+function statusPill(status, customLabel) {
+  const map = {
+    enabled: ['success', 'statusEnabled'],
+    running: ['success', 'statusRunning'],
+    ready: ['success', 'statusRunning'],
+    online: ['success', 'statusOnline'],
+    published: ['success', 'statusPublished'],
+    pending_enable: ['warning', 'statusDisabled'],
+    draft: ['warning', 'statusDraft'],
+    degraded: ['danger', 'statusDegraded'],
+    failed: ['danger', 'statusFailed'],
+    stopped: ['neutral', 'statusStopped'],
+    disabled: ['neutral', 'statusOrgDisabled'],
+  };
+  const [tone, key] = map[status] || ['neutral', status];
+  const label = customLabel || t(key);
+  return `<span class="ms-tag ms-tag--${tone}"><span class="ms-dot" aria-hidden="true"></span><span>${esc(label)}</span></span>`;
+}
+
+function showToast(msg, tone = 'info') {
+  const el = document.getElementById('ms-toast');
+  if (!el) return;
+  clearTimeout(toastTimer);
+  const icoName = tone === 'success' ? 'checkCircle' : tone === 'warning' ? 'alertTriangle' : tone === 'danger' ? 'xCircle' : 'info';
+  el.className = `ms-toast ms-toast--${tone} is-visible`;
+  el.innerHTML = `${icon(icoName, 16)}<span>${esc(msg)}</span>`;
+  toastTimer = setTimeout(() => {
+    el.classList.remove('is-visible');
+  }, 3200);
+}
+
+function isDark() {
+  return document.documentElement.getAttribute('data-theme') === 'dark';
+}
+
+function toggleTheme() {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('ms-proto-theme-' + window.EDITION_ID, next); } catch {}
+  renderAll();
+}
+
+function toggleLang() {
+  state.lang = state.lang === 'zh-CN' ? 'en-US' : 'zh-CN';
+  document.documentElement.lang = state.lang;
+  try { localStorage.setItem('ms-proto-lang', state.lang); } catch {}
+  renderAll();
+  if (drawerCtx) renderDrawer();
+}
+
+function isDrawerDirty() {
+  if (!drawerCtx) return false;
+  if (drawerCtx.kind === 'grant') {
+    const item = findItem(drawerCtx.collection, drawerCtx.id);
+    if (!item) return false;
+    return computeGrantDiff(item.grant, drawerCtx.draft).length > 0 || (drawerCtx.draft.mode === 'some' && drawerCtx.draft.orgIds.length === 0);
+  }
+  if (drawerCtx.kind === 'connect') {
+    return Boolean(drawerCtx.draft.name || drawerCtx.draft.alias || drawerCtx.draft.upstreamId);
+  }
+  return false;
+}
+
+function guardNavigation(proceed) {
+  if (drawerCtx?.busy) return;
+  if (isDrawerDirty()) {
+    openConfirm({
+      title: t('unsavedTitle'),
+      desc: t('unsavedDesc'),
+      confirmLabel: t('unsavedLeave'),
+      cancelLabel: t('unsavedStay'),
+      danger: true,
+      onConfirm: () => {
+        closeDrawerImmediate();
+        proceed();
+      }
+    });
+    return;
+  }
+  if (drawerCtx) closeDrawerImmediate();
+  proceed();
+}
+
+function navigateTo(page, modeOverride) {
+  guardNavigation(() => {
+    state.page = page;
+    if (modeOverride) state.mode = modeOverride;
+    else if (['work', 'usage'].includes(page)) state.mode = 'work';
+    else if (page !== 'spec') state.mode = 'admin';
+    state.search = '';
+    state.filterStatus = 'all';
+    state.filterSecondary = 'all';
+    closePopovers();
+    document.body.classList.remove('nav-open');
+    history.replaceState(null, '', '#' + page);
+    renderAll();
+  });
+}
+
+function switchMode(mode) {
+  if (state.mode === mode) return;
+  const target = mode === 'work' ? 'work' : 'models';
+  navigateTo(target, mode);
+}
+
+function toggleSidebar() {
+  state.sidebarCollapsed = !state.sidebarCollapsed;
+  renderAll();
+  const focusId = state.sidebarCollapsed ? 'btn-expand-sidebar' : 'btn-collapse-sidebar';
+  setTimeout(() => document.getElementById(focusId)?.focus(), 40);
+}
+
+function toggleMobileNav(force) {
+  const open = typeof force === 'boolean' ? force : !document.body.classList.contains('nav-open');
+  document.body.classList.toggle('nav-open', open);
+}
+
+function toggleGroup(key) {
+  state.groupOpen[key] = !state.groupOpen[key];
+  renderSidebar();
+}
+
+function closePopovers() {
+  activePopover = null;
+  document.querySelectorAll('.ms-popover.is-open').forEach(el => el.classList.remove('is-open'));
+}
+
+function togglePopover(id, ev) {
+  if (ev) ev.stopPropagation();
+  const wasOpen = activePopover === id;
+  closePopovers();
+  if (!wasOpen) {
+    activePopover = id;
+    const el = document.getElementById(id);
+    if (el) el.classList.add('is-open');
+  }
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.ms-popover-wrap')) closePopovers();
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openCommandPalette();
+  }
+  if (e.key === 'Escape') {
+    if (document.getElementById('ms-cmd-modal')?.open) {
+      document.getElementById('ms-cmd-modal').close();
+      return;
+    }
+    if (activePopover) {
+      closePopovers();
+      return;
+    }
+    if (document.body.classList.contains('nav-open')) {
+      toggleMobileNav(false);
+    }
+  }
+});
+
+function findItem(collection, id) {
+  return (state[collection] || []).find(x => x.id === id);
+}
+
+/* ---------- Centered Confirm Modal ---------- */
+function openConfirm({ title, desc, confirmLabel, cancelLabel, danger = false, extraHtml = '', onConfirm }) {
+  const dlg = document.getElementById('ms-confirm');
+  if (!dlg) return;
+  dlg.innerHTML = `
+    <div class="ms-modal-panel" role="document">
+      <div class="ms-modal-head">
+        <div class="ms-modal-icon ms-modal-icon--${danger ? 'danger' : 'info'}">${icon(danger ? 'alertTriangle' : 'info', 20)}</div>
+        <div class="ms-modal-title-wrap">
+          <h2 class="ms-modal-title" id="ms-confirm-title">${esc(title)}</h2>
+          <p class="ms-modal-desc">${esc(desc)}</p>
+        </div>
+      </div>
+      ${extraHtml ? `<div class="ms-modal-extra">${extraHtml}</div>` : ''}
+      <div class="ms-modal-foot">
+        <button type="button" class="ms-btn ms-btn--default" id="ms-confirm-cancel" autofocus>${esc(cancelLabel || t('actCancel'))}</button>
+        <button type="button" class="ms-btn ${danger ? 'ms-btn--danger' : 'ms-btn--primary'}" id="ms-confirm-ok">${esc(confirmLabel)}</button>
+      </div>
+    </div>
+  `;
+  dlg.querySelector('#ms-confirm-cancel').onclick = () => dlg.close();
+  dlg.querySelector('#ms-confirm-ok').onclick = () => {
+    dlg.close();
+    if (onConfirm) onConfirm();
+  };
+  dlg.oncancel = (e) => { e.preventDefault(); dlg.close(); };
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+  dlg.showModal();
+  dlg.querySelector('#ms-confirm-cancel').focus();
+}
+
+/* ---------- Business Actions ---------- */
+function promptEnableModel(id) {
+  closePopovers();
+  const m = findItem('models', id);
+  if (!m) return;
+  const rev = m.candidateRev || 1;
+  const noGrantNote = !hasAnyGrant(m.grant) ? `<div class="ms-alert ms-alert--warning">${icon('alertTriangle', 16)}<span>${esc(t('enableConfirmNoGrantNote'))}</span></div>` : '';
+  openConfirm({
+    title: `${t('enableConfirmTitle')} · ${m.name}`,
+    desc: t('enableConfirmDesc', { v: rev }),
+    confirmLabel: t('actEnable'),
+    extraHtml: noGrantNote,
+    onConfirm: () => {
+      m.status = 'enabled';
+      m.activeRev = rev;
+      m.verified = true;
+      m.history.unshift({ time: '2026-12-22 15:42:10', actor: accountName(state.accounts[state.activeAccountIdx]), action: `启用候选版本 v${rev}` });
+      renderAll();
+      if (drawerCtx?.kind === 'detail' && drawerCtx.id === id) renderDrawer();
+      showToast(t('enableSuccessToast', { name: m.name, v: rev }), 'success');
+    }
+  });
+}
+
+function promptDisableResource(collection, id) {
+  closePopovers();
+  const item = findItem(collection, id);
+  if (!item) return;
+  openConfirm({
+    title: `${t('disableConfirmTitle')} · ${item.name}`,
+    desc: t('disableConfirmDesc'),
+    confirmLabel: t('actDisable'),
+    danger: true,
+    onConfirm: () => {
+      item.status = 'pending_enable';
+      if (collection === 'models') item.activeRev = null;
+      renderAll();
+      if (drawerCtx?.kind === 'detail' && drawerCtx.id === id) renderDrawer();
+      showToast(t('disableSuccessToast', { name: item.name }), 'warning');
+    }
+  });
+}
+
+function runTestModel(id) {
+  closePopovers();
+  const m = findItem('models', id);
+  if (!m) return;
+  showToast(`${m.name} · ${t('actTesting')}`, 'info');
+  setTimeout(() => {
+    const ms = 210 + Math.floor(Math.random() * 240);
+    m.verified = true;
+    m.latencyMs = ms;
+    m.testedAt = '2026-12-22 15:45:02';
+    delete m.errorCode;
+    delete m.requestId;
+    if (m.status === 'failed') m.status = 'pending_enable';
+    m.history.unshift({ time: m.testedAt, actor: accountName(state.accounts[state.activeAccountIdx]), action: `连接验证通过 (${ms}ms)` });
+    renderAll();
+    if (drawerCtx?.kind === 'detail' && drawerCtx.id === id) renderDrawer();
+    showToast(t('testSuccessToast', { name: m.name, ms }), 'success');
+  }, 550);
+}
+
+function switchAccount(idx) {
+  closePopovers();
+  if (idx === state.activeAccountIdx) return;
+  guardNavigation(() => {
+    state.activeAccountIdx = idx;
+    const acc = state.accounts[idx];
+    if (acc.role === 'roleMember' && state.mode === 'admin') {
+      state.mode = 'work';
+      state.page = 'work';
+    }
+    renderAll();
+    showToast(`${accountName(acc)} (${t(acc.role)})`, 'info');
+  });
+}
+
+function promptSignOut() {
+  closePopovers();
+  openConfirm({
+    title: t('signOutConfirmTitle'),
+    desc: t('signOutConfirmDesc'),
+    confirmLabel: t('signOutCurrent'),
+    danger: true,
+    onConfirm: () => showToast(state.lang === 'en-US' ? 'Prototype preview: session preserved.' : '原型演示：已触发退出确认流程，演示会话保持在线。', 'info')
+  });
+}
+
+/* ---------- Grant Diff Logic ---------- */
+function computeGrantDiff(orig, draft) {
+  const changes = [];
+  const modeLabel = m => m === 'all' ? t('grantModeAll') : m === 'some' ? t('grantModeSome') : t('grantModeNone');
+  if (orig.mode !== draft.mode) {
+    changes.push({ kind: orig.mode === 'all' || (orig.mode === 'some' && draft.mode === 'none') ? 'revoked' : 'added', text: `${modeLabel(orig.mode)} → ${modeLabel(draft.mode)}` });
+  }
+  const origOrgs = orig.mode === 'all' ? state.orgs.filter(o => o.active).map(o => o.id) : orig.mode === 'some' ? orig.orgIds : [];
+  const nextOrgs = draft.mode === 'all' ? state.orgs.filter(o => o.active).map(o => o.id) : draft.mode === 'some' ? draft.orgIds : [];
+  const addedOrgs = nextOrgs.filter(id => !origOrgs.includes(id));
+  const revokedOrgs = origOrgs.filter(id => !nextOrgs.includes(id));
+  if (addedOrgs.length) changes.push({ kind: 'added', text: `${t('grantTagAdded')}：${addedOrgs.map(orgName).join('、')}` });
+  if (revokedOrgs.length) changes.push({ kind: 'revoked', text: `${t('grantTagRevoked')}：${revokedOrgs.map(orgName).join('、')}` });
+
+  const addedUsers = (draft.userIds || []).filter(id => !(orig.userIds || []).includes(id));
+  const revokedUsers = (orig.userIds || []).filter(id => !(draft.userIds || []).includes(id));
+  const uName = id => (state.users.find(u => u.id === id)?.name) || id;
+  if (addedUsers.length) changes.push({ kind: 'added', text: `${t('grantTagAdded')}：${addedUsers.map(uName).join('、')}` });
+  if (revokedUsers.length) changes.push({ kind: 'revoked', text: `${t('grantTagRevoked')}：${revokedUsers.map(uName).join('、')}` });
+
+  const addedExts = (draft.extIds || []).filter(id => !(orig.extIds || []).includes(id));
+  const revokedExts = (orig.extIds || []).filter(id => !(draft.extIds || []).includes(id));
+  if (addedExts.length) changes.push({ kind: 'added', text: `${t('grantTagAdded')}：${addedExts.map(extName).join('、')}` });
+  if (revokedExts.length) changes.push({ kind: 'revoked', text: `${t('grantTagRevoked')}：${revokedExts.map(extName).join('、')}` });
+
+  return changes;
+}
+
+/* ---------- WorkDrawer (Grant / Detail / Connect) ---------- */
+function openGrantDrawer(collection, id) {
+  closePopovers();
+  const item = findItem(collection, id);
+  if (!item) return;
+  drawerCtx = {
+    kind: 'grant',
+    collection,
+    id,
+    orgSearch: '',
+    draft: JSON.parse(JSON.stringify(item.grant)),
+    busy: false,
+  };
+  renderDrawer();
+}
+
+function openDetailDrawer(collection, id, tab = 'overview') {
+  closePopovers();
+  const item = findItem(collection, id);
+  if (!item) return;
+  drawerCtx = { kind: 'detail', collection, id, detailTab: tab, busy: false };
+  renderDrawer();
+}
+
+function openConnectDrawer() {
+  closePopovers();
+  drawerCtx = {
+    kind: 'connect',
+    draft: { name: '', alias: '', protocol: 'OpenAI 兼容', upstreamId: '', baseUrl: 'https://api.enterprise.internal/v1' },
+    busy: false,
+    error: ''
+  };
+  renderDrawer();
+}
+
+function requestCloseDrawer() {
+  if (drawerCtx?.busy) return;
+  if (isDrawerDirty()) {
+    openConfirm({
+      title: t('unsavedTitle'),
+      desc: t('unsavedDesc'),
+      confirmLabel: t('unsavedLeave'),
+      cancelLabel: t('unsavedStay'),
+      danger: true,
+      onConfirm: closeDrawerImmediate
+    });
+    return;
+  }
+  closeDrawerImmediate();
+}
+
+function closeDrawerImmediate() {
+  const dlg = document.getElementById('ms-drawer');
+  if (dlg?.open) {
+    dlg.classList.add('is-closing');
+    setTimeout(() => {
+      dlg.classList.remove('is-closing');
+      dlg.close();
+      drawerCtx = null;
+    }, 180);
+  } else {
+    drawerCtx = null;
+  }
+}
+
+function renderDrawer() {
+  const dlg = document.getElementById('ms-drawer');
+  if (!dlg || !drawerCtx) return;
+
+  const isWide = drawerCtx.kind === 'detail';
+  dlg.classList.toggle('ms-drawer--wide', isWide);
+
+  if (drawerCtx.kind === 'grant') {
+    const item = findItem(drawerCtx.collection, drawerCtx.id);
+    const d = drawerCtx.draft;
+    const changes = computeGrantDiff(item.grant, d);
+    const invalid = d.mode === 'some' && d.orgIds.length === 0;
+    const origOrgs = item.grant.mode === 'all' ? state.orgs.filter(o => o.active).map(o => o.id) : item.grant.mode === 'some' ? item.grant.orgIds : [];
+    const filteredOrgs = state.orgs.filter(o => (o.name + ' ' + o.enName).toLowerCase().includes((drawerCtx.orgSearch || '').toLowerCase()));
+
+    const modelHint = drawerCtx.collection === 'models' ? (
+      item.status !== 'enabled'
+        ? `<div class="ms-alert ms-alert--warning">${icon('alertTriangle', 16)}<span>${esc(t('grantModelNotEnabledHint'))}</span></div>`
+        : `<div class="ms-alert ms-alert--info">${icon('info', 16)}<span>${esc(t('grantModelEnabledHint'))}</span></div>`
+    ) : '';
+
+    const depWarn = (drawerCtx.collection === 'agents' && item.hasDepWarning && (d.mode === 'all' || d.orgIds.some(x => x !== 'org-rd')))
+      ? `<div class="ms-alert ms-alert--warning">${icon('alertTriangle', 16)}<div><strong>${esc(t('grantDepWarnTitle'))}</strong><div class="ms-caption">${esc(t('grantDepWarnDesc'))}</div></div></div>`
+      : '';
+
+    dlg.innerHTML = `
+      <div class="ms-drawer-head">
+        <div>
+          <h2 class="ms-drawer-title">${esc(t('grantTitle'))} · ${esc(item.name)}</h2>
+          <p class="ms-drawer-sub"><code class="ms-code">${esc(item.alias)}</code> · ${esc(t('grantCurrent'))}: <strong>${esc(formatScope(item.grant))}</strong></p>
+        </div>
+        <button type="button" class="ms-icon-btn" aria-label="${esc(t('actClose'))}" onclick="requestCloseDrawer()">${icon('close', 18)}</button>
+      </div>
+      <div class="ms-drawer-body">
+        ${modelHint}
+        ${depWarn}
+        <section class="ms-form-section">
+          <h3 class="ms-form-section-title">${esc(t('grantOrgSection'))}</h3>
+          <div class="ms-radio-cards" role="radiogroup" aria-label="${esc(t('grantOrgSection'))}">
+            ${['none', 'all', 'some'].map(mode => {
+              const titleKey = mode === 'none' ? 'grantModeNone' : mode === 'all' ? 'grantModeAll' : 'grantModeSome';
+              const descKey = titleKey + 'Desc';
+              return `
+                <label class="ms-radio-card ${d.mode === mode ? 'is-selected' : ''}">
+                  <input type="radio" name="grant-mode" value="${mode}" ${d.mode === mode ? 'checked' : ''} onchange="updateGrantMode('${mode}')">
+                  <div>
+                    <div class="ms-radio-card-title">${esc(t(titleKey))}</div>
+                    <div class="ms-caption">${esc(t(descKey))}</div>
+                  </div>
+                </label>
+              `;
+            }).join('')}
+          </div>
+
+          ${d.mode === 'some' ? `
+            <div class="ms-sub-panel">
+              <label class="ms-input-wrap">
+                ${icon('search', 16)}
+                <input type="search" value="${esc(drawerCtx.orgSearch || '')}" placeholder="${esc(t('grantSearchOrg'))}" aria-label="${esc(t('grantSearchOrg'))}" oninput="updateGrantOrgSearch(this.value)">
+              </label>
+              <div class="ms-check-list">
+                ${filteredOrgs.map(o => {
+                  const checked = d.orgIds.includes(o.id);
+                  const wasIn = origOrgs.includes(o.id);
+                  const badge = checked
+                    ? (wasIn ? `<span class="ms-diff-pill ms-diff-pill--same">${esc(t('grantTagAuthorized'))}</span>` : `<span class="ms-diff-pill ms-diff-pill--added">${esc(t('grantTagAdded'))}</span>`)
+                    : (wasIn ? `<span class="ms-diff-pill ms-diff-pill--revoked">${esc(t('grantTagRevoked'))}</span>` : '');
+                  return `
+                    <label class="ms-check-row ${!o.active ? 'is-muted' : ''}">
+                      <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGrantItem('orgIds','${o.id}',this.checked)">
+                      <span class="ms-check-label">${esc(orgName(o.id))}${!o.active ? ` <span class="ms-tag ms-tag--neutral">${esc(t('statusOrgDisabled'))}</span>` : ''}</span>
+                      ${badge}
+                    </label>
+                  `;
+                }).join('') || `<div class="ms-empty-inline">${esc(t('emptyTitle'))}</div>`}
+              </div>
+              ${invalid ? `<p class="ms-field-error" role="alert">${esc(t('grantSelectOrgRequired'))}</p>` : ''}
+            </div>
+          ` : ''}
+        </section>
+
+        <section class="ms-form-section">
+          <h3 class="ms-form-section-title">${esc(t('grantUsersSection'))}</h3>
+          <p class="ms-caption ms-mb-8">${esc(t('grantUsersHint'))}</p>
+          <div class="ms-check-list">
+            ${state.users.filter(u => u.active).map(u => {
+              const checked = (d.userIds || []).includes(u.id);
+              const wasIn = (item.grant.userIds || []).includes(u.id);
+              const badge = checked
+                ? (wasIn ? `<span class="ms-diff-pill ms-diff-pill--same">${esc(t('grantTagAuthorized'))}</span>` : `<span class="ms-diff-pill ms-diff-pill--added">${esc(t('grantTagAdded'))}</span>`)
+                : (wasIn ? `<span class="ms-diff-pill ms-diff-pill--revoked">${esc(t('grantTagRevoked'))}</span>` : '');
+              return `
+                <label class="ms-check-row">
+                  <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGrantItem('userIds','${u.id}',this.checked)">
+                  <span class="ms-check-label"><strong>${esc(u.name)}</strong> <span class="ms-muted">${esc(u.email)}</span></span>
+                  ${badge}
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        ${drawerCtx.collection === 'models' ? `
+          <section class="ms-form-section">
+            <h3 class="ms-form-section-title">${esc(t('grantExtSection'))}</h3>
+            <p class="ms-caption ms-mb-8">${esc(t('grantExtHint'))}</p>
+            <div class="ms-check-list">
+              ${state.extensions.map(ex => {
+                const checked = (d.extIds || []).includes(ex.id);
+                const wasIn = (item.grant.extIds || []).includes(ex.id);
+                const badge = checked
+                  ? (wasIn ? `<span class="ms-diff-pill ms-diff-pill--same">${esc(t('grantTagAuthorized'))}</span>` : `<span class="ms-diff-pill ms-diff-pill--added">${esc(t('grantTagAdded'))}</span>`)
+                  : (wasIn ? `<span class="ms-diff-pill ms-diff-pill--revoked">${esc(t('grantTagRevoked'))}</span>` : '');
+                return `
+                  <label class="ms-check-row">
+                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGrantItem('extIds','${ex.id}',this.checked)">
+                    <span class="ms-check-label">${esc(extName(ex.id))}</span>
+                    ${badge}
+                  </label>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        ` : ''}
+
+        ${changes.length ? `
+          <section class="ms-diff-box">
+            <div class="ms-diff-box-title">${icon('shield', 16)}<span>${esc(t('grantDiffTitle'))}</span></div>
+            <ul class="ms-diff-list">
+              ${changes.map(c => `<li class="ms-diff-item ms-diff-item--${c.kind}">${esc(c.text)}</li>`).join('')}
+            </ul>
+          </section>
+        ` : ''}
+      </div>
+      <div class="ms-drawer-foot">
+        <span class="ms-caption">${esc(changes.length ? t('grantHasChanges') : t('grantNoChanges'))}</span>
+        <div class="ms-btn-group">
+          <button type="button" class="ms-btn ms-btn--default" onclick="requestCloseDrawer()" ${drawerCtx.busy ? 'disabled' : ''}>${esc(t('actCancel'))}</button>
+          <button type="button" class="ms-btn ms-btn--primary" id="ms-grant-save" onclick="submitGrantDrawer()" ${drawerCtx.busy || invalid || !changes.length ? 'disabled' : ''}>
+            ${drawerCtx.busy ? esc(t('actSaving')) : esc(t('actSaveGrant'))}
+          </button>
+        </div>
+      </div>
+    `;
+  } else if (drawerCtx.kind === 'detail') {
+    const item = findItem(drawerCtx.collection, drawerCtx.id);
+    const tab = drawerCtx.detailTab || 'overview';
+    const isModel = drawerCtx.collection === 'models';
+    const avail = isModel ? modelAvailability(item) : null;
+
+    dlg.innerHTML = `
+      <div class="ms-drawer-head">
+        <div>
+          <div class="ms-inline-gap">
+            <h2 class="ms-drawer-title">${esc(item.name)}</h2>
+            ${statusPill(item.status)}
+          </div>
+          <p class="ms-drawer-sub"><code class="ms-code">${esc(item.alias)}</code>${isModel ? ` · ${esc(item.protocol)} / <code class="ms-code">${esc(item.upstreamId)}</code>` : ''}</p>
+        </div>
+        <button type="button" class="ms-icon-btn" aria-label="${esc(t('actClose'))}" onclick="closeDrawerImmediate()">${icon('close', 18)}</button>
+      </div>
+      <div class="ms-drawer-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="${tab === 'overview'}" class="ms-dtab ${tab === 'overview' ? 'is-active' : ''}" onclick="setDetailTab('overview')">${esc(t('detailOverview'))}</button>
+        <button type="button" role="tab" aria-selected="${tab === 'versions'}" class="ms-dtab ${tab === 'versions' ? 'is-active' : ''}" onclick="setDetailTab('versions')">${esc(drawerCtx.collection === 'mcp' ? t('detailTools') : t('detailVersions'))}</button>
+        <button type="button" role="tab" aria-selected="${tab === 'history'}" class="ms-dtab ${tab === 'history' ? 'is-active' : ''}" onclick="setDetailTab('history')">${esc(t('detailHistory'))}</button>
+      </div>
+      <div class="ms-drawer-body">
+        ${tab === 'overview' ? `
+          ${isModel ? `
+            <div class="ms-readiness-box ms-readiness-box--${avail.tone}">
+              <div class="ms-readiness-head">
+                ${icon(avail.tone === 'success' ? 'checkCircle' : avail.tone === 'danger' ? 'xCircle' : 'alertTriangle', 18)}
+                <div>
+                  <strong>${esc(t(avail.key))}</strong>
+                  <p class="ms-caption">${esc(t(avail.desc))}</p>
+                </div>
+              </div>
+              <div class="ms-pipeline">
+                <div class="ms-pipe-step is-${item.verified ? 'done' : 'error'}">
+                  <span class="ms-pipe-num">1</span>
+                  <div><div class="ms-pipe-label">${esc(t('stepVerify'))}</div><div class="ms-caption">${esc(item.verified ? (item.latencyMs + 'ms') : t('stepError'))}</div></div>
+                </div>
+                <div class="ms-pipe-step is-${hasAnyGrant(item.grant) ? 'done' : 'pending'}">
+                  <span class="ms-pipe-num">2</span>
+                  <div><div class="ms-pipe-label">${esc(t('stepGrant'))}</div><div class="ms-caption">${esc(formatScope(item.grant))}</div></div>
+                </div>
+                <div class="ms-pipe-step is-${item.status === 'enabled' ? 'done' : 'pending'}">
+                  <span class="ms-pipe-num">3</span>
+                  <div><div class="ms-pipe-label">${esc(t('stepActivate'))}</div><div class="ms-caption">${esc(item.activeRev ? 'v' + item.activeRev : t('noneYet'))}</div></div>
+                </div>
+              </div>
+              ${item.errorCode ? `
+                <details class="ms-failure-box">
+                  <summary>${esc(t('detailErrorCode'))}: <code class="ms-code">${esc(item.errorCode)}</code></summary>
+                  <p class="ms-caption">${esc(item.errorDetail)}</p>
+                  <p class="ms-caption">${esc(t('detailRequestId'))}: <code class="ms-code">${esc(item.requestId)}</code></p>
+                </details>
+              ` : ''}
+            </div>
+            <dl class="ms-kv-grid">
+              <div><dt>${esc(t('activeVersion'))}</dt><dd class="ms-num">${item.activeRev ? 'v' + item.activeRev : t('noneYet')}</dd></div>
+              <div><dt>${esc(t('candidateVersion'))}</dt><dd class="ms-num">v${item.candidateRev}</dd></div>
+              <div><dt>${esc(t('accessScope'))}</dt><dd>${esc(formatScope(item.grant))}</dd></div>
+              <div><dt>${esc(t('lastTest'))}</dt><dd class="ms-num">${esc(item.testedAt)}</dd></div>
+              <div><dt>Input / Output</dt><dd class="ms-num">${esc(item.priceIn)} · ${esc(item.priceOut)}</dd></div>
+              <div><dt>Base URL</dt><dd><code class="ms-code">${esc(item.baseUrl)}</code></dd></div>
+            </dl>
+          ` : `
+            <dl class="ms-kv-grid">
+              <div><dt>${esc(t('colCurrentVersion'))}</dt><dd class="ms-num">${item.activeRev ? 'v' + item.activeRev : 'v' + (item.candidateRev || 1) + ' (draft)'}</dd></div>
+              <div><dt>${esc(t('accessScope'))}</dt><dd>${esc(formatScope(item.grant))}</dd></div>
+              ${item.files ? `<div><dt>${esc(t('colFiles'))}</dt><dd class="ms-num">${esc(item.files)}</dd></div>` : ''}
+              ${item.transport ? `<div><dt>${esc(t('colTransport'))}</dt><dd>${esc(item.transport)}</dd></div>` : ''}
+              ${item.endpoint ? `<div><dt>Endpoint</dt><dd><code class="ms-code">${esc(item.endpoint)}</code></dd></div>` : ''}
+              <div><dt>${esc(t('lastTest'))}</dt><dd class="ms-num">${esc(item.updatedAt)}</dd></div>
+            </dl>
+            ${item.description ? `<div class="ms-surface-note"><strong>说明</strong><p>${esc(item.description)}</p></div>` : ''}
+            ${item.instructions ? `<div class="ms-surface-note"><strong>System Instructions</strong><pre class="ms-pre">${esc(item.instructions)}</pre></div>` : ''}
+            ${item.deps ? `<div class="ms-surface-note"><strong>${esc(t('colDependencies'))}</strong><div class="ms-chip-list">${item.deps.map(d => `<span class="ms-tag ms-tag--neutral">${esc(d)}</span>`).join('')}</div></div>` : ''}
+          `}
+        ` : tab === 'versions' ? `
+          <div class="ms-version-card">
+            <div class="ms-spread">
+              <strong>${item.activeRev ? `v${item.activeRev}` : `v${item.candidateRev || 1}`}</strong>
+              ${statusPill(item.status)}
+            </div>
+            ${item.codePreview ? `<pre class="ms-pre">${esc(item.codePreview)}</pre>` : ''}
+            ${item.tools ? `<ul class="ms-tool-list">${item.tools.map(fn => `<li><code class="ms-code">${esc(fn)}</code></li>`).join('')}</ul>` : ''}
+            ${isModel ? `<pre class="ms-pre">${esc(JSON.stringify({ alias: item.alias, protocol: item.protocol, model: item.upstreamId, baseURL: item.baseUrl, activeRevision: item.activeRev, candidateRevision: item.candidateRev }, null, 2))}</pre>` : ''}
+          </div>
+        ` : `
+          <ul class="ms-timeline">
+            ${(item.history || [{ time: item.updatedAt, actor: '林知夏', action: '发布版本并更新组织授权' }]).map(h => `
+              <li>
+                <span class="ms-timeline-dot" aria-hidden="true"></span>
+                <div>
+                  <div class="ms-body-strong">${esc(h.action)}</div>
+                  <div class="ms-caption ms-num">${esc(h.time)} · ${esc(h.actor)}</div>
+                </div>
+              </li>
+            `).join('')}
+          </ul>
+        `}
+      </div>
+      <div class="ms-drawer-foot">
+        <div class="ms-btn-group">
+          <button type="button" class="ms-btn ms-btn--default" onclick="openGrantDrawer('${drawerCtx.collection}','${item.id}')">${icon('shield', 16)}<span>${esc(t('actGrant'))}</span></button>
+          ${isModel && item.status !== 'enabled' ? `<button type="button" class="ms-btn ms-btn--primary" onclick="promptEnableModel('${item.id}')">${esc(t('actEnable'))}</button>` : ''}
+          ${isModel ? `<button type="button" class="ms-btn ms-btn--default" onclick="runTestModel('${item.id}')">${esc(t('actTest'))}</button>` : ''}
+        </div>
+        <button type="button" class="ms-btn ms-btn--default" onclick="closeDrawerImmediate()">${esc(t('actClose'))}</button>
+      </div>
+    `;
+  } else if (drawerCtx.kind === 'connect') {
+    const d = drawerCtx.draft;
+    dlg.innerHTML = `
+      <div class="ms-drawer-head">
+        <div>
+          <h2 class="ms-drawer-title">${esc(t('connectDrawerTitle'))}</h2>
+          <p class="ms-drawer-sub">${esc(t('descModels'))}</p>
+        </div>
+        <button type="button" class="ms-icon-btn" aria-label="${esc(t('actClose'))}" onclick="requestCloseDrawer()">${icon('close', 18)}</button>
+      </div>
+      <div class="ms-drawer-body">
+        <form id="ms-connect-form" class="ms-form" onsubmit="event.preventDefault();submitConnectDrawer()">
+          <div class="ms-field">
+            <label for="f-m-name">${esc(t('connectModelName'))} <span class="ms-req">*</span></label>
+            <input id="f-m-name" class="ms-input" required placeholder="e.g. DeepSeek V3.5 Enterprise" value="${esc(d.name)}" oninput="drawerCtx.draft.name=this.value">
+          </div>
+          <div class="ms-field">
+            <label for="f-m-alias">${esc(t('connectModelAlias'))} <span class="ms-req">*</span></label>
+            <input id="f-m-alias" class="ms-input ms-mono" required placeholder="e.g. deepseek-ent" value="${esc(d.alias)}" oninput="drawerCtx.draft.alias=this.value">
+          </div>
+          <div class="ms-field">
+            <label for="f-m-proto">${esc(t('connectProtocol'))}</label>
+            <select id="f-m-proto" class="ms-select" onchange="drawerCtx.draft.protocol=this.value">
+              <option value="OpenAI 兼容" ${d.protocol === 'OpenAI 兼容' ? 'selected' : ''}>OpenAI 兼容</option>
+              <option value="Anthropic" ${d.protocol === 'Anthropic' ? 'selected' : ''}>Anthropic</option>
+            </select>
+          </div>
+          <div class="ms-field">
+            <label for="f-m-up">${esc(t('connectUpstreamId'))} <span class="ms-req">*</span></label>
+            <input id="f-m-up" class="ms-input ms-mono" required placeholder="e.g. deepseek-chat-v3.5" value="${esc(d.upstreamId)}" oninput="drawerCtx.draft.upstreamId=this.value">
+          </div>
+          <div class="ms-field">
+            <label for="f-m-url">${esc(t('connectBaseUrl'))}</label>
+            <input id="f-m-url" class="ms-input ms-mono" value="${esc(d.baseUrl)}" oninput="drawerCtx.draft.baseUrl=this.value">
+          </div>
+          ${drawerCtx.error ? `<p class="ms-field-error" role="alert">${esc(drawerCtx.error)}</p>` : ''}
+        </form>
+      </div>
+      <div class="ms-drawer-foot">
+        <span class="ms-caption">Candidate v1</span>
+        <div class="ms-btn-group">
+          <button type="button" class="ms-btn ms-btn--default" onclick="requestCloseDrawer()">${esc(t('actCancel'))}</button>
+          <button type="button" class="ms-btn ms-btn--primary" onclick="submitConnectDrawer()">${esc(t('connectModel'))}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  dlg.oncancel = (e) => { e.preventDefault(); requestCloseDrawer(); };
+  dlg.onclick = (e) => { if (e.target === dlg) requestCloseDrawer(); };
+  if (!dlg.open) dlg.showModal();
+}
+
+function setDetailTab(tab) {
+  if (!drawerCtx) return;
+  drawerCtx.detailTab = tab;
+  renderDrawer();
+}
+
+function updateGrantMode(mode) {
+  if (!drawerCtx) return;
+  drawerCtx.draft.mode = mode;
+  renderDrawer();
+}
+
+function updateGrantOrgSearch(q) {
+  if (!drawerCtx) return;
+  drawerCtx.orgSearch = q;
+  renderDrawer();
+  const inp = document.querySelector('#ms-drawer input[type="search"]');
+  if (inp) { inp.focus(); inp.setSelectionRange(q.length, q.length); }
+}
+
+function toggleGrantItem(field, id, checked) {
+  if (!drawerCtx) return;
+  const arr = drawerCtx.draft[field] || [];
+  drawerCtx.draft[field] = checked ? [...new Set([...arr, id])] : arr.filter(x => x !== id);
+  renderDrawer();
+}
+
+function submitGrantDrawer() {
+  if (!drawerCtx || drawerCtx.busy) return;
+  const item = findItem(drawerCtx.collection, drawerCtx.id);
+  const changes = computeGrantDiff(item.grant, drawerCtx.draft);
+  if (!changes.length) return;
+  const isNarrowing = changes.some(c => c.kind === 'revoked');
+
+  const commit = () => {
+    drawerCtx.busy = true;
+    renderDrawer();
+    setTimeout(() => {
+      const next = JSON.parse(JSON.stringify(drawerCtx.draft));
+      if (next.mode !== 'some') next.orgIds = [];
+      item.grant = next;
+      if (item.history) {
+        item.history.unshift({
+          time: '2026-12-22 15:46:18',
+          actor: accountName(state.accounts[state.activeAccountIdx]),
+          action: `更新授权范围：${formatScope(next)}`
+        });
+      }
+      drawerCtx.busy = false;
+      closeDrawerImmediate();
+      renderAll();
+      if (drawerCtx.collection === 'models' && item.status !== 'enabled') {
+        showToast(t('grantSavedNeedEnableToast', { name: item.name }), 'warning');
+      } else {
+        showToast(t('grantSavedToast', { name: item.name }), 'success');
+      }
+    }, 450);
+  };
+
+  if (isNarrowing) {
+    openConfirm({
+      title: t('grantNarrowTitle'),
+      desc: t('grantNarrowDesc'),
+      confirmLabel: t('actConfirmGrant'),
+      danger: true,
+      extraHtml: `<ul class="ms-diff-list">${changes.filter(c => c.kind === 'revoked').map(c => `<li class="ms-diff-item ms-diff-item--revoked">${esc(c.text)}</li>`).join('')}</ul>`,
+      onConfirm: commit
+    });
+  } else {
+    commit();
+  }
+}
+
+function submitConnectDrawer() {
+  const d = drawerCtx.draft;
+  if (!d.name.trim() || !d.alias.trim() || !d.upstreamId.trim()) {
+    drawerCtx.error = state.lang === 'en-US' ? 'Please fill in all required fields.' : '请填写所有必填字段。';
+    renderDrawer();
+    return;
+  }
+  const newId = 'm-custom-' + Date.now().toString(36);
+  state.models.unshift({
+    id: newId, name: d.name.trim(), alias: d.alias.trim(), upstreamId: d.upstreamId.trim(),
+    protocol: d.protocol, baseUrl: d.baseUrl.trim() || 'https://api.enterprise.internal/v1',
+    status: 'pending_enable', verified: true, activeRev: null, candidateRev: 1,
+    testedAt: '2026-12-22 15:48:00', latencyMs: 260, priceIn: '¥4.0 / 1M', priceOut: '¥16.0 / 1M',
+    grant: { mode: 'none', orgIds: [], userIds: [], extIds: [] },
+    history: [{ time: '2026-12-22 15:48:00', actor: accountName(state.accounts[state.activeAccountIdx]), action: '接入模型并通过首次连接验证（待启用）' }]
+  });
+  state.selectedResourceId.models = newId;
+  closeDrawerImmediate();
+  renderAll();
+  showToast(t('connectSuccessToast', { name: d.name.trim() }), 'success');
+}
+
+/* ---------- Command Palette (⌘K) ---------- */
+function openCommandPalette() {
+  const dlg = document.getElementById('ms-cmd-modal');
+  if (!dlg) return;
+  dlg.innerHTML = `
+    <div class="ms-cmd-panel">
+      <div class="ms-cmd-input-row">
+        ${icon('search', 18)}
+        <input id="ms-cmd-q" type="search" placeholder="${esc(t('commandPlaceholder'))}" aria-label="${esc(t('commandPaletteTitle'))}" oninput="renderCommandResults(this.value)">
+        <kbd class="ms-kbd">ESC</kbd>
+      </div>
+      <div id="ms-cmd-list" class="ms-cmd-list"></div>
+    </div>
+  `;
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+  dlg.showModal();
+  renderCommandResults('');
+  document.getElementById('ms-cmd-q').focus();
+}
+
+function renderCommandResults(q) {
+  const box = document.getElementById('ms-cmd-list');
+  if (!box) return;
+  const term = q.trim().toLowerCase();
+  const entries = [
+    { group: t('groupWork'), title: t('navWork'), sub: '#work', ico: 'workspace', fn: () => navigateTo('work', 'work') },
+    { group: t('groupWork'), title: t('navUsage'), sub: '#usage', ico: 'usage', fn: () => navigateTo('usage', 'work') },
+    { group: t('groupResources'), title: t('navModels'), sub: `${state.models.length} models`, ico: 'models', fn: () => navigateTo('models', 'admin') },
+    { group: t('groupResources'), title: t('navSkills'), sub: `${state.skills.length} skills`, ico: 'skills', fn: () => navigateTo('skills', 'admin') },
+    { group: t('groupResources'), title: t('navMcp'), sub: `${state.mcp.length} services`, ico: 'mcp', fn: () => navigateTo('mcp', 'admin') },
+    { group: t('groupResources'), title: t('navAgents'), sub: `${state.agents.length} agents`, ico: 'agents', fn: () => navigateTo('agents', 'admin') },
+    { group: t('groupOrgAccess'), title: t('navUsers'), sub: '#users', ico: 'users', fn: () => navigateTo('users', 'admin') },
+    { group: t('groupOrgAccess'), title: t('navOrgs'), sub: '#orgs', ico: 'org', fn: () => navigateTo('orgs', 'admin') },
+    { group: t('groupOrgAccess'), title: t('navMembers'), sub: '#members', ico: 'members', fn: () => navigateTo('members', 'admin') },
+    { group: t('groupSystem'), title: t('navSpec'), sub: 'Typography · Color · Motion · Icons', ico: 'spec', fn: () => navigateTo('spec') },
+    ...state.models.map(m => ({
+      group: t('navModels'), title: m.name, sub: `${m.alias} · ${m.upstreamId}`, ico: 'models',
+      fn: () => { state.selectedResourceId.models = m.id; navigateTo('models', 'admin'); }
+    }))
+  ].filter(item => !term || (item.title + ' ' + item.sub + ' ' + item.group).toLowerCase().includes(term));
+
+  window.__cmdActions = entries;
+  box.innerHTML = entries.length ? entries.slice(0, 10).map((item, idx) => `
+    <button type="button" class="ms-cmd-item" onclick="document.getElementById('ms-cmd-modal').close();window.__cmdActions[${idx}].fn()">
+      ${icon(item.ico, 16)}
+      <span class="ms-cmd-item-title">${esc(item.title)}</span>
+      <span class="ms-cmd-item-sub">${esc(item.sub)}</span>
+      <span class="ms-cmd-item-group">${esc(item.group)}</span>
+    </button>
+  `).join('') : `<div class="ms-empty-inline">${esc(t('noCommandMatch'))}</div>`;
+}
+
+/* ---------- Live Design System Specimen Page ---------- */
+function triggerMotionDemo(kind) {
+  const stage = document.getElementById('ms-motion-stage');
+  if (!stage) return;
+  stage.classList.remove('demo-micro', 'demo-state', 'demo-drawer', 'demo-modal');
+  void stage.offsetWidth;
+  stage.classList.add('demo-' + kind);
+}
+
+function renderSpecPage() {
+  const meta = window.EDITION_SPEC;
+  const dark = isDark();
+  const swatches = dark ? meta.swatchesDark : meta.swatchesLight;
+  const iconNames = ['workspace', 'usage', 'models', 'skills', 'mcp', 'agents', 'users', 'org', 'members', 'shield', 'search', 'plus', 'checkCircle', 'alertTriangle', 'xCircle', 'external', 'cloud', 'laptop', 'terminal', 'settings'];
+
+  return `
+    <div class="ms-page ms-spec-page">
+      <div class="ms-page-head">
+        <div>
+          <h1 class="ms-h1">${esc(t('titleSpec'))}</h1>
+          <p class="ms-page-desc">${esc(meta.tagline[state.lang])} — ${esc(t('descSpec'))}</p>
+        </div>
+        <div class="ms-btn-group">
+          <button type="button" class="ms-btn ms-btn--default" onclick="toggleTheme()">${icon(dark ? 'sun' : 'moon', 16)}<span>${esc(dark ? t('themeLight') : t('themeDark'))}</span></button>
+          <button type="button" class="ms-btn ms-btn--primary" onclick="openGrantDrawer('models','m-hpx')">${icon('shield', 16)}<span>${esc(t('grantTitle'))} Demo</span></button>
+        </div>
+      </div>
+
+      <!-- 1. Typography -->
+      <section class="ms-spec-card">
+        <div class="ms-spec-head">
+          <h2 class="ms-h2">${esc(t('specTypography'))}</h2>
+          <span class="ms-tag ms-tag--info">${esc(meta.typePersonality)}</span>
+        </div>
+        <div class="ms-font-stacks">
+          <div class="ms-font-stack-box">
+            <div class="ms-label">UI / Sans Stack</div>
+            <code class="ms-code" id="spec-font-ui">—</code>
+          </div>
+          <div class="ms-font-stack-box">
+            <div class="ms-label">Technical / Mono Stack</div>
+            <code class="ms-code" id="spec-font-mono">—</code>
+          </div>
+        </div>
+        <div class="ms-type-table">
+          ${[
+            ['Display', 'ms-display', '142.80 / ¥500.00', '工作台核心指标 · Hero Metrics'],
+            ['Heading 1', 'ms-h1', '模型网关 Model Gateway', '页面主标题 · Page Title'],
+            ['Heading 2', 'ms-h2', '工作台可用性诊断', '区块与抽屉标题 · Section & Drawer'],
+            ['Heading 3', 'ms-h3', '组织授权范围', '卡片与分组标题 · Card Title'],
+            ['Body', 'ms-body', '统一接入企业模型、核验连接状态并配置组织授权。', '正文默认行高 · Default Copy'],
+            ['Body Strong', 'ms-body-strong', '中转-HPX · 产品研发中心', '表项名称与强调 · Emphasis'],
+            ['Label', 'ms-label', '协议 / 模型 · 授权范围', '表单标签与表头 · Labels'],
+            ['Caption', 'ms-caption', '个人授权独立于组织授权，成员跨组织工作时依然有效。', '辅助说明 · Helper & Meta'],
+            ['Code / Tabular', 'ms-code', 'req_01JGM9A7X4 · gpt-6.2-sol · 2026/12/22 14:32:05', '模型 ID、错误码、等宽数字'],
+          ].map(([role, cls, sample, use]) => `
+            <div class="ms-type-row">
+              <div class="ms-type-role"><strong>${role}</strong><span class="ms-caption">${esc(use)}</span></div>
+              <div class="ms-type-sample"><span class="${cls}" data-measure-role="${role}">${esc(sample)}</span></div>
+              <div class="ms-type-metrics ms-num" data-metrics-for="${role}">—</div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+
+      <!-- 2. Colors & WCAG Contrast -->
+      <section class="ms-spec-card">
+        <div class="ms-spec-head">
+          <h2 class="ms-h2">${esc(t('specColors'))}</h2>
+          <span class="ms-tag ms-tag--success">WCAG AA ≥ 4.5:1 Verified</span>
+        </div>
+        <div class="ms-swatch-grid">
+          ${swatches.map(sw => `
+            <div class="ms-swatch">
+              <div class="ms-swatch-chip" style="background:var(${sw.token});color:${sw.fg ? `var(${sw.fg})` : 'inherit'}">
+                ${sw.ratio ? `<span class="ms-swatch-ratio ms-num">${sw.ratio}</span>` : ''}
+              </div>
+              <div class="ms-swatch-meta">
+                <strong>${esc(sw.name)}</strong>
+                <code class="ms-code">${sw.token}</code>
+                <span class="ms-caption ms-num">${sw.hex}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+
+      <!-- 3. Spacing, Geometry & Iconography -->
+      <div class="ms-spec-two-col">
+        <section class="ms-spec-card">
+          <div class="ms-spec-head">
+            <h2 class="ms-h2">${esc(t('specSpacing'))}</h2>
+            <span class="ms-tag ms-tag--neutral">4px Base Grid</span>
+          </div>
+          <div class="ms-space-list">
+            ${[4, 8, 12, 16, 20, 24, 28, 32, 48].map(px => `
+              <div class="ms-space-row">
+                <code class="ms-code">--space-${px / 4}</code>
+                <div class="ms-space-bar-wrap"><span class="ms-space-bar" style="width:${px * 3}px"></span></div>
+                <span class="ms-caption ms-num">${px}px</span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="ms-geo-pills">
+            ${meta.geometry.map(([k, v]) => `<div class="ms-geo-pill"><span class="ms-caption">${esc(k)}</span><strong class="ms-num">${esc(v)}</strong></div>`).join('')}
+          </div>
+        </section>
+
+        <section class="ms-spec-card">
+          <div class="ms-spec-head">
+            <h2 class="ms-h2">${esc(t('specIcons'))}</h2>
+            <span class="ms-tag ms-tag--neutral">Stroke ${window.EDITION_ICON_CFG.strokeWidth}px · ${window.EDITION_ICON_CFG.linecap}</span>
+          </div>
+          <div class="ms-icon-sizes">
+            ${[16, 18, 20, 24].map(sz => `<div class="ms-icon-size-chip">${icon('shield', sz)}<span class="ms-caption ms-num">${sz}px</span></div>`).join('')}
+          </div>
+          <div class="ms-icon-grid">
+            ${iconNames.map(n => `<div class="ms-icon-cell" title="${n}">${icon(n, 20)}<span>${n}</span></div>`).join('')}
+          </div>
+        </section>
+      </div>
+
+      <!-- 4. Motion Choreography Lab -->
+      <section class="ms-spec-card">
+        <div class="ms-spec-head">
+          <h2 class="ms-h2">${esc(t('specMotion'))}</h2>
+          <span class="ms-tag ms-tag--info">${esc(meta.motionName)}</span>
+        </div>
+        <p class="ms-caption ms-mb-12">${esc(t('specReducedMotionNote'))}</p>
+        <div class="ms-motion-grid">
+          <div class="ms-motion-tokens">
+            ${meta.motionTokens.map(([tok, val, desc]) => `
+              <div class="ms-motion-tok-row">
+                <code class="ms-code">${tok}</code>
+                <strong class="ms-num">${val}</strong>
+                <span class="ms-caption">${esc(desc)}</span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="ms-motion-lab">
+            <div class="ms-btn-group">
+              <button type="button" class="ms-btn ms-btn--default ms-btn--sm" onclick="triggerMotionDemo('micro')">${icon('play', 14)}<span>Micro Hover/Press</span></button>
+              <button type="button" class="ms-btn ms-btn--default ms-btn--sm" onclick="triggerMotionDemo('state')">${icon('play', 14)}<span>State Transition</span></button>
+              <button type="button" class="ms-btn ms-btn--default ms-btn--sm" onclick="triggerMotionDemo('drawer')">${icon('play', 14)}<span>Drawer Enter/Exit</span></button>
+              <button type="button" class="ms-btn ms-btn--default ms-btn--sm" onclick="triggerMotionDemo('modal')">${icon('play', 14)}<span>Modal Scale</span></button>
+            </div>
+            <div class="ms-motion-stage" id="ms-motion-stage">
+              <div class="ms-motion-actor">
+                ${icon('sparkles', 18)}
+                <span>Mothership Motion Token Preview</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Component State Gallery -->
+      <section class="ms-spec-card">
+        <div class="ms-spec-head">
+          <h2 class="ms-h2">${esc(t('specComponents'))}</h2>
+          <span class="ms-tag ms-tag--neutral">Default · Hover · Focus · Disabled · Error</span>
+        </div>
+        <div class="ms-comp-gallery">
+          <div class="ms-comp-row">
+            <span class="ms-label">Buttons</span>
+            <div class="ms-btn-group ms-wrap">
+              <button type="button" class="ms-btn ms-btn--primary" onclick="showToast('Primary action triggered','success')">Primary</button>
+              <button type="button" class="ms-btn ms-btn--default">Default</button>
+              <button type="button" class="ms-btn ms-btn--ghost">Ghost</button>
+              <button type="button" class="ms-btn ms-btn--danger">Danger</button>
+              <button type="button" class="ms-btn ms-btn--primary" disabled>Disabled</button>
+              <button type="button" class="ms-btn ms-btn--default ms-btn--sm">Small</button>
+            </div>
+          </div>
+          <div class="ms-comp-row">
+            <span class="ms-label">Status Tags</span>
+            <div class="ms-btn-group ms-wrap">
+              ${statusPill('enabled')}
+              ${statusPill('pending_enable')}
+              ${statusPill('failed')}
+              ${statusPill('stopped')}
+              <span class="ms-tag ms-tag--info"><span class="ms-dot"></span><span>Info / Sync</span></span>
+            </div>
+          </div>
+          <div class="ms-comp-row">
+            <span class="ms-label">Inputs</span>
+            <div class="ms-comp-inputs">
+              <input class="ms-input" placeholder="Default input" aria-label="Default input">
+              <input class="ms-input is-error" value="invalid-alias!" aria-invalid="true" aria-label="Error input">
+              <input class="ms-input" value="Read-only value" readonly aria-label="Read-only input">
+              <input class="ms-input" value="Disabled value" disabled aria-label="Disabled input">
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function hydrateSpecMeasurements() {
+  const uiEl = document.getElementById('spec-font-ui');
+  const monoEl = document.getElementById('spec-font-mono');
+  if (uiEl) uiEl.textContent = getComputedStyle(document.body).fontFamily;
+  if (monoEl) {
+    const c = document.querySelector('.ms-spec-page .ms-code');
+    if (c) monoEl.textContent = getComputedStyle(c).fontFamily;
+  }
+  document.querySelectorAll('[data-measure-role]').forEach(el => {
+    const role = el.getAttribute('data-measure-role');
+    const target = document.querySelector(`[data-metrics-for="${role}"]`);
+    if (!target) return;
+    const cs = getComputedStyle(el);
+    const fs = Math.round(parseFloat(cs.fontSize) * 10) / 10;
+    const lh = Math.round(parseFloat(cs.lineHeight) * 10) / 10;
+    const ls = cs.letterSpacing === 'normal' ? '0' : cs.letterSpacing;
+    target.textContent = `${fs}px / ${lh}px · w${cs.fontWeight} · ${ls}`;
+  });
+}
+
+/* ---------- Boot ---------- */
+function bootPrototype() {
+  try {
+    const savedLang = localStorage.getItem('ms-proto-lang');
+    if (savedLang && I18N[savedLang]) state.lang = savedLang;
+    const savedTheme = localStorage.getItem('ms-proto-theme-' + window.EDITION_ID);
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      document.documentElement.setAttribute('data-theme', savedTheme);
+    } else {
+      document.documentElement.setAttribute('data-theme', window.EDITION_DEFAULT_THEME || 'light');
+    }
+  } catch {
+    document.documentElement.setAttribute('data-theme', window.EDITION_DEFAULT_THEME || 'light');
+  }
+  document.documentElement.lang = state.lang;
+
+  const validPages = ['models', 'skills', 'mcp', 'agents', 'work', 'usage', 'users', 'orgs', 'members', 'spec'];
+  const hash = location.hash.replace('#', '');
+  if (validPages.includes(hash)) {
+    state.page = hash;
+    if (['work', 'usage'].includes(hash)) state.mode = 'work';
+    else if (hash !== 'spec') state.mode = 'admin';
+  }
+  renderAll();
+  window.addEventListener('hashchange', () => {
+    const next = location.hash.replace('#', '');
+    if (validPages.includes(next) && next !== state.page) navigateTo(next);
+  });
+}
+
+
+/* ==========================================================================
+   EDITION 1: BOTANICAL SLATE — Page Renderers & Design Spec Metadata
+   ========================================================================== */
+
+window.EDITION_ID = 'v1';
+window.EDITION_DEFAULT_THEME = 'light';
+window.EDITION_ICON_CFG = { strokeWidth: 1.65, linecap: 'round', linejoin: 'round' };
+window.EDITION_SPEC = {
+  tagline: {
+    'zh-CN': '森林研石 (Botanical Slate) · 延续深绿暖白品牌基因的瑞士编辑级精修方案',
+    'en-US': 'Botanical Slate · Editorial refinement of Mothership’s deep forest & warm alabaster identity',
+  },
+  typePersonality: 'Humanist Neo-Grotesque + JetBrains Mono',
+  motionName: 'Calm Architectural · cubic-bezier(0.22, 1, 0.36, 1)',
+  geometry: [
+    ['Sidebar Width', '240px'],
+    ['Header Height', '58px'],
+    ['Control (SM / MD / LG)', '30 / 36 / 44px'],
+    ['Radius (Ctrl / Card / Lg)', '8 / 12 / 16px'],
+  ],
+  motionTokens: [
+    ['--dur-fast', '140ms', 'Hover, button press, popover'],
+    ['--dur-base', '220ms', 'Tabs, modal enter, sidebar slide'],
+    ['--dur-drawer', '280ms', 'WorkDrawer slide-in entrance'],
+    ['--dur-drawer-exit', '190ms', 'Asymmetric 68% exit speed'],
+    ['--ease-out', 'cubic-bezier(0.22, 1, 0.36, 1)', 'Decelerated calm arrival'],
+  ],
+  swatchesLight: [
+    { name: 'Forest Brand', token: '--ms-brand', hex: '#1F4B3E', fg: '--ms-on-brand', ratio: '9.84:1' },
+    { name: 'Deep Pine Rail', token: '--ms-rail', hex: '#14332A', fg: '--ms-rail-ink', ratio: '12.14:1' },
+    { name: 'Luminous Sage', token: '--ms-rail-accent', hex: '#CFE6A8', fg: '--ms-rail', ratio: '10.11:1' },
+    { name: 'Warm Alabaster', token: '--ms-canvas', hex: '#F6F7F2', fg: '--ms-ink', ratio: '14.04:1' },
+    { name: 'Porcelain Surface', token: '--ms-surface', hex: '#FFFFFF', fg: '--ms-ink', ratio: '15.11:1' },
+    { name: 'Moss Mist Subtle', token: '--ms-subtle', hex: '#EAEFE4', fg: '--ms-ink-secondary', ratio: '6.10:1' },
+    { name: 'Primary Ink', token: '--ms-ink', hex: '#162A23', fg: '--ms-surface', ratio: '15.11:1' },
+    { name: 'Secondary Ink', token: '--ms-ink-secondary', hex: '#4A5C53', fg: '--ms-surface', ratio: '7.13:1' },
+    { name: 'Success', token: '--ms-success', hex: '#1D5E3F', fg: '--ms-success-bg', ratio: '6.91:1' },
+    { name: 'Warning', token: '--ms-warning', hex: '#8A530B', fg: '--ms-warning-bg', ratio: '5.79:1' },
+    { name: 'Danger', token: '--ms-danger', hex: '#A82E26', fg: '--ms-danger-bg', ratio: '5.96:1' },
+  ],
+  swatchesDark: [
+    { name: 'Sage Primary', token: '--ms-brand', hex: '#CFE6A8', fg: '--ms-on-brand', ratio: '11.53:1' },
+    { name: 'Obsidian Canvas', token: '--ms-canvas', hex: '#111615', fg: '--ms-ink', ratio: '16.10:1' },
+    { name: 'Raised Slate', token: '--ms-surface', hex: '#18201E', fg: '--ms-ink', ratio: '14.64:1' },
+    { name: 'Deep Pine Rail', token: '--ms-rail', hex: '#102821', fg: '--ms-rail-ink', ratio: '13.20:1' },
+    { name: 'Primary Ink', token: '--ms-ink', hex: '#ECF2EE', fg: '--ms-surface', ratio: '14.64:1' },
+    { name: 'Secondary Ink', token: '--ms-ink-secondary', hex: '#9EAEA6', fg: '--ms-surface', ratio: '7.17:1' },
+    { name: 'Success', token: '--ms-success', hex: '#86D4A7', fg: '--ms-success-bg', ratio: '8.23:1' },
+    { name: 'Warning', token: '--ms-warning', hex: '#F0BE6E', fg: '--ms-warning-bg', ratio: '8.69:1' },
+    { name: 'Danger', token: '--ms-danger', hex: '#F59C95', fg: '--ms-danger-bg', ratio: '7.43:1' },
+  ],
+};
+
+function renderSidebar() {
+  const acc = state.accounts[state.activeAccountIdx];
+  const isAdminAcc = acc.role !== 'roleMember';
+  const navBtn = (id, ico, label) => `
+    <button type="button" class="v1-nav-item ${state.page === id ? 'is-active' : ''}" aria-current="${state.page === id ? 'page' : 'false'}" onclick="navigateTo('${id}')">
+      ${icon(ico, 18)}<span>${esc(label)}</span>
+    </button>
+  `;
+  const orgHasActive = ['orgs', 'members'].includes(state.page);
+  const resHasActive = ['models', 'skills', 'mcp', 'agents'].includes(state.page);
+
+  document.getElementById('v1-sidebar').innerHTML = `
+    <div class="v1-brand-row">
+      <a class="v1-brand" href="#models" onclick="event.preventDefault();navigateTo('models')">
+        <span class="v1-brand-mark">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M5 24V8l11 11L27 8v16M11 24v-8m10 8v-8" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span>Mothership</span>
+      </a>
+      <button type="button" id="btn-collapse-sidebar" class="v1-rail-btn v1-desktop-only" aria-label="${esc(t('collapseSidebar'))}" title="${esc(t('collapseSidebar'))}" onclick="toggleSidebar()">
+        ${icon('sidebarCollapse', 18)}
+      </button>
+      <button type="button" class="v1-rail-btn v1-mobile-only" aria-label="${esc(t('closeNav'))}" onclick="toggleMobileNav(false)">
+        ${icon('close', 18)}
+      </button>
+    </div>
+
+    ${isAdminAcc ? `
+      <div class="v1-mode-switch" role="tablist" aria-label="Workspace or Admin">
+        <button type="button" role="tab" aria-selected="${state.mode === 'work'}" class="v1-mode-btn ${state.mode === 'work' ? 'is-active' : ''}" onclick="switchMode('work')">${esc(t('modeWork'))}</button>
+        <button type="button" role="tab" aria-selected="${state.mode === 'admin'}" class="v1-mode-btn ${state.mode === 'admin' ? 'is-active' : ''}" onclick="switchMode('admin')">${esc(t('modeAdmin'))}</button>
+      </div>
+    ` : ''}
+
+    <nav class="v1-nav-scroll" aria-label="Primary Navigation">
+      ${state.mode === 'work' ? `
+        ${navBtn('work', 'workspace', t('navWork'))}
+        ${navBtn('usage', 'usage', t('navUsage'))}
+      ` : `
+        ${navBtn('users', 'users', t('navUsers'))}
+        <button type="button" class="v1-nav-group-btn ${!state.groupOpen.orgAccess && orgHasActive ? 'has-active' : ''}" aria-expanded="${state.groupOpen.orgAccess}" onclick="toggleGroup('orgAccess')">
+          <span>${esc(t('groupOrgAccess'))}</span>${icon('chevronDown', 15)}
+        </button>
+        ${state.groupOpen.orgAccess ? `
+          ${navBtn('orgs', 'org', t('navOrgs'))}
+          ${navBtn('members', 'members', t('navMembers'))}
+        ` : ''}
+        <button type="button" class="v1-nav-group-btn ${!state.groupOpen.resources && resHasActive ? 'has-active' : ''}" aria-expanded="${state.groupOpen.resources}" onclick="toggleGroup('resources')">
+          <span>${esc(t('groupResources'))}</span>${icon('chevronDown', 15)}
+        </button>
+        ${state.groupOpen.resources ? `
+          ${navBtn('models', 'models', t('navModels'))}
+          ${navBtn('skills', 'skills', t('navSkills'))}
+          ${navBtn('mcp', 'mcp', t('navMcp'))}
+          ${navBtn('agents', 'agents', t('navAgents'))}
+        ` : ''}
+      `}
+    </nav>
+
+    <div class="v1-sidebar-foot">
+      ${navBtn('spec', 'spec', t('navSpec'))}
+      <div class="v1-edition-bar" aria-label="${esc(t('switchEditionLabel'))}">
+        <a class="v1-edition-link is-current" href="v1-botanical.html#${state.page}">V1</a>
+        <a class="v1-edition-link" href="v2-instrument.html#${state.page}">V2</a>
+        <a class="v1-edition-link" href="v3-orbital.html#${state.page}">V3</a>
+      </div>
+      <a class="v1-nav-item" style="min-height:32px;font-size:12px" href="index.html">${icon('external', 14)}<span>${esc(t('backToHub'))}</span></a>
+    </div>
+  `;
+}
+
+function renderTopbar() {
+  const acc = state.accounts[state.activeAccountIdx];
+  const dark = isDark();
+  const pageTitleMap = {
+    models: 'navModels', skills: 'navSkills', mcp: 'navMcp', agents: 'navAgents',
+    work: 'navWork', usage: 'navUsage', users: 'navUsers', orgs: 'navOrgs', members: 'navMembers', spec: 'navSpec'
+  };
+  const scopeLabel = ['work', 'usage'].includes(state.page)
+    ? t('scopePersonal')
+    : ['members'].includes(state.page)
+      ? `${t('scopeOrgPrefix')} · ${orgName(state.orgs[state.orgSelected].id)}`
+      : t('scopePlatform');
+
+  document.getElementById('v1-topbar').innerHTML = `
+    <div class="v1-topbar-left">
+      <button type="button" class="ms-icon-btn v1-mobile-only" aria-label="${esc(t('openNav'))}" onclick="toggleMobileNav(true)">${icon('menu', 18)}</button>
+      ${state.sidebarCollapsed ? `
+        <button type="button" id="btn-expand-sidebar" class="ms-icon-btn v1-desktop-only" aria-label="${esc(t('expandSidebar'))}" title="${esc(t('expandSidebar'))}" onclick="toggleSidebar()">
+          ${icon('sidebarExpand', 18)}
+        </button>
+      ` : ''}
+      <div class="v1-crumb">
+        <span class="v1-scope-pill">${icon('org', 14)}<span>${esc(scopeLabel)}</span></span>
+        <span>/</span>
+        <strong>${esc(t(pageTitleMap[state.page] || 'navModels'))}</strong>
+      </div>
+    </div>
+
+    <div class="v1-topbar-right">
+      <button type="button" class="ms-btn ms-btn--default ms-btn--sm v1-desktop-only" onclick="openCommandPalette()" title="⌘K">
+        ${icon('search', 14)}<span class="ms-muted">⌘K</span>
+      </button>
+      <button type="button" class="ms-btn ms-btn--ghost ms-btn--sm" aria-label="${esc(t('switchLang'))}" onclick="toggleLang()">
+        ${icon('globe', 16)}<span class="ms-lang-label">${state.lang === 'zh-CN' ? '中文' : 'EN'}</span>
+      </button>
+      <button type="button" class="ms-icon-btn" aria-label="${esc(t('toggleTheme'))}" title="${esc(dark ? t('themeLight') : t('themeDark'))}" onclick="toggleTheme()">
+        ${icon(dark ? 'sun' : 'moon', 18)}
+      </button>
+      <div class="ms-popover-wrap">
+        <button type="button" class="v1-account-btn" aria-label="${esc(t('accountMenu'))}" title="${esc(accountName(acc) + ' · ' + acc.email)}" onclick="togglePopover('pop-account', event)">
+          <span class="v1-avatar">${esc(acc.initial)}</span>
+          <span class="v1-account-name">${esc(accountName(acc))}</span>
+          ${icon('chevronDown', 14)}
+        </button>
+        <div class="ms-popover" id="pop-account" role="menu">
+          <div class="ms-popover-sec">${esc(t('signedInAccounts'))}</div>
+          ${state.accounts.map((a, idx) => `
+            <button type="button" class="ms-popover-item" role="menuitem" onclick="switchAccount(${idx})">
+              <span class="ms-popover-item-left">
+                <span class="v1-avatar" style="width:22px;height:22px;font-size:11px">${esc(a.initial)}</span>
+                <span><strong>${esc(accountName(a))}</strong><br><span class="ms-caption">${esc(t(a.role))}</span></span>
+              </span>
+              ${idx === state.activeAccountIdx ? icon('check', 15) : ''}
+            </button>
+          `).join('')}
+          <div class="ms-popover-sep"></div>
+          <button type="button" class="ms-popover-item" role="menuitem" onclick="closePopovers();showToast('${esc(t('editName'))}','info')">
+            <span class="ms-popover-item-left">${icon('settings', 15)}<span>${esc(t('accountSettings'))}</span></span>
+          </button>
+          <button type="button" class="ms-popover-item ms-popover-item--danger" role="menuitem" onclick="promptSignOut()">
+            <span class="ms-popover-item-left">${icon('logout', 15)}<span>${esc(t('signOutCurrent'))}</span></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderModelsPage() {
+  const pendingEnable = state.models.filter(m => m.verified && hasAnyGrant(m.grant) && m.status !== 'enabled');
+  const q = state.search.trim().toLowerCase();
+  const rows = state.models.filter(m => {
+    const matchQ = !q || [m.name, m.alias, m.upstreamId, m.protocol].join(' ').toLowerCase().includes(q);
+    const matchSt = state.filterStatus === 'all' || m.status === state.filterStatus;
+    const matchProto = state.filterSecondary === 'all' || m.protocol === state.filterSecondary;
+    return matchQ && matchSt && matchProto;
+  });
+
+  return `
+    <div class="ms-page">
+      <div class="ms-page-head">
+        <div>
+          <h1 class="ms-h1">${esc(t('titleModels'))}</h1>
+          <p class="ms-page-desc">${esc(t('descModels'))}</p>
+        </div>
+        <button type="button" class="ms-btn ms-btn--primary" onclick="openConnectDrawer()">${icon('plus', 16)}<span>${esc(t('connectModel'))}</span></button>
+      </div>
+
+      <div class="v1-tabs" role="tablist">
+        ${[
+          ['models', t('tabModels'), state.models.length],
+          ['quotas', t('tabQuotas'), state.quotas.length],
+          ['usage', t('tabUsage'), state.usageLogs.length],
+        ].map(([k, lbl, cnt]) => `
+          <button type="button" role="tab" aria-selected="${state.modelTab === k}" class="v1-tab ${state.modelTab === k ? 'is-active' : ''}" onclick="state.modelTab='${k}';renderMain()">
+            <span>${esc(lbl)}</span><span class="v1-tab-count">${cnt}</span>
+          </button>
+        `).join('')}
+      </div>
+
+      ${state.modelTab === 'models' ? `
+        ${pendingEnable.length ? `
+          <div class="v1-callout" role="status">
+            <div class="v1-callout-left">
+              ${icon('alertTriangle', 18)}
+              <span>${esc(t('bannerNeedEnable', { n: pendingEnable.length, name: pendingEnable[0].name }))}</span>
+            </div>
+            <button type="button" class="ms-btn ms-btn--default ms-btn--sm" onclick="openDetailDrawer('models','${pendingEnable[0].id}')">
+              ${esc(t('bannerQuickEnable'))}
+            </button>
+          </div>
+        ` : ''}
+
+        <div class="v1-toolbar">
+          <label class="ms-input-wrap">
+            ${icon('search', 16)}
+            <input type="search" value="${esc(state.search)}" placeholder="${esc(t('searchModels'))}" aria-label="${esc(t('searchModels'))}" oninput="state.search=this.value;renderMain()">
+          </label>
+          <select class="ms-select" aria-label="${esc(t('filterAllStatus'))}" onchange="state.filterStatus=this.value;renderMain()">
+            <option value="all" ${state.filterStatus === 'all' ? 'selected' : ''}>${esc(t('filterAllStatus'))}</option>
+            <option value="enabled" ${state.filterStatus === 'enabled' ? 'selected' : ''}>${esc(t('filterEnabled'))}</option>
+            <option value="pending_enable" ${state.filterStatus === 'pending_enable' ? 'selected' : ''}>${esc(t('filterPendingEnable'))}</option>
+            <option value="failed" ${state.filterStatus === 'failed' ? 'selected' : ''}>${esc(t('filterFailed'))}</option>
+          </select>
+          <select class="ms-select" aria-label="${esc(t('filterAllProtocol'))}" onchange="state.filterSecondary=this.value;renderMain()">
+            <option value="all" ${state.filterSecondary === 'all' ? 'selected' : ''}>${esc(t('filterAllProtocol'))}</option>
+            <option value="OpenAI 兼容" ${state.filterSecondary === 'OpenAI 兼容' ? 'selected' : ''}>OpenAI 兼容</option>
+            <option value="Anthropic" ${state.filterSecondary === 'Anthropic' ? 'selected' : ''}>Anthropic</option>
+          </select>
+        </div>
+
+        ${rows.length ? `
+          <div class="v1-table-card">
+            <div class="v1-table-scroll">
+              <table class="v1-table">
+                <thead>
+                  <tr>
+                    <th style="width:185px">${esc(t('colModel'))}</th>
+                    <th style="width:225px">${esc(t('colProtocolModel'))}</th>
+                    <th style="width:205px">${esc(t('colVersionStatus'))}</th>
+                    <th style="width:155px">${esc(t('accessScope'))}</th>
+                    <th style="width:120px">${esc(t('lastTest'))}</th>
+                    <th class="col-fixed" style="width:168px">${esc(t('actions'))}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map(m => {
+                    const avail = modelAvailability(m);
+                    return `
+                      <tr>
+                        <td>
+                          <div class="v1-cell-primary">
+                            <button type="button" class="v1-cell-link" onclick="openDetailDrawer('models','${m.id}')">${esc(m.name)}</button>
+                            <span class="ms-code">${esc(m.alias)}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div class="v1-cell-primary">
+                            <span class="ms-body-strong">${esc(m.protocol)}</span>
+                            <span class="v1-cell-sub ms-mono">${esc(m.upstreamId)}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div class="v1-cell-primary">
+                            <div class="ms-inline-gap">
+                              ${statusPill(m.status)}
+                              <span class="ms-caption ms-num">${m.activeRev ? 'v' + m.activeRev : 'cand. v' + m.candidateRev}</span>
+                            </div>
+                            <span class="v1-cell-sub">${esc(t(avail.key))}</span>
+                          </div>
+                        </td>
+                        <td><span class="ms-body">${esc(formatScope(m.grant))}</span></td>
+                        <td>${formatDateTime(m.testedAt)}</td>
+                        <td class="col-fixed">
+                          <div class="v1-actions-cell">
+                            <button type="button" class="ms-btn--link" onclick="openDetailDrawer('models','${m.id}')">${esc(t('actView'))}</button>
+                            <button type="button" class="ms-btn--link" onclick="openGrantDrawer('models','${m.id}')">${esc(t('actGrant'))}</button>
+                            <div class="ms-popover-wrap">
+                              <button type="button" class="ms-btn--link" aria-label="${esc(t('actMore'))}" onclick="togglePopover('act-m-${m.id}', event)">${esc(t('actMore'))} ▾</button>
+                              <div class="ms-popover" id="act-m-${m.id}" role="menu">
+                                ${m.status !== 'enabled' ? `<button type="button" class="ms-popover-item" role="menuitem" onclick="promptEnableModel('${m.id}')">${esc(t('actEnable'))}</button>` : ''}
+                                <button type="button" class="ms-popover-item" role="menuitem" onclick="runTestModel('${m.id}')">${esc(t('actTest'))}</button>
+                                ${m.status === 'enabled' ? `<div class="ms-popover-sep"></div><button type="button" class="ms-popover-item ms-popover-item--danger" role="menuitem" onclick="promptDisableResource('models','${m.id}')">${esc(t('actDisable'))}</button>` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="v1-table-foot">
+              <span class="ms-num">${esc(t('totalRecords', { n: rows.length }))}</span>
+              <span>1 / 1</span>
+            </div>
+          </div>
+        ` : `
+          <div class="ms-empty-box">
+            ${icon('search', 24)}
+            <strong>${esc(t('emptyTitle'))}</strong>
+            <p class="ms-caption">${esc(t('emptyDesc'))}</p>
+            <button type="button" class="ms-btn ms-btn--default ms-btn--sm" onclick="state.search='';state.filterStatus='all';state.filterSecondary='all';renderMain()">${esc(t('actResetFilter'))}</button>
+          </div>
+        `}
+      ` : state.modelTab === 'quotas' ? `
+        <div class="v1-table-card">
+          <div class="v1-table-scroll">
+            <table class="v1-table" style="min-width:680px">
+              <thead><tr><th>${esc(t('colUser'))}</th><th>${esc(t('colOrg'))}</th><th>${esc(t('wsMonthlyBudget'))}</th><th>${esc(t('usageTotalCalls'))}</th><th>${esc(t('colStatus'))}</th></tr></thead>
+              <tbody>
+                ${state.quotas.map(q => {
+                  const pct = Math.min(100, Math.round((q.used / q.monthlyLimit) * 100));
+                  return `<tr>
+                    <td><strong>${esc(q.user)}</strong></td>
+                    <td>${esc(q.org)}</td>
+                    <td style="width:240px">
+                      <div class="ms-spread ms-caption ms-num"><span>¥${q.used.toFixed(2)}</span><span>¥${q.monthlyLimit.toFixed(2)} (${pct}%)</span></div>
+                      <div class="v1-progress-track" style="margin-top:6px"><div class="v1-progress-fill" style="width:${pct}%"></div></div>
+                    </td>
+                    <td class="ms-num">${q.calls}</td>
+                    <td>${statusPill(q.status)}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : `
+        <div class="v1-table-card">
+          <div class="v1-table-scroll">
+            <table class="v1-table" style="min-width:680px">
+              <thead><tr><th>${esc(t('lastTest'))}</th><th>${esc(t('colModel'))}</th><th>Source</th><th>Tokens</th><th>Cost</th><th>Latency</th></tr></thead>
+              <tbody>
+                ${state.usageLogs.map(l => `<tr>
+                  <td>${formatDateTime(l.time)}</td>
+                  <td><strong>${esc(l.model)}</strong></td>
+                  <td>${esc(l.source)}</td>
+                  <td class="ms-num">${esc(l.tokens)}</td>
+                  <td class="ms-num">${esc(l.cost)}</td>
+                  <td class="ms-num">${esc(l.latency)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderGenericResourcePage(kind) {
+  const meta = {
+    skills: { title: 'titleSkills', desc: 'descSkills', cta: 'uploadSkill', search: 'searchSkills' },
+    mcp:    { title: 'titleMcp', desc: 'descMcp', cta: 'registerMcp', search: 'searchMcp' },
+    agents: { title: 'titleAgents', desc: 'descAgents', cta: 'createAgent', search: 'searchAgents' },
+  }[kind];
+  const q = state.search.trim().toLowerCase();
+  const rows = state[kind].filter(r => !q || (r.name + ' ' + r.alias + ' ' + (r.description || '') + ' ' + (r.transport || '')).toLowerCase().includes(q));
+
+  return `
+    <div class="ms-page">
+      <div class="ms-page-head">
+        <div>
+          <h1 class="ms-h1">${esc(t(meta.title))}</h1>
+          <p class="ms-page-desc">${esc(t(meta.desc))}</p>
+        </div>
+        <button type="button" class="ms-btn ms-btn--primary" onclick="showToast('${esc(t(meta.cta))} · Prototype preview','info')">${icon('plus', 16)}<span>${esc(t(meta.cta))}</span></button>
+      </div>
+      <div class="v1-toolbar">
+        <label class="ms-input-wrap">
+          ${icon('search', 16)}
+          <input type="search" value="${esc(state.search)}" placeholder="${esc(t(meta.search))}" aria-label="${esc(t(meta.search))}" oninput="state.search=this.value;renderMain()">
+        </label>
+      </div>
+      <div class="v1-table-card">
+        <div class="v1-table-scroll">
+          <table class="v1-table">
+            <thead>
+              <tr>
+                <th style="width:220px">${esc(t('colNameKey'))}</th>
+                ${kind === 'skills' ? `<th style="width:110px">${esc(t('colCurrentVersion'))}</th><th style="width:160px">${esc(t('colFiles'))}</th>` : ''}
+                ${kind === 'mcp' ? `<th style="width:165px">${esc(t('colTransport'))}</th><th style="width:90px">${esc(t('colTools'))}</th><th style="width:140px">${esc(t('colRuntime'))}</th>` : ''}
+                ${kind === 'agents' ? `<th style="width:260px">${esc(t('colDependencies'))}</th><th style="width:95px">${esc(t('colCurrentVersion'))}</th>` : ''}
+                <th style="width:165px">${esc(t('accessScope'))}</th>
+                <th style="width:120px">${esc(t('colStatus'))}</th>
+                <th class="col-fixed" style="width:148px">${esc(t('actions'))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr>
+                  <td>
+                    <div class="v1-cell-primary">
+                      <button type="button" class="v1-cell-link" onclick="openDetailDrawer('${kind}','${r.id}')">${esc(r.name)}</button>
+                      <span class="ms-code">${esc(r.alias)}</span>
+                    </div>
+                  </td>
+                  ${kind === 'skills' ? `<td class="ms-num">${r.activeRev ? 'v' + r.activeRev : 'draft v' + r.candidateRev}</td><td class="ms-num">${esc(r.files)}</td>` : ''}
+                  ${kind === 'mcp' ? `<td>${esc(r.transport)}</td><td class="ms-num">${r.toolsCount}</td><td>${statusPill(r.runtimeState)} <span class="ms-caption ms-num">${r.sessions} sess.</span></td>` : ''}
+                  ${kind === 'agents' ? `<td><div class="ms-chip-list">${r.deps.map(d => `<span class="ms-tag ms-tag--neutral">${esc(d)}</span>`).join('')}</div></td><td class="ms-num">${r.activeRev ? 'v' + r.activeRev : 'v1'}</td>` : ''}
+                  <td>${esc(formatScope(r.grant))}</td>
+                  <td>${statusPill(r.status)}</td>
+                  <td class="col-fixed">
+                    <div class="v1-actions-cell">
+                      <button type="button" class="ms-btn--link" onclick="openDetailDrawer('${kind}','${r.id}')">${esc(t('actView'))}</button>
+                      <button type="button" class="ms-btn--link" onclick="openGrantDrawer('${kind}','${r.id}')">${esc(t('actGrant'))}</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="v1-table-foot"><span class="ms-num">${esc(t('totalRecords', { n: rows.length }))}</span><span>1 / 1</span></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderWorkPage() {
+  const readyModels = state.models.filter(m => modelAvailability(m).ready);
+  return `
+    <div class="ms-page">
+      <div class="ms-page-head">
+        <div>
+          <h1 class="ms-h1">${esc(t('titleWork'))}</h1>
+          <p class="ms-page-desc">${esc(t('descWork'))}</p>
+        </div>
+        <button type="button" class="ms-btn ms-btn--default" onclick="showToast('${esc(t('connectLocalDsh'))}','info')">${icon('laptop', 16)}<span>${esc(t('connectLocalDsh'))}</span></button>
+      </div>
+
+      <div class="v1-card-grid-2">
+        <article class="v1-card">
+          <div class="v1-card-head">
+            <div class="ms-inline-gap">
+              <div class="v1-card-icon">${icon('cloud', 20)}</div>
+              <div>
+                <h2 class="ms-h2">${esc(t('cloudWorkspace'))}</h2>
+                <p class="ms-caption">${esc(t('wsPoolName'))}</p>
+              </div>
+            </div>
+            ${statusPill('running')}
+          </div>
+          <div class="ms-caption ms-num">${esc(t('wsRunningSpec'))}</div>
+          <div class="ms-alert ms-alert--info">${icon('refresh', 16)}<span>${esc(t('wsRuntimeVer'))}</span></div>
+          <div class="ms-btn-group ms-wrap">
+            <button type="button" class="ms-btn ms-btn--primary" onclick="showToast('Opening DSH Workspace in new tab…','success')"><span>${esc(t('actOpenDsh'))}</span>${icon('external', 15)}</button>
+            <button type="button" class="ms-btn ms-btn--default" onclick="showToast('${esc(t('actUpdateRestart'))}','info')">${esc(t('actUpdateRestart'))}</button>
+          </div>
+        </article>
+
+        <article class="v1-card">
+          <div class="v1-card-head">
+            <div class="ms-inline-gap">
+              <div class="v1-card-icon">${icon('laptop', 20)}</div>
+              <div>
+                <h2 class="ms-h2">${esc(t('localWorkspace'))}</h2>
+                <p class="ms-caption">${esc(t('wsLocalDevice'))}</p>
+              </div>
+            </div>
+            ${statusPill('online')}
+          </div>
+          <p class="ms-caption">${esc(t('wsLocalDesc'))}</p>
+          <div class="ms-btn-group ms-wrap" style="margin-top:auto">
+            <button type="button" class="ms-btn ms-btn--default" onclick="showToast('Opening local loopback DSH…','success')">${icon('terminal', 15)}<span>${esc(t('actOpenLocal'))}</span></button>
+            <button type="button" class="ms-btn ms-btn--ghost" onclick="showToast('Opening via control plane relay…','info')">${esc(t('actOpenRelay'))}</button>
+          </div>
+        </article>
+      </div>
+
+      <section class="v1-card">
+        <div class="ms-spread ms-wrap">
+          <div>
+            <h2 class="ms-h2">${esc(t('wsQuotaTitle'))}</h2>
+            <p class="ms-caption">${esc(t('wsUnavailableNote'))}</p>
+          </div>
+          <button type="button" class="ms-btn--link" onclick="navigateTo('usage','work')">${esc(t('actViewUsage'))} →</button>
+        </div>
+        <div class="ms-spread ms-wrap">
+          <div>
+            <div class="ms-caption">${esc(t('wsMonthlyBudget'))}</div>
+            <div class="ms-display">¥142.80 <span class="ms-body ms-muted">/ ¥500.00</span></div>
+          </div>
+          <div style="min-width:220px;flex:0 1 320px">
+            <div class="ms-spread ms-caption ms-num"><span>28.6%</span><span>${esc(t('wsRemaining'))} ¥357.20</span></div>
+            <div class="v1-progress-track" style="margin-top:8px"><div class="v1-progress-fill" style="width:28.6%"></div></div>
+          </div>
+        </div>
+        <div>
+          <div class="ms-label ms-mb-8">${esc(t('wsAvailableModels'))} (${readyModels.length})</div>
+          <div class="v1-model-pills">
+            ${readyModels.map(m => `
+              <div class="v1-model-pill">
+                <div><div class="ms-body-strong">${esc(m.name)}</div><code class="ms-code">${esc(m.alias)}</code></div>
+                ${statusPill('enabled')}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function renderUsagePage() {
+  const maxCost = Math.max(...state.usageTrend.map(x => x.cost));
+  return `
+    <div class="ms-page">
+      <div class="ms-page-head">
+        <div>
+          <h1 class="ms-h1">${esc(t('titleUsage'))}</h1>
+          <p class="ms-page-desc">${esc(t('descUsage'))}</p>
+        </div>
+      </div>
+      <div class="v1-card-grid-4">
+        <div class="v1-kpi-card"><span class="ms-caption">${esc(t('usageTotalSpend'))}</span><strong class="ms-display">¥142.80</strong><span class="ms-caption">28.6% of ¥500</span></div>
+        <div class="v1-kpi-card"><span class="ms-caption">${esc(t('usageTotalCalls'))}</span><strong class="ms-display">684</strong><span class="ms-caption">Past 30 days</span></div>
+        <div class="v1-kpi-card"><span class="ms-caption">${esc(t('usageTotalTokens'))}</span><strong class="ms-display">14.2M</strong><span class="ms-caption">In 9.8M · Out 4.4M</span></div>
+        <div class="v1-kpi-card"><span class="ms-caption">${esc(t('usageActiveAgents'))}</span><strong class="ms-display">3</strong><span class="ms-caption">DeepSeek V3.2 top</span></div>
+      </div>
+      <div class="v1-card">
+        <h2 class="ms-h2">${esc(t('usageTrendTitle'))}</h2>
+        <div class="v1-bar-chart" role="img" aria-label="${esc(t('usageTrendTitle'))}">
+          ${state.usageTrend.map(d => `
+            <div class="v1-bar-col">
+              <span class="v1-bar-val">¥${d.cost.toFixed(1)}</span>
+              <div class="v1-bar-fill" style="height:${Math.max(14, Math.round((d.cost / maxCost) * 110))}px"></div>
+              <span class="ms-caption ms-num">${d.day}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      <div class="v1-table-card">
+        <div class="v1-table-scroll">
+          <table class="v1-table" style="min-width:680px">
+            <thead><tr><th>${esc(t('lastTest'))}</th><th>${esc(t('colModel'))}</th><th>Source</th><th>Tokens</th><th>Cost</th><th>Latency</th></tr></thead>
+            <tbody>
+              ${state.usageLogs.map(l => `<tr>
+                <td>${formatDateTime(l.time)}</td><td><strong>${esc(l.model)}</strong></td><td>${esc(l.source)}</td>
+                <td class="ms-num">${esc(l.tokens)}</td><td class="ms-num">${esc(l.cost)}</td><td class="ms-num">${esc(l.latency)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderUsersOrgsMembers(kind) {
+  if (kind === 'users') {
+    const typeLabel = k => k === 'register' ? t('inviteTypeRegister') : k === 'join' ? t('inviteTypeJoin') : t('inviteTypeBoth');
+    return `
+      <div class="ms-page">
+        <div class="ms-page-head">
+          <div><h1 class="ms-h1">${esc(t('titleUsers'))}</h1><p class="ms-page-desc">${esc(t('descUsers'))}</p></div>
+          <button type="button" class="ms-btn ms-btn--primary" onclick="showToast('${esc(t('inviteUser'))}','info')">${icon('plus', 16)}<span>${esc(t('inviteUser'))}</span></button>
+        </div>
+        <div class="v1-tabs">
+          <button type="button" class="v1-tab ${state.userTab === 'users' ? 'is-active' : ''}" onclick="state.userTab='users';renderMain()">${esc(t('tabRegisteredUsers'))} <span class="v1-tab-count">${state.users.length}</span></button>
+          <button type="button" class="v1-tab ${state.userTab === 'invitations' ? 'is-active' : ''}" onclick="state.userTab='invitations';renderMain()">${esc(t('tabInvitations'))} <span class="v1-tab-count">${state.invitations.length}</span></button>
+        </div>
+        ${state.userTab === 'users' ? `
+          <div class="v1-table-card"><div class="v1-table-scroll"><table class="v1-table" style="min-width:740px">
+            <thead><tr><th>${esc(t('colUser'))}</th><th>${esc(t('colSystemRole'))}</th><th>${esc(t('colOrgsJoined'))}</th><th>${esc(t('colStatus'))}</th><th>${esc(t('lastTest'))}</th></tr></thead>
+            <tbody>${state.users.map(u => `<tr>
+              <td><div class="v1-cell-primary"><strong>${esc(u.name)}</strong><span class="v1-cell-sub">${esc(u.email)}</span></div></td>
+              <td><span class="ms-tag ms-tag--neutral">${esc(t(u.role))}</span></td>
+              <td>${u.orgs.map(orgName).join('、')}</td>
+              <td>${statusPill(u.active ? 'enabled' : 'disabled')}</td>
+              <td>${formatDateTime(u.lastActive)}</td>
+            </tr>`).join('')}</tbody>
+          </table></div></div>
+        ` : `
+          <div class="v1-table-card"><div class="v1-table-scroll"><table class="v1-table" style="min-width:740px">
+            <thead><tr><th>Email</th><th>${esc(t('colInviteType'))}</th><th>${esc(t('colTargetOrg'))}</th><th>${esc(t('colInviter'))}</th><th>Expires</th></tr></thead>
+            <tbody>${state.invitations.map(inv => `<tr>
+              <td><strong>${esc(inv.email)}</strong></td>
+              <td><span class="ms-tag ms-tag--neutral">${esc(typeLabel(inv.type))}</span></td>
+              <td>${inv.targetOrg ? esc(orgName(inv.targetOrg)) : '—'}</td>
+              <td>${esc(inv.inviter)}</td>
+              <td>${formatDateTime(inv.expires)}</td>
+            </tr>`).join('')}</tbody>
+          </table></div></div>
+        `}
+      </div>
+    `;
+  }
+  if (kind === 'orgs') {
+    return `
+      <div class="ms-page">
+        <div class="ms-page-head">
+          <div><h1 class="ms-h1">${esc(t('titleOrgs'))}</h1><p class="ms-page-desc">${esc(t('descOrgs'))}</p></div>
+          <button type="button" class="ms-btn ms-btn--primary" onclick="showToast('${esc(t('createOrg'))}','info')">${icon('plus', 16)}<span>${esc(t('createOrg'))}</span></button>
+        </div>
+        <div class="v1-table-card"><div class="v1-table-scroll"><table class="v1-table" style="min-width:720px">
+          <thead><tr><th>${esc(t('colOrg'))}</th><th>${esc(t('colMembersCount'))}</th><th>${esc(t('colWorkspacesCount'))}</th><th>${esc(t('colStatus'))}</th><th>Updated</th></tr></thead>
+          <tbody>${state.orgs.map(o => `<tr>
+            <td><strong>${esc(orgName(o.id))}</strong></td>
+            <td class="ms-num">${o.members}</td>
+            <td class="ms-num">${o.workspaces}</td>
+            <td>${statusPill(o.active ? 'enabled' : 'disabled')}</td>
+            <td>${formatDateTime(o.updated)}</td>
+          </tr>`).join('')}</tbody>
+        </table></div></div>
+      </div>
+    `;
+  }
+  return `
+    <div class="ms-page">
+      <div class="ms-page-head">
+        <div><h1 class="ms-h1">${esc(t('titleMembers'))}</h1><p class="ms-page-desc">${esc(t('descMembers'))}</p></div>
+      </div>
+      <div class="v1-table-card"><div class="v1-table-scroll"><table class="v1-table" style="min-width:860px">
+        <thead><tr><th>${esc(t('colUser'))}</th><th>${esc(t('colOrg'))}</th><th>${esc(t('colSpec'))}</th><th>${esc(t('colCompute'))}</th><th>${esc(t('colDshReady'))}</th><th class="col-fixed" style="width:120px">${esc(t('actions'))}</th></tr></thead>
+        <tbody>${state.memberWorkspaces.map(w => `<tr>
+          <td><div class="v1-cell-primary"><strong>${esc(w.user)}</strong><span class="v1-cell-sub">${esc(w.email)}</span></div></td>
+          <td>${esc(w.org)}</td>
+          <td><div class="v1-cell-primary"><span class="ms-num">${esc(w.spec)}</span><span class="v1-cell-sub">${esc(w.pool)} · ${esc(w.runtime)}</span></div></td>
+          <td>${statusPill(w.compute)}</td>
+          <td>${statusPill(w.dsh)}</td>
+          <td class="col-fixed"><button type="button" class="ms-btn--link" onclick="showToast('${esc(w.user)} · ${esc(t('actConfigure'))}','info')">${esc(t('actConfigure'))}</button></td>
+        </tr>`).join('')}</tbody>
+      </table></div></div>
+    </div>
+  `;
+}
+
+function renderMain() {
+  const el = document.getElementById('v1-main');
+  if (!el) return;
+  if (state.page === 'models') el.innerHTML = renderModelsPage();
+  else if (['skills', 'mcp', 'agents'].includes(state.page)) el.innerHTML = renderGenericResourcePage(state.page);
+  else if (state.page === 'work') el.innerHTML = renderWorkPage();
+  else if (state.page === 'usage') el.innerHTML = renderUsagePage();
+  else if (['users', 'orgs', 'members'].includes(state.page)) el.innerHTML = renderUsersOrgsMembers(state.page);
+  else el.innerHTML = renderSpecPage();
+
+  if (state.page === 'spec') requestAnimationFrame(hydrateSpecMeasurements);
+}
+
+function renderAll() {
+  document.getElementById('v1-shell').classList.toggle('is-collapsed', state.sidebarCollapsed);
+  renderSidebar();
+  renderTopbar();
+  renderMain();
+}
+
+
+bootPrototype();
+  </script>
+</body>
+</html>

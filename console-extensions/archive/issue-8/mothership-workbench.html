@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>工作台 · Mothership</title>
+<style>
+*{box-sizing:border-box}
+body{--bg:#09111e;--card:#101d2f;--panel:#132236;--hover:#1b3049;--line:#273950;--edge:#3b546e;--text:#edf3fb;--sub:#a8bcd3;--muted:#94a9c1;--blue:#95cdff;--accent:#ffa464;--width:810px;--pad:32px;--side:248px;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;color-scheme:dark;margin:0;background:var(--bg);color:var(--text);font:14px/22px -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;display:flex;height:100vh;height:100dvh;overflow:hidden}
+body.light{--bg:#eef2f7;--card:white;--panel:#f7faff;--hover:#dfebfa;--line:#d3deeb;--edge:#b5c8dc;--text:#16263b;--sub:#4a6179;--muted:#52667e;--blue:#175d98;--accent:#9e440c;color-scheme:light}
+button,input,textarea{font:inherit;color:inherit}button,a{cursor:pointer}button{background:none;padding:0;border:0;text-align:left;display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:8px;min-height:36px}button:disabled{cursor:default;opacity:.48}button:not(:disabled):hover,a:hover{background:var(--hover);color:var(--text)}:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+a{text-decoration:none;color:inherit}svg{width:18px;height:18px;flex:none;vertical-align:middle}p,h1,h2,h3{margin:0}h2{font-size:18px;line-height:26px}h3{font-size:15px;font-weight:600}small{font-size:12px;line-height:18px;color:var(--muted)}code{font:12px/19px var(--mono);overflow-wrap:anywhere}.icon{width:36px;height:36px;flex:none}.sm{width:14px;height:14px}.between{display:flex;justify-content:space-between;gap:12px;align-items:center}.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.fill{flex:1;min-width:0}.flow{display:flex;align-items:center;gap:8px}.mobile,[hidden]{display:none!important}*{scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+/* The ship's rail and observation window stay dark in both viewing modes. */
+#rail{--text:#f5f8ff;--hover:#ffffff0e;--muted:#99aec7;--line:#23354b;flex:none;width:var(--side);background:#0d1829;border-right:1px solid var(--line);color:#d0dceb;display:flex;flex-direction:column;padding:0 14px;z-index:4}
+.brand{min-height:70px;padding-left:6px;gap:5px}.brand a{display:flex;align-items:center;color:white;font-weight:650;font-size:20px;letter-spacing:-.6px;gap:9px;border-radius:6px}.mark{width:31px;height:31px}.brand button{color:var(--muted);width:31px}
+#rail .nav,#recent button,#account{justify-content:flex-start;width:100%;padding:7px 12px;gap:12px;min-height:40px;margin:1px 0}.nav kbd{margin-left:auto;font:12px var(--mono);color:var(--muted)}#new{background:#ffad7217;color:#ffb986;border:1px solid #ffa46440;font-weight:600;margin-bottom:8px!important}#new:hover{background:#ffac7029}#recent{overflow:auto;flex:1;min-height:0;margin:16px 0 8px;border-top:1px solid var(--line)}#recent h3{font-weight:500;font-size:12px;color:var(--muted);margin:20px 12px 7px}#recent button{min-height:36px;font-size:13px;gap:10px}#recent svg{color:#8ca3be;width:15px}#recent button[aria-current]{background:#ffffff10;color:white;font-weight:600}
+#account{border-top:1px solid var(--line);border-radius:0;margin:0;min-height:76px;padding:10px 7px}#account small{display:block}.avatar{width:34px;height:34px;background:#2a405b;color:white;display:grid;place-items:center;border-radius:50%;flex:none}#account .avatar{background:#324a65}.online{width:7px;height:7px;background:#7ed8b0;border-radius:100%;display:inline-block;margin-right:6px}
+main{container-type:inline-size;position:relative;flex:1;min-width:0;display:flex;flex-direction:column;isolation:isolate}header{height:58px;flex:none;color:#dce8f7;background:#091523;--hover:#ffffff14;--text:white;--blue:#95cdff;padding:0 22px;position:relative;z-index:1}header .flow{gap:5px}header .location{padding:0 9px;max-width:100%;justify-content:flex-start;font-size:13px}header .location svg:first-child{color:#b6cce4}header .title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;text-align:center}.chat header>.fill{flex:0 1 auto}.chat header>.flow:last-child{flex:none}header a{display:flex;align-items:center;gap:7px;font-size:13px;padding:7px 9px;border-radius:8px}header .icon svg{width:20px;height:20px}#scene svg{width:23px;height:23px}header .rule{height:16px;width:1px;background:#36506c;margin:0 6px}
+#surface{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}body:not(.chat):not(.quiet) header{position:absolute;inset:0 0 auto;background:linear-gradient(#040b17d9,transparent)}#window{max-height:35cqw;position:relative;background:#071020 url('mothership-deck.webp') center center / 100% 100% no-repeat;height:clamp(240px,min(33vw,42vh),500px);flex:none}#window:after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 65%,var(--bg) 100%)}.light #window:after{background:linear-gradient(transparent 84%,#091422 100%)}
+.wrap{width:min(var(--width),100% - var(--pad)*2);margin-inline:auto}#greeting{display:flex;align-items:center;justify-content:center;gap:18px;margin:clamp(8px,1.8vh,24px) 0 26px;text-align:center}h1{font-size:28px;line-height:38px;letter-spacing:.3px;font-weight:600}.wing{width:49px;height:18px;color:var(--accent)}.wing:last-child{transform:scaleX(-1)}.quiet #window,.chat #window,.chat #greeting,.chat #fleet,.chat #scene{display:none}.quiet #greeting{margin-top:clamp(42px,18vh,200px)}
+#composer{border:1px solid var(--edge);background:var(--card);border-radius:18px;padding:16px 16px 12px;box-shadow:0 10px 36px #02091726}.light #composer{box-shadow:0 7px 24px #1529460b}#composer:focus-within{border-color:var(--blue)}textarea{display:block;border:0;outline:none!important;background:transparent;resize:none;width:100%;padding:3px 5px;min-height:76px;max-height:170px;font-size:16px;line-height:25px}textarea::placeholder{color:var(--muted)}.tools{display:flex;align-items:center;gap:4px;margin-top:5px;color:var(--sub)}.tools button{font-size:13px;gap:7px;white-space:nowrap;padding-inline:9px}.tools .icon{padding:0}.tools .active{color:var(--blue);background:var(--hover)}.tools .rule{width:1px;height:16px;background:var(--line);margin-inline:4px}#send{margin-left:auto;background:#ffa464;color:#23180e;border-radius:12px;width:38px;height:38px}#send:disabled{background:var(--hover);color:var(--muted);opacity:1}#send:not(:disabled):hover{background:#ffb781}#send svg{width:21px;height:21px}#attachment button,.fileTag{display:inline-flex;align-items:center;gap:8px;padding:5px 10px;margin:0 4px 10px 0;background:var(--hover);font-size:13px;color:var(--blue);max-width:100%;border:1px solid var(--line)}
+#fleet{margin-top:28px}#fleet h3{font-weight:500;font-size:14px;color:var(--sub)}#more{font-size:13px;color:var(--sub);padding:0 5px}#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:9px}.craft{display:inline-block;flex:none;width:64px;aspect-ratio:10/7;background:url('mothership-squad.webp') var(--x) center / 600% 100% no-repeat;filter:drop-shadow(0 3px 3px #07112455)}.squad{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:92px;padding:16px 8px 16px 17px;justify-content:space-between;overflow:hidden;gap:0}.squad .craft{width:38%;max-width:100px}.squad strong,.squad small{display:block}.squad strong{font-size:15px;font-weight:600;margin-bottom:6px}.squad[aria-pressed=true]{border-color:var(--blue);background:var(--hover)}footer{text-align:center;font-size:12px;color:var(--muted);line-height:18px;padding:20px 0 max(18px,env(safe-area-inset-bottom));margin-top:auto}
+/* Conversation */
+.chat header{border-bottom:1px solid #21344c}.chat #surface{overflow:hidden}.chat #composeArea{padding-top:8px}.chat textarea{min-height:54px}.chat footer{padding:10px 0 max(12px,env(safe-area-inset-bottom))}#messages{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}.thread{padding-block:32px}.turn{margin:0 0 32px;line-height:26px;font-size:15px;overflow-wrap:anywhere}.turn:last-child{margin-bottom:0}.request{background:var(--hover);border:1px solid var(--line);margin:0 0 26px auto;max-width:85%;width:fit-content;padding:11px 16px;border-radius:16px 16px 4px 16px;white-space:pre-wrap}.response .craft{width:46px}.response .mark{width:27px;height:27px}.response strong{font-weight:600;font-size:14px}.response p{white-space:pre-wrap;margin-top:12px}.response .fileTag{margin:16px 0 0}.response details{font-size:13px;color:var(--sub);margin-top:10px}.response summary{cursor:pointer}.response small{margin-left:6px}#context{width:min(355px,30%);padding:18px;background:var(--card);border-left:1px solid var(--line);overflow:auto}.file{white-space:pre-wrap;overflow-wrap:anywhere;line-height:25px;margin:16px 0}.path{display:block;padding-block:14px;color:var(--sub)}#preview{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}.fileActions{display:flex;flex-wrap:wrap;gap:8px}.fileActions button{font-size:13px;background:var(--hover);padding:6px 12px;color:var(--blue)}
+/* Menus and sheets */
+dialog{width:min(470px,100vw - 32px);max-width:none;max-height:calc(100dvh - 44px);border:1px solid var(--edge);border-radius:16px;color:var(--text);background:var(--card);box-shadow:0 25px 80px #02091466;padding:20px;overflow:auto}dialog::backdrop{background:#0209138c}.row{justify-content:flex-start;gap:12px;width:100%;min-height:45px;padding:10px;font-size:14px}.row small{display:block}.row .craft{width:54px}.row[aria-pressed=true]{color:var(--blue);background:var(--hover)}.row+.row{margin-top:3px}dialog>.between{margin-bottom:14px}dialog input{border:1px solid var(--edge);color:var(--text);background:var(--bg);border-radius:8px;width:100%;padding:10px 12px;margin:0 0 10px}dialog p{color:var(--sub);margin:12px 0}.set{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}.set button{padding:5px 10px;font-size:13px;color:var(--sub)}.set button[aria-selected=true]{background:var(--hover);color:var(--blue)}.info{display:flex;align-items:center;gap:10px;padding:14px 6px;border-bottom:1px solid var(--line)}.info span{flex:1}.info:last-child{border:0}#shade{display:none}#railToggle{display:none}.fold #rail{display:none}.fold #railToggle{display:inline-flex}
+@media(min-width:1600px){body{--width:880px;--side:264px}#fleet{margin-top:32px}.squad{min-height:102px}}
+@media(max-height:810px){#window{height:min(31vw,37vh)}#greeting{margin:6px 0 20px}h1{font-size:26px}#fleet{margin-top:14px}#cards{margin-top:6px}.squad{min-height:78px;padding-block:10px}textarea{min-height:62px}footer{padding:12px 0}}
+@media(min-aspect-ratio:2/1) and (min-width:1200px){#window{background-size:cover;background-position:center 53%}}
+@media(max-width:1150px){body{--pad:22px;--side:222px}header{padding:0 14px}.brand a{font-size:18px}.brand .mark{width:27px}.squad{padding-left:12px}#cards{gap:8px}#window{background-size:cover;max-height:32vw}.chat header .location span{display:none}}
+@media(max-width:980px){#rail{display:none;position:fixed;inset:0 auto 0 0;width:min(84vw,282px);box-shadow:0 0 44px #030b17a1}.navOpen #rail{display:flex}.navOpen #shade{display:block;position:fixed;inset:0;background:#050b1899;z-index:3}#railToggle{display:inline-flex}#window{height:32vw;min-height:220px}.squad{padding:13px}#greeting{margin-top:22px}}
+@media(max-width:720px){body{--pad:16px}.wide{display:none!important}.mobile{display:inline-flex!important}header{height:52px;padding:0 10px}header .flow{gap:2px}header .location{padding:0 5px;gap:6px}.chat header .location{display:none}header .title{font-size:14px;text-align:left}.chat header>.fill{flex:none}#scene{display:none}#window{margin-top:0;background-size:cover;min-height:0;height:clamp(188px,48vw,265px);max-height:none;background-position:center 52%;background-origin:content-box;padding-top:32px}#greeting{gap:12px;margin:15px 0 18px}h1{font-size:22px;line-height:32px}.wing{width:34px}#composer{padding:12px 9px 8px;border-radius:14px}textarea{min-height:72px;padding:2px 5px;font-size:16px}.tools{gap:1px}.tools button{gap:4px;font-size:12px;padding:0 6px}.tools .icon{width:32px}.tools .rule{display:none}#send{width:34px;height:34px;min-height:34px}#fleet{margin-top:18px}#cards{grid-template-columns:1fr;margin-top:6px;gap:8px}.squad{padding:8px 13px;min-height:66px}.squad strong{font-size:14px;margin-bottom:1px}.squad .craft{width:72px}.chat textarea{min-height:48px}.thread{padding-top:20px}.turn{font-size:14px}.request{max-width:92%}.chat footer{font-size:11px}.quiet #greeting{margin-top:64px}}
+@media(max-width:390px){#model .sm,.tools .agentMark{display:none}#model{max-width:115px}.tools button{padding-inline:4px}#agent{max-width:94px}.tools .icon{width:28px}header .location{font-size:12px}#window{height:44vw;min-height:162px}}
+#berth{display:none}
+@media(min-height:695px){
+ .chat:not(.quiet) #berth{position:relative;display:flex;flex:none;align-items:flex-end;gap:6px;margin:10px 0 15px;padding:10px 12px;height:104px;color:#eaf5ff;font-size:13px;border-radius:10px;border:1px solid #344963;background:linear-gradient(transparent 46%,#081320 98%),url('mothership-deck.webp') center 2% / auto 88% no-repeat,#081320}
+ #berth svg:last-child{margin-left:auto;width:14px}#berth:hover{border-color:#85aecf}
+}
+@container (max-width:740px){
+ .squad{padding:10px;min-height:76px}.squad .craft{width:32%}.squad small{font-size:12px}
+}
+@container (max-width:630px){
+ #cards{grid-template-columns:1fr}.squad{min-height:66px;padding:8px 13px}.squad .craft{width:72px}
+}
+@media(max-height:530px){.chat footer{display:none}.chat #composeArea{padding:4px 0 8px}.chat textarea{max-height:66px;min-height:32px}#rail{overflow:auto}#recent{min-height:96px;flex:none}#rail .nav{flex:none}}
+</style>
+</head>
+<body>
+<aside id="rail" aria-label="工作台导航"></aside><div id="shade"></div>
+<main>
+<header class="between">
+ <div class="flow fill"><button id="railToggle" class="icon" aria-label="展开侧栏"></button><button class="location" id="directory" aria-label="工作目录"></button></div>
+ <div id="subject" class="title" hidden></div>
+ <div class="flow"><a href="mothership.html#work" class="wide" id="back" title="返回我的工作台"></a><span class="rule wide"></span><button class="icon" id="scene" aria-label="收起舰景" title="收起舰景"></button><button class="icon" id="theme" aria-label="切换明暗模式" title="切换明暗模式"></button><button class="icon" id="files" aria-label="工作台文件" title="工作台文件"></button></div>
+</header>
+<div id="surface">
+ <div id="window" aria-hidden="true"></div>
+ <div id="greeting"><h1>欢迎登舰，林知夏</h1></div>
+ <div id="messages" tabindex="0" role="log" aria-label="对话记录" hidden></div>
+ <div class="wrap" id="composeArea">
+  <form id="composer">
+   <div id="attachment"></div><textarea id="prompt" rows="2" maxlength="6000" placeholder="描述你的任务，或选择下方的 Agent" aria-label="输入消息"></textarea>
+   <div class="tools"><button type="button" id="add" class="icon" aria-label="添加工作台文件" title="添加工作台文件"></button><span class="rule"></span><button type="button" id="agent" aria-label="选择 Agent"></button><button type="button" id="model" aria-label="选择模型"></button><button id="send" class="icon" aria-label="发送" title="发送" disabled></button></div>
+  </form>
+  <section id="fleet"><div class="between"><h3>定制 Agent</h3><button id="more">查看全部</button></div><div id="cards"></div></section>
+ </div>
+ <footer>工作台原型 · 对话与文件均为本地示例</footer>
+</div>
+</main>
+<aside id="context" aria-label="文件面板" hidden></aside>
+<dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
+<script>
+const $=id=>document.getElementById(id), body=document.body, phone=matchMedia('(max-width:980px)');
+const esc=text=>String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const paths={
+ panel:'M3 4h18v16H3zM10 4v16M6 8h1m-1 4h1',right:'M3 4h18v16H3zM14 4v16M17 8h1m-1 4h1',plus:'M5 12h14M12 5v14',new:'M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M9 15l1-4L19 2l3 3-9 9z',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+ box:'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M8 5l9 5v5',plugin:'M9 3v5m6-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4',down:'M6 9l6 6 6-6',next:'M9 6l6 6-6 6',up:'M12 20V4M5 11l7-7 7 7',close:'M5 5l14 14M5 19L19 5',check:'M4 12l5 5L20 6',
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',moon:'M20 15A9 9 0 0 1 9 3a9 9 0 0 0 11 12Z',folder:'M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2zM3 10h18',file:'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4',
+ chat:'M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4z',pin:'M13 3l8 8-4 1-5 5-1 4-8-8 4-1 5-5zM8 16l-6 6',more:'M5 12h.01M12 12h.01M19 12h.01',home:'M3 11l9-8 9 8M5 10v11h5v-7h4v7h5V10',model:'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',arrow:'M4 12h16m-7-7 7 7-7 7',cloud:'M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 0 11z',attach:'M20 11 11 20A6 6 0 0 1 3 12L13 2a4 4 0 0 1 6 6L9 18a2 2 0 0 1-3-3l9-9',
+};
+const I=(key,cls='')=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${key==='more'?4:1.75}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+const mark='<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path fill="currentColor" d="M2 28 8 10l12 11 12-11 6 18-6 5-4-12-8 8-8-8-4 12z"/><path fill="#ff914e" d="M12 5h16l-8 9z"/></svg>';
+const fighter='<svg class="agentMark" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M12 1 9.5 10 2 15l-1 5 8-3 3 3 3-3 8 3-1-5-7.5-5z"/><path d="m9 20 3 3 3-3z" fill="#ff9550"/></svg>';
+const wing='<svg class="wing" viewBox="0 0 52 18" aria-hidden="true" fill="currentColor"><path d="M0 2h48l4 4H8zM16 9h29l4 4H24z"/></svg>';
+const craft=id=>`<span class="craft" aria-hidden="true" style="--x:${id*20}%"></span>`;
+const local=new URLSearchParams(location.search).get('mode')==='local',workspace=local?'MacBook Pro':'云端工作台';
+const agents=[
+ ['知识库助手','检索资料，追溯出处','查一下工作台接入指南，整理新成员首次使用的步骤。',0],
+ ['项目助理','跟进项目与待办','整理本周项目进展，列出需要我跟进的事项。',1],
+ ['研发搭档','审查代码与变更','帮我检查发布清单，找出尚未完成的验证项。',2],
+ ['排期助理','梳理里程碑和时间','根据项目进展，安排下周的评审和验收。',1],
+ ['服务台助手','归类问题并拟定回复','新成员看不到模型时应该怎么排查？',0],
+ ['周报助手','汇总本周工作','用三句话总结本周进展和下周计划。',1]
+];
+const files=[
+ ['工作台接入指南.md','新成员首次接入','1. 登录控制台，进入「我的工作台」。\n2. 在产品研发中心打开云端工作台。\n3. 选择已授权的模型或定制 Agent，发起对话。\n\n如模型列表为空，请确认模型已启用、当前账号具有使用授权，且个人配额可用。'],
+ ['项目进展.md','工作台体验优化','已完成\n• 统一资源管理页的列表和授权入口。\n• 完成母舰主题的第一轮设计评审。\n\n待跟进\n• 周三由设计组确认工作台首屏。\n• 周五由研发组提交手机端验收记录。'],
+ ['发布清单.md','上线前检查','已完成\n• 模型授权与版本启用验证\n• 工作目录持久化验证\n\n未完成\n• 验证手机端长会话和文件预览\n• 核对网络恢复后消息是否重复提交'],
+ ['设计评审纪要.md','视觉方向','母舰为工作台的主视觉，控制台与工作台使用相同的深空蓝和航天橙。\n\n新会话展示完整舰景，进入对话后为正文和文件预览留出空间。']
+];
+const models=['DeepSeek V3.2','Claude Sonnet','Qwen3 Max'];
+const replies=[
+ '首次使用只需要三步：\n\n1. 登录控制台，在「我的工作台」中确认组织为产品研发中心。\n2. 打开云端工作台，等待连接就绪。\n3. 选择一个已授权模型或定制 Agent，发送第一条消息。\n\n接入指南还列出了模型不可见时的排查方法。',
+ '本周完成了资源授权入口的统一，母舰主题也通过了第一轮设计评审。\n\n接下来有两项需要跟进：\n1. 周三前和设计组确认工作台首屏。\n2. 周五收集研发组的手机端验收记录。',
+ '清单里还有两项没有完成验证：\n\n• 手机端：长会话中打开文件预览，再返回原来的阅读位置。\n• 网络恢复：确认断线重连不会重复提交上一条消息。\n\n建议把两项的实测结果附在清单里再发布。',
+ '建议周三评审工作台首屏，周四集中处理反馈，周五由研发组完成移动端验收。',
+ '请管理员先确认已启用通过验证的模型版本，再检查组织与个人授权，最后核对个人配额。',
+ '这周统一了资源授权入口。母舰主题完成了首轮评审。下周重点是工作台首屏和手机端验收。'
+];
+const threads=[0,1,2,5,3,4].map((id,i)=>({name:['新成员工作台接入流程','项目进展与待办整理','发布前检查清单','本周工作总结','下周评审排期','模型不可见问题排查'][i],group:i===0?'置顶':i<3?'今天':'昨天',agent:id,model:i%3,turns:[{text:agents[id][2],answer:replies[id],file:agents[id][3],agent:id,model:i%3}]}));
+const fresh=()=>({turns:[],agent:-1,model:0});let draft=fresh(),current=draft,preview=null;
+const sheet=$('sheet'),input=$('prompt');
+$('rail').innerHTML=`<div class="brand between"><a href="mothership.html#work" title="返回我的工作台">${mark}Mothership</a><button class="icon" id="fold" aria-label="收起侧栏" title="收起侧栏">${I('panel')}</button></div>
+ <button id="new" class="nav">${I('new')}新建对话</button><button id="search" class="nav">${I('search')}搜索对话<kbd>⌘ K</kbd></button>
+ <button id="resources" class="nav">${I('box')}资源与用量</button><button id="plugins" class="nav">${I('plugin')}插件</button>
+ <nav id="recent" aria-label="历史会话"></nav><a id="berth" href="mothership.html#work" title="返回我的工作台">${I('cloud')}${workspace}${I('next')}</a><button id="account"><span class="avatar">林</span><span class="fill cut">林知夏<small><i class="online"></i><span id="profileLabel">${workspace}</span></small></span>${I('more')}</button>`;
+$('railToggle').innerHTML=I('panel');$('back').innerHTML=I('home')+'返回控制台';$('directory').innerHTML=I('folder')+'<span class="cut">workspace</span>'+I('down','sm');$('theme').innerHTML=I('sun');$('files').innerHTML=I('right');
+$('scene').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-linecap="round"><circle cx="12" cy="12" r="7.6" stroke="currentColor" stroke-width="1.6"/><path d="M7 11a5.4 5.4 0 0 1 5-4.6" stroke="currentColor" stroke-width="1.5"/><path d="M4.8 13.2C-11 28 34 4 18.7 9" stroke="#ff9c54" stroke-width="1.65"/><circle cx="20.5" cy="5" r="1.5" fill="#ff9c54"/></svg>';
+$('greeting').insertAdjacentHTML('afterbegin',wing);$('greeting').insertAdjacentHTML('beforeend',wing);$('add').innerHTML=I('attach');$('send').innerHTML=I('up');$('more').innerHTML+=I('next','sm');
+$('cards').innerHTML=agents.slice(0,3).map(([name,hint],i)=>`<button class="squad" data-agent="${i}"><span><strong>${name}</strong><small>${hint}</small></span>${craft(i)}</button>`).join('');
+function row(icon,name,attr,desc='',selected=false){return `<button class="row" ${attr} ${selected?'aria-pressed="true"':''}>${icon}<span class="fill cut">${esc(name)}${desc?`<small class="cut">${esc(desc)}</small>`:''}</span>${selected?I('check'):''}</button>`}
+function closeButton(){return `<button class="icon" aria-label="关闭" data-close>${I('close')}</button>`}
+function modal(title,html){
+ sheet.innerHTML=`<div class="between"><h2 id="sheetTitle">${title}</h2>${closeButton()}</div>${html}`;
+ if(!sheet.open)sheet.showModal();sheet.scrollTop=0;
+}
+function sidebar(){
+ $('recent').innerHTML=['置顶','今天','昨天'].map(group=>`<h3>${group}</h3>`+threads.map((t,i)=>t.group===group?`<button data-thread="${i}" ${t===current?'aria-current="page"':''}>${I(group==='置顶'?'pin':'chat')}<span class="cut">${esc(t.name)}</span></button>`:'').join('')).join('');
+}
+function nav(open){
+ if(phone.matches){body.classList.toggle('navOpen',open);$('rail').inert=!open;document.querySelector('main').inert=open;if(open)$('fold').focus();else $('railToggle').focus()}
+ else body.classList.toggle('fold',!open);
+}
+function hideNav(){if(body.classList.contains('navOpen'))nav(false)}
+$('fold').onclick=$('shade').onclick=()=>nav(false);$('railToggle').onclick=()=>nav(true);
+phone.onchange=()=>{body.classList.remove('navOpen','fold');$('rail').inert=false;document.querySelector('main').inert=false;$('context').hidden=true};
+$('theme').onclick=()=>{$('theme').innerHTML=I(body.classList.toggle('light')?'moon':'sun')};
+$('scene').onclick=()=>{const label=body.classList.toggle('quiet')?'展开舰景':'收起舰景';$('scene').title=label;$('scene').setAttribute('aria-label',label)};
+function search(){
+ modal('搜索对话','<input type="search" id="query" placeholder="搜索标题或消息" aria-label="搜索标题或消息"><div id="matches"></div>');const q=$('query');
+ q.oninput=()=>{$('matches').innerHTML=threads.map((t,i)=>[t.name,...t.turns.flatMap(a=>[a.text,a.answer])].join(' ').toLowerCase().includes(q.value.trim().toLowerCase())?row(I('chat'),t.name,`data-thread="${i}"`,t.turns[0].text):'').join('')||'<p>没有匹配的对话</p>'};q.oninput();q.focus();
+}
+$('search').onclick=search;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open)hideNav();if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search()}});
+$('account').onclick=()=>modal('林知夏',`<p>产品研发中心 · ${workspace}</p><p>当前为设计原型，不连接真实工作台。刷新后恢复示例数据。</p><a class="row" href="mothership.html#work">${I('home')}返回我的工作台</a>`);
+function resources(tab=0){
+ const labels=['模型','Skill','MCP','用量'];
+ const lists=[models,['文档解析','会议纪要','代码审查'],['企业知识库','项目协作','代码仓库']];
+ modal('资源与用量',`<div class="set">${labels.map((name,i)=>`<button data-tab="${i}" aria-selected="${i===tab}">${name}</button>`).join('')}</div>`+(tab===3?'<div class="info"><span>本月已用</span>¥124.20</div><div class="info"><span>剩余额度</span>¥175.80</div><a class="row" href="mothership.html#usage">查看调用记录 '+I('arrow')+'</a>':lists[tab].map((name,i)=>tab===0?row(I('model'),name,`data-model="${i}"`,'用于当前对话',current.model===i):`<div class="info">${I(tab===1?'box':'plugin')}<span>${name}</span><small>企业资源</small></div>`).join('')));
+}
+$('resources').onclick=()=>resources();$('plugins').onclick=()=>modal('插件','<h3>企业插件</h3><div class="info">'+I('plugin')+'<span>知识助手</span><small>已启用</small></div><div class="info">'+I('plugin')+'<span>会议纪要</span><small>已启用</small></div><p>我的投稿 · 暂无投稿</p>');
+function pickAgent(){modal('选择 Agent',row(fighter,'通用助手','data-agent="-1"','',current.agent===-1)+agents.map(([name,hint],i)=>row(craft(i),name,`data-agent="${i}"`,hint,current.agent===i)).join(''))}
+$('more').onclick=$('agent').onclick=pickAgent;
+$('model').onclick=()=>modal('选择模型',models.map((m,i)=>row(I('model'),m,`data-model="${i}"`,'',i===current.model)).join(''));
+function update(){
+ $('agent').innerHTML=fighter+`<span class="cut">${agents[current.agent]?.[0]||'通用助手'}</span>`+I('down','sm');$('model').innerHTML=I('model','wide')+`<span class="cut">${models[current.model]}</span>`+I('down','sm');
+ document.querySelectorAll('.squad').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.agent===current.agent)));
+ $('attachment').innerHTML=current.attached!=null?`<button type="button" data-remove title="移除附件">${I('file')}${files[current.attached][0]}${I('close','sm')}</button>`:'';
+ resize();
+}
+function resize(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,170)+'px';$('send').disabled=!input.value.trim()}
+input.oninput=resize;
+function selectAgent(i){
+ if(!input.value.trim()||agents.some(a=>a[2]===input.value))input.value=agents[i]?.[2]||'';
+ current.agent=i;update();input.focus();
+}
+function message(t){
+ const who=agents[t.agent]?.[0]||'通用助手';
+ const fileLink=i=>`<button class="fileTag" data-file="${i}">${I('file')}${files[i][0]}${I('next','sm')}</button>`;
+ return `<article class="turn"><div class="request">${t.attached!=null?fileLink(t.attached)+'<br>':''}${esc(t.text)}</div><div class="response"><div class="flow">${t.agent<0?mark:craft(t.agent)}<strong>${who}</strong><small>${models[t.model]}</small></div>${t.file!=null?`<details><summary>已读取 1 个工作台文件</summary>${files[t.file][0]}</details>`:''}<p>${esc(t.answer)}</p>${t.file!=null?fileLink(t.file):''}</div></article>`;
+}
+function show(t){
+ hideNav();if(t!==current){current.draft=input.value;current=t;input.value=t.draft||''}
+ const chat=!!t.turns.length;body.classList.toggle('chat',chat);$('profileLabel').textContent=chat?'产品研发中心':workspace;$('subject').hidden=$('messages').hidden=!chat;$('subject').textContent=t.name||'';
+ input.placeholder=chat?'继续对话…':'描述你的任务，或选择下方的 Agent';$('messages').innerHTML=`<div class="wrap thread">${t.turns.map(message).join('')}</div>`;
+ sidebar();update();$('surface').scrollTop=0;$('messages').scrollTop=$('messages').scrollHeight;
+}
+$('new').onclick=()=>{show(draft);if(!phone.matches)input.focus()};
+function submit(){
+ const text=input.value.trim();if(!text)return;
+ const {agent,model,attached}=current,example=agents[agent];
+ const sample=text===example?.[2];const file=attached??(sample?example[3]:null);
+ const answer=attached!=null?`已选中示例文件《${files[file][0]}》。以下是文件内容：\n\n${files[file][2]}`:sample?replies[agent]:'这是本地交互原型，没有向模型发送消息。你可以从「选择 Agent」载入示例任务，或添加工作台文件体验预览。';
+ if(!current.turns.length){draft=fresh();current.name=Array.from(text.replace(/\s+/g,' ')).slice(0,26).join('');current.group='今天';threads.splice(threads.findIndex(t=>t.group==='今天'),0,current)}
+ current.turns.push({text,answer,agent,model,file,attached});delete current.attached;input.value='';show(current);if(!phone.matches)input.focus();
+}
+$('composer').onsubmit=e=>{e.preventDefault();submit()};input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!phone.matches){e.preventDefault();submit()}};
+const fileRows=attr=>files.map(([name],i)=>row(I('file'),name,`data-${attr}="${i}"`,'',attr==='file'&&preview===i)).join('');
+function showFiles(i=null){
+ preview=i;const content=`<code class="path">${local?'~/workspace':'/data/workspace'}</code>${fileRows('file')}`+(i==null?'':`<div id="preview"><h3>${files[i][1]}</h3><div class="file">${files[i][2]}</div><div class="fileActions"><button data-attach="${i}">${I('attach')}添加到对话</button></div></div>`);
+ if(phone.matches||window.innerWidth<1140){modal('工作台文件',content)}else{
+  $('context').hidden=false;$('context').innerHTML=`<div class="between"><h2>工作台文件</h2>${closeButton()}</div>${content}`;resize();
+ }
+}
+$('files').onclick=()=>{if($('context').hidden)showFiles();else $('context').hidden=true};$('directory').onclick=()=>showFiles();$('add').onclick=()=>modal('添加工作台文件',fileRows('attach'));
+document.addEventListener('click',e=>{
+ if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)sheet.close();return}
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if('close'in d){if(sheet.open)sheet.close();else{$('context').hidden=true;$('files').focus()}return}
+ if('tab'in d)return resources(+d.tab);
+ if('file'in d){showFiles(+d.file);$('preview').scrollIntoView({block:'nearest'});return}
+ if(!['thread','model','agent','remove','attach'].some(k=>k in d))return;
+ if(sheet.open)sheet.close();hideNav();
+ if('thread'in d)show(threads[+d.thread]);
+ if('agent'in d)selectAgent(+d.agent);
+ if('model'in d){current.model=+d.model;update()}
+ if('remove'in d){delete current.attached;update()}
+ if('attach'in d){current.attached=+d.attach;update();input.focus()}
+});
+window.addEventListener('resize',()=>{if(innerWidth<1140)$('context').hidden=true;resize()});
+show(current);
+</script>
+</body>
+</html>
