@@ -1,0 +1,116 @@
+/* DSH owns color-scheme. The plugin removes this entire sheet on disable. */
+html[data-orbital] {
+  --ms-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ms-brand: light-dark(#a6470e, #ffa464);
+  --ms-brand-hover: light-dark(#96400d, #ffb37e);
+  --ms-brand-active: light-dark(#81370b, #ec9252);
+  --ms-forest: #0d1829;
+  --ms-forest-raised: #152337;
+  --ms-forest-selected: #1c2636;
+  --ms-accent: #f1f7ff;
+  --ms-paper: light-dark(#eef2f7, #09111e);
+  --ms-surface: light-dark(#ffffff, #101c2c);
+  --ms-subtle: light-dark(#e8eef6, #152337);
+  --ms-ink: light-dark(#17233a, #edf3fc);
+  --ms-muted: light-dark(#52667e, #aabbd0);
+  --ms-placeholder: light-dark(#52667e, #aabbd0);
+  --ms-border: light-dark(#8296ae, #657d99);
+  --ms-divider: light-dark(#d5dfeb, #263548);
+  --ms-on-forest: #f1f7ff;
+  --ms-muted-on-forest: #bdd1e7;
+  --ms-orbit-line: #91cfff;
+  --ms-orbit-dot: #ffa464;
+  --ms-success: light-dark(#147156, #85c6ab);
+  --ms-warning: light-dark(#a54d12, #e6bd83);
+  --ms-error: light-dark(#bc3c38, #f39e99);
+  --ms-info: light-dark(#125b94, #91cfff);
+  --ms-warning-bg: light-dark(#f9eee5, #302f32);
+  --ms-error-bg: light-dark(#faecec, #322c39);
+  --ms-info-bg: light-dark(#deecff, #1c3145);
+  --ms-field: light-dark(#ffffff, #101c2c);
+  --ms-on-brand: light-dark(#ffffff, #261207);
+  --ms-on-accent: #0d1829;
+  --ms-error-hover: light-dark(#ae3733, #ffaca5);
+  --ms-error-active: light-dark(#96302c, #e68b87);
+  --ms-switch-track: light-dark(#125b94, #91cfff);
+  --ms-switch-track-hover: light-dark(#104f81, #a8d9ff);
+  --ms-switch-thumb: light-dark(#ffffff, #0d1829);
+  --ms-link: light-dark(#125b94, #91cfff);
+}
+
+/* DSH writes the active theme inline on body and refreshes it on reconnect.
+   Override only that layer. Descendant states and sidebar colors still win. */
+html[data-orbital] body {
+  --dsw-alias-bg-base: var(--ms-paper) !important;
+  --dsw-alias-bg-layer-1: var(--ms-surface) !important;
+  --dsw-alias-bg-layer-2: var(--ms-surface) !important;
+  --dsw-alias-bg-layer-3: var(--ms-subtle) !important;
+  --dsw-alias-bg-overlay: var(--ms-surface) !important;
+  --dsw-alias-bg-module-platform: var(--ms-subtle) !important;
+  --dsw-alias-label-primary: var(--ms-ink) !important;
+  --dsw-alias-label-primary-dimmed: var(--ms-ink) !important;
+  --dsw-alias-label-primary-bluish: var(--ms-ink) !important;
+  --dsw-alias-label-primary-foreground: var(--ms-on-brand) !important;
+  --dsw-alias-label-secondary: var(--ms-muted) !important;
+  --dsw-alias-label-tertiary: var(--ms-placeholder) !important;
+  --dsw-alias-label-caption: var(--ms-muted) !important;
+  --dsw-alias-label-on-color: var(--ms-on-brand) !important;
+  --dsw-alias-border-l1: var(--ms-divider) !important;
+  --dsw-alias-border-l2: var(--ms-divider) !important;
+  --dsw-alias-border-l3: var(--ms-border) !important;
+  --dsw-alias-border-l4: var(--ms-border) !important;
+  --dsw-alias-border-selected: var(--ms-brand) !important;
+  --dsw-alias-brand-primary: var(--ms-brand) !important;
+  --dsw-alias-brand-text: var(--ms-link) !important;
+  --dsw-alias-brand-primary-new-colorprimary-new-color: var(--ms-brand) !important;
+  --dsw-alias-state-business-primary: var(--ms-brand) !important;
+  --dsw-alias-state-business-tertiary: var(--ms-subtle) !important;
+  --dsw-alias-state-success-primary: var(--ms-success) !important;
+  --dsw-alias-state-warn-primary: var(--ms-warning) !important;
+  --dsw-alias-state-error-primary: var(--ms-error) !important;
+  --dsw-alias-interactive-bg-hover: var(--ms-subtle) !important;
+  --dsw-alias-interactive-bg-active: var(--ms-subtle) !important;
+  --dsw-alias-interactive-bg-selected: var(--ms-subtle) !important;
+  --dsw-alias-button-primary-fill: var(--ms-brand) !important;
+  --dsw-alias-button-primary-hover: var(--ms-brand-hover) !important;
+  --dsw-alias-button-elevated-fill: var(--ms-surface) !important;
+  --dsw-alias-button-floating-fill: var(--ms-surface) !important;
+  --dsw-alias-button-floating-hover: var(--ms-paper) !important;
+  --dsw-alias-button-info-fill: var(--ms-brand) !important;
+  --dsw-alias-button-info-hover: var(--ms-brand-hover) !important;
+  --dsw-alias-card-fill: var(--ms-surface) !important;
+  --dsw-alias-card-fill-hover: var(--ms-paper) !important;
+  --dsw-alias-card-tile-fill: var(--ms-subtle) !important;
+  --dsw-alias-settings-card-fill: var(--ms-surface) !important;
+  --dsw-alias-settings-card-stroke: var(--ms-divider) !important;
+  --dsw-specific-sidebar-fill: var(--ms-forest) !important;
+  --dsw-specific-bubble: var(--ms-subtle) !important;
+  --dsw-specific-bubble-highlight: var(--ms-subtle) !important;
+  --dsw-specific-input-major: var(--ms-surface) !important;
+  --dsw-menu-surface-fill: var(--ms-surface) !important;
+  --dsw-specific-menu: var(--ms-surface) !important;
+  --dsw-alias-menu-group-header-fill: var(--ms-paper) !important;
+  --dsw-alias-menu-icon: var(--ms-muted) !important;
+  --dsw-focus-ring-color: var(--ms-brand) !important;
+  --dsh-font-family-text-default: var(--ms-font) !important;
+}
+
+/* A standalone DSH may have no managed sidebar palette. */
+html[data-orbital] [data-slot="sidebar"] {
+  --dsw-alias-label-primary: var(--ms-on-forest);
+  --dsw-alias-label-primary-dimmed: var(--ms-on-forest);
+  --dsw-alias-label-primary-inverted: var(--ms-forest);
+  --dsw-alias-label-secondary: var(--ms-muted-on-forest);
+  --dsw-alias-label-tertiary: var(--ms-muted-on-forest);
+  --dsw-alias-label-caption: var(--ms-muted-on-forest);
+  --dsw-alias-state-business-primary: var(--ms-accent);
+  --dsw-alias-interactive-bg-hover: var(--ms-forest-raised);
+  --dsw-alias-interactive-bg-active: var(--ms-forest-selected);
+  --dsw-alias-interactive-bg-selected: var(--ms-forest-selected);
+  --dsw-specific-sidebar-nav-item-active: var(--ms-forest-selected);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--ms-forest-selected);
+  --dsw-alias-button-elevated-fill: var(--ms-forest-selected);
+  --dsw-alias-button-floating-hover: var(--ms-forest-raised);
+  --dsw-alias-border-l3: var(--ms-forest-selected);
+  --dsw-focus-ring-color: var(--ms-accent);
+}

@@ -12,6 +12,7 @@
 | Peri | `@mothership/dsh-peri` | [插件 README](./peri/README.md) |
 | File Preview Plus | `@local/file-preview-plus` | [插件 README](./file-preview-plus/README.md) |
 | Workspace Files Plus | `@local/workspace-files-plus` | [插件 README](./workspace-files-plus/README.md) |
+| 母舰工作台 | `@mothership/dsh-orbital-workbench` | [插件 README](./orbital-workbench/README.md) |
 
 ### 外部维护插件
 
